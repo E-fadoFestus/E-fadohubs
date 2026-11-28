@@ -31,6 +31,7 @@ import {
 import { registerWalletRoutes } from './src/lib/wallet-routes';
 import { registerMarketplaceRoutes } from './src/lib/marketplace-routes';
 import { registerFairlyUsedRoutes } from './src/lib/fairly-used-routes';
+import { registerServiceCorpsRoutes } from './src/lib/service-corps-routes';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
   try {
@@ -430,6 +431,11 @@ registerMarketplaceRoutes(app);
 // FAIRLY USED MARKET ENDPOINTS (Must register before wallet webhooks to handle FU- refs)
 // ============================================================================
 registerFairlyUsedRoutes(app);
+
+// ============================================================================
+// EFADO SERVICE CORPS ENDPOINTS
+// ============================================================================
+registerServiceCorpsRoutes(app);
 
 // ============================================================================
 // UNIFIED WALLET ENDPOINTS

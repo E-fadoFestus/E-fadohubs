@@ -89,6 +89,10 @@
       "destination": "/api/fairly-used-router?__route=/api/fairly-used/:path*"
     },
     {
+      "source": "/api/service-corps/:path*",
+      "destination": "/api/service-corps-router?__route=/api/service-corps/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }
