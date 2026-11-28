@@ -854,6 +854,76 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "orderCode", "buyerId", "status", "escrowStatus", "grandTotalKobo"]
+    },
+    "LiveClassRoom": {
+      "title": "Live Class Room",
+      "description": "Per-seminar live class state including active YouTube Live link and present student count.",
+      "type": "object",
+      "properties": {
+        "seminarId": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "topic": { "type": "string", "maxLength": 200 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "youtubeLink": { "type": "string", "maxLength": 500 },
+        "presentCount": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seminarId", "topic", "teacherName", "youtubeLink", "presentCount", "updatedAt"]
+    },
+    "LiveClassParticipant": {
+      "title": "Live Class Participant",
+      "description": "Tracks students attending a live seminar class and their Mic/Video status.",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "maxLength": 128 },
+        "seminarId": { "type": "string", "maxLength": 120 },
+        "seminarCode": { "type": "string", "maxLength": 64 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "micOn": { "type": "boolean" },
+        "videoOn": { "type": "boolean" },
+        "present": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantId", "seminarId", "seminarCode", "studentName", "micOn", "videoOn", "present", "updatedAt"]
+    },
+    "LiveClassMessage": {
+      "title": "Live Class Message",
+      "description": "Live Q&A chat message inside a JAMB seminar classroom.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "seminarId": { "type": "string", "maxLength": 120 },
+        "sender": { "type": "string", "maxLength": 120 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "seminarCode": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "time": { "type": "string", "maxLength": 32 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seminarId", "sender", "text", "role", "time", "createdAtMs", "createdAt"]
+    },
+    "JambSeminarPass": {
+      "title": "JAMB Seminar Pass",
+      "description": "Paid JAMB seminar pass and attendance code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "paid": { "type": "boolean" },
+        "present": { "type": "boolean" },
+        "seminarTopic": { "type": "string", "maxLength": 200 },
+        "minutesPerDay": { "type": "number" },
+        "days": { "type": "number" },
+        "lastEnteredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "paid"]
     }
   },
   "firestore": {
@@ -1060,6 +1130,22 @@
     "/modern_market_orders/{orderId}": {
       "schema": "ModernMarketOrder",
       "description": "Escrow-protected NGN orders on Modern Day Market."
+    },
+    "/live_classes/{seminarId}": {
+      "schema": "LiveClassRoom",
+      "description": "Live seminar class state including YouTube Live link and present count."
+    },
+    "/live_classes/{seminarId}/participants/{participantId}": {
+      "schema": "LiveClassParticipant",
+      "description": "Live participants in a seminar class with Mic/Video status."
+    },
+    "/live_classes/{seminarId}/messages/{messageId}": {
+      "schema": "LiveClassMessage",
+      "description": "Live chat messages and questions in a seminar class."
+    },
+    "/jamb_seminar_passes/{code}": {
+      "schema": "JambSeminarPass",
+      "description": "Verified seminar entry codes and attendance status."
     }
   }
 }

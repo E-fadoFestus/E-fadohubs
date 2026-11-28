@@ -2,9 +2,17 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import { CheckCircle2, XCircle, Loader2, ArrowRight, Wallet, RefreshCw } from 'lucide-react';
-import { auth } from '../../../firebase';
+import { auth, db, doc, setDoc } from '../../../firebase';
 import { formatCurrencyAmount } from '../../../constants/walletCurrencies';
 import { extractErrorMessage, readResponseSafely } from '../../../utils/errorFormat';
+import { Check, Copy } from 'lucide-react';
+
+interface JambCallbackResult {
+  mode: 'seminar' | 'master';
+  code: string;
+  minutesPerDay: number;
+  days: number;
+}
 
 function CallbackContent() {
   const [reference, setReference] = useState<string>('');
@@ -13,6 +21,8 @@ function CallbackContent() {
   const [amount, setAmount] = useState<number | null>(null);
   const [currency, setCurrency] = useState<string>('NGN');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [jambResult, setJambResult] = useState<JambCallbackResult | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -55,6 +65,55 @@ function CallbackContent() {
           setSuccess(true);
           setAmount(data.amount || null);
           setCurrency(data.currency || 'NGN');
+
+          try {
+            const pendingRaw = localStorage.getItem('efado_pending_jamb_payment');
+            if (pendingRaw) {
+              const pending = JSON.parse(pendingRaw);
+              const uid = auth.currentUser?.uid || 'guest';
+              const mode: 'seminar' | 'master' = pending?.mode === 'master' ? 'master' : 'seminar';
+              const passesKey = 'efado_jamb_seminar_passes';
+              const existingRaw = localStorage.getItem(passesKey);
+              const existingList = existingRaw ? JSON.parse(existingRaw) : [];
+              const nextNum = 45 + (Array.isArray(existingList) ? existingList.length : 0);
+              const code = `EFADO-JAMB-${String(nextNum).padStart(4, '0')}`;
+              const daysCount = Number(pending?.days) || 5;
+              const minsCount = Number(pending?.minutesPerDay) || 30;
+              const passRecord = {
+                code,
+                name: pending?.name || auth.currentUser?.displayName || 'JAMB Student',
+                phone: pending?.phone || '',
+                email: auth.currentUser?.email || '',
+                userId: uid,
+                paid: true,
+                mode,
+                seminarTopic: pending?.seminarTopic || 'Maths Speed Tactics',
+                minutesPerDay: minsCount,
+                days: daysCount,
+                amount: Number(pending?.amount || data.amount || 0),
+                currency: String(pending?.currency || data.currency || 'NGN'),
+                reference: ref,
+                createdAt: new Date().toISOString(),
+                expiresAt: new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000).toISOString(),
+              };
+
+              if (mode === 'master') {
+                localStorage.setItem(`efado_jamb_master_paid_${uid}`, 'true');
+              } else {
+                const updated = [passRecord, ...(Array.isArray(existingList) ? existingList : [])];
+                localStorage.setItem(passesKey, JSON.stringify(updated));
+              }
+
+              if (auth.currentUser) {
+                await setDoc(doc(db, 'jamb_seminar_passes', code), passRecord).catch(() => {});
+              }
+
+              localStorage.removeItem('efado_pending_jamb_payment');
+              if (isMounted) {
+                setJambResult({ mode, code, minutesPerDay: minsCount, days: daysCount });
+              }
+            }
+          } catch {}
         } else {
           console.error('Paystack verify error:', res.status, data ?? rawText);
           setSuccess(false);
@@ -78,6 +137,75 @@ function CallbackContent() {
       isMounted = false;
     };
   }, []);
+
+  if (!loading && success && jambResult) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex items-center justify-center p-5">
+        <div className="w-full max-w-md bg-white rounded-[2rem] border border-sky-100 p-6 sm:p-8 shadow-lg text-center space-y-5">
+          <div className="w-20 h-20 rounded-full border-4 border-[#10B981] bg-emerald-50 flex items-center justify-center mx-auto">
+            <Check className="w-10 h-10 text-[#10B981] stroke-[3]" />
+          </div>
+
+          <div>
+            <h1 className="text-3xl font-black text-[#0F9D58] leading-tight">
+              Payment
+              <br />
+              Successful!
+            </h1>
+            <p className="text-sm font-medium text-slate-600 mt-2">
+              Your payment is complete
+            </p>
+          </div>
+
+          {jambResult.mode === 'seminar' ? (
+            <>
+              <div className="rounded-2xl border-2 border-dashed border-[#D6B15E] bg-[#FFF8E6] px-4 py-5 space-y-1.5">
+                <p className="text-xs font-extrabold tracking-wider text-[#6B5B35] uppercase">
+                  YOUR SEMINAR CODE:
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-[#0A1D4E] tracking-wide">
+                  {jambResult.code}
+                </p>
+              </div>
+              <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                Save this code to enter class ({jambResult.minutesPerDay} Mins · {jambResult.days} {jambResult.days === 1 ? 'Day' : 'Days'})
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(jambResult.code);
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 2500);
+                }}
+                className="w-full min-h-[50px] py-3 px-5 rounded-2xl border-2 border-[#0066F5] bg-white hover:bg-sky-50 text-[#0066F5] text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                {copiedCode ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                <span>{copiedCode ? 'Copied!' : 'Copy Code'}</span>
+              </button>
+            </>
+          ) : (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4">
+              <p className="text-sm font-bold text-emerald-900">
+                Master Exam is now unlocked for you!
+              </p>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.location.href = '/';
+              }
+            }}
+            className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-base font-black shadow-md transition-all cursor-pointer"
+          >
+            Go Back Home
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">

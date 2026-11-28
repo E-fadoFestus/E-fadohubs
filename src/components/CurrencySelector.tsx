@@ -4,7 +4,7 @@ import { Globe, Check, ChevronDown, Search } from 'lucide-react';
 import { useCurrency } from '../lib/CurrencyContext';
 import { CURRENCIES, Currency } from '../constants/currencies';
 
-export const CurrencySelector: React.FC = () => {
+export const CurrencySelector: React.FC<{ allowedCodes?: string[] }> = ({ allowedCodes }) => {
   const { selectedCurrency, setCurrency } = useCurrency();
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -20,7 +20,15 @@ export const CurrencySelector: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const filteredCurrencies = CURRENCIES.filter(c => 
+  const pool = allowedCodes && allowedCodes.length > 0
+    ? CURRENCIES.filter(c => allowedCodes.includes(c.code))
+    : CURRENCIES;
+
+  const displayCurrency = allowedCodes && allowedCodes.length > 0 && !allowedCodes.includes(selectedCurrency.code)
+    ? (pool.find(c => c.code === 'NGN') || pool[0] || selectedCurrency)
+    : selectedCurrency;
+
+  const filteredCurrencies = pool.filter(c => 
     c.name.toLowerCase().includes(search.toLowerCase()) || 
     c.code.toLowerCase().includes(search.toLowerCase())
   );
@@ -32,7 +40,7 @@ export const CurrencySelector: React.FC = () => {
         className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg transition-all text-sm font-bold border border-indigo-100"
       >
         <Globe className="w-4 h-4" />
-        <span>{selectedCurrency.code}</span>
+        <span>{displayCurrency.code}</span>
         <ChevronDown className={`w-3 h-3 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 

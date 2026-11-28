@@ -17,6 +17,7 @@ export const ACTIVE_WALLET_CURRENCIES: WalletCurrencyMeta[] = [
   { code: 'AUD', name: 'Australian Dollar', symbol: 'A$', flag: '🇦🇺' },
   { code: 'GHS', name: 'Ghanaian Cedi', symbol: '₵', flag: '🇬🇭' },
   { code: 'ZAR', name: 'South African Rand', symbol: 'R', flag: '🇿🇦' },
+  { code: 'KES', name: 'Kenyan Shilling', symbol: 'KSh', flag: '🇰🇪' },
   { code: 'XOF', name: 'West African CFA Franc', symbol: 'CFA', flag: '🇧🇫', note: 'Burkina Faso & WAEMU' }
 ];
 
@@ -86,6 +87,7 @@ export const MIN_DEPOSIT_BY_CURRENCY: Record<string, number> = {
   AUD: 1,
   GHS: 5,
   ZAR: 10,
+  KES: 100,
   XOF: 500
 };
 

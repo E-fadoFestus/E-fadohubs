@@ -1279,9 +1279,50 @@ function AppContent() {
           const data = await res.json().catch(() => null);
 
           if ((data?.success || data?.status) && (data.data?.status === 'success' || data.credited || data.already_processed || data.alreadyCredited)) {
-            const cur = data.currency || 'NGN';
-            const amtText = data.amount ? ` (${formatCurrencyAmount(Number(data.amount), cur)})` : '';
-            alert(`✅ PAYSTACK DEPOSIT VERIFIED!\n\nReference: ${reference}${amtText}\nYour ${cur} Deposit Pocket has been credited.`);
+            const pendingJambRaw = localStorage.getItem('efado_pending_jamb_payment');
+            if (pendingJambRaw) {
+              try {
+                const pending = JSON.parse(pendingJambRaw);
+                const uid = auth.currentUser?.uid || 'guest';
+                const mode = pending?.mode === 'master' ? 'master' : 'seminar';
+                if (mode === 'master') {
+                  localStorage.setItem(`efado_jamb_master_paid_${uid}`, 'true');
+                } else {
+                  const passesKey = 'efado_jamb_seminar_passes';
+                  const existingRaw = localStorage.getItem(passesKey);
+                  const arr = existingRaw ? JSON.parse(existingRaw) : [];
+                  const safeArr = Array.isArray(arr) ? arr : [];
+                  const code = `EFADO-JAMB-${String(45 + safeArr.length).padStart(4, '0')}`;
+                  const daysCount = Number(pending?.days) || 5;
+                  const passRecord = {
+                    code,
+                    name: pending?.name || auth.currentUser?.displayName || 'JAMB Student',
+                    phone: pending?.phone || '',
+                    email: auth.currentUser?.email || '',
+                    userId: uid,
+                    paid: true,
+                    mode,
+                    seminarTopic: pending?.seminarTopic || 'Maths Speed Tactics',
+                    minutesPerDay: Number(pending?.minutesPerDay) || 30,
+                    days: daysCount,
+                    amount: Number(pending?.amount || data.amount || 0),
+                    currency: String(pending?.currency || data.currency || 'NGN'),
+                    reference,
+                    createdAt: new Date().toISOString(),
+                    expiresAt: new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000).toISOString(),
+                  };
+                  localStorage.setItem(passesKey, JSON.stringify([passRecord, ...safeArr]));
+                  if (auth.currentUser) {
+                    setDoc(doc(db, 'jamb_seminar_passes', code), passRecord).catch(() => {});
+                  }
+                }
+                localStorage.removeItem('efado_pending_jamb_payment');
+              } catch {}
+            } else {
+              const cur = data.currency || 'NGN';
+              const amtText = data.amount ? ` (${formatCurrencyAmount(Number(data.amount), cur)})` : '';
+              alert(`✅ PAYSTACK DEPOSIT VERIFIED!\n\nReference: ${reference}${amtText}\nYour ${cur} Deposit Pocket has been credited.`);
+            }
           } else {
             console.error('Paystack return verification error:', data);
           }
@@ -3734,6 +3775,7 @@ function AppContent() {
               {showEfadoZoom && activeZoomSession && (
                 <EfadoZoom 
                   {...activeZoomSession}
+                  user={user}
                   onClose={() => {
                     setShowEfadoZoom(false);
                     setSelectedZoomPlan(null);

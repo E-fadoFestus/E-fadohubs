@@ -54,7 +54,12 @@ import {
   Mic,
   MicOff,
   Send,
-  Volume2
+  Volume2,
+  ArrowLeft,
+  BarChart3,
+  FileCheck2,
+  Pencil,
+  Cog
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SUPPORT_EMAILS } from '../constants/businessProfile';
@@ -332,7 +337,7 @@ const educationData: EducationSection[] = [
 export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' } | null>(null);
+  const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
   const [showSeminarPortal, setShowSeminarPortal] = useState(false);
   const [showJambGuide, setShowJambGuide] = useState(false);
   const [showJambPaymentModal, setShowJambPaymentModal] = useState(false);
@@ -447,342 +452,233 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     })).filter(section => section.subCategories.length > 0);
   }, [searchQuery]);
 
+  const [comingSoonNotice, setComingSoonNotice] = useState<string | null>(null);
+
+  const stageOneCards = [
+    {
+      id: 'jamb',
+      title: 'JAMB',
+      status: 'Active Now',
+      active: true,
+      cardClass: 'bg-[#89D0FF] hover:bg-[#77C6FC] border-[#6BC0FA] text-[#0A2558]',
+      iconWrapClass: 'text-[#0B4EA2]',
+      badgeClass: 'bg-[#BEE79E] text-[#285E16]',
+      pattern: 'none' as const,
+      Icon: FileCheck2,
+      onSelect: () => {
+        setComingSoonNotice(null);
+        setShowJambGuide(true);
+      }
+    },
+    {
+      id: 'post_utme_uni',
+      title: 'Post-UTME University',
+      status: 'Coming Soon',
+      active: false,
+      cardClass: 'bg-[#FFB971] hover:bg-[#FCA958] border-[#F6A556] text-[#582008]',
+      iconWrapClass: 'text-[#7C2D12]',
+      badgeClass: 'bg-[#FDE6C4] text-[#9A4D18]',
+      pattern: 'none' as const,
+      Icon: GraduationCap,
+      onSelect: () => setComingSoonNotice('Post-UTME University is Coming Soon. Tap JAMB to Start now!')
+    },
+    {
+      id: 'post_utme_poly',
+      title: 'Post-UTME Polytechnic',
+      status: 'Coming Soon',
+      active: false,
+      cardClass: 'bg-white hover:bg-slate-50 border-slate-200 text-[#334155]',
+      iconWrapClass: 'text-[#334155]',
+      badgeClass: 'bg-[#E2E8F0] text-[#475569]',
+      pattern: 'waves' as const,
+      Icon: Building2,
+      onSelect: () => setComingSoonNotice('Post-UTME Polytechnic is Coming Soon. Tap JAMB to Start now!')
+    },
+    {
+      id: 'waec',
+      title: 'WAEC',
+      status: 'Coming Soon',
+      active: false,
+      cardClass: 'bg-[#D8BDF9] hover:bg-[#CEAEF7] border-[#C6A2F5] text-[#3B0764]',
+      iconWrapClass: 'text-[#3B0764]',
+      badgeClass: 'bg-[#EDE2FC] text-[#581C87]',
+      pattern: 'stripes' as const,
+      Icon: BookOpen,
+      onSelect: () => setComingSoonNotice('WAEC is Coming Soon. Tap JAMB to Start now!')
+    },
+    {
+      id: 'neco',
+      title: 'NECO',
+      status: 'Coming Soon',
+      active: false,
+      cardClass: 'bg-[#EE82D9] hover:bg-[#E770D0] border-[#DE64C6] text-[#58124B]',
+      iconWrapClass: 'text-[#58124B]',
+      badgeClass: 'bg-[#F7C6EE] text-[#6B1D5C]',
+      pattern: 'none' as const,
+      Icon: Pencil,
+      onSelect: () => setComingSoonNotice('NECO is Coming Soon. Tap JAMB to Start now!')
+    },
+    {
+      id: 'gce',
+      title: 'GCE',
+      status: 'Coming Soon',
+      active: false,
+      cardClass: 'bg-[#674CF3] hover:bg-[#5A3EEB] border-[#593CE7] text-white',
+      iconWrapClass: 'text-white',
+      badgeClass: 'bg-[#A597F9] text-white',
+      pattern: 'circles' as const,
+      Icon: Globe,
+      onSelect: () => setComingSoonNotice('GCE is Coming Soon. Tap JAMB to Start now!')
+    }
+  ];
+
   return (
-    <div className="min-h-screen bg-[#0F172A] text-white">
-      <InternalScrollController label="Education Nav" />
-      <AnimatePresence>
-        {showGuide && (
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-md overflow-y-auto"
-          >
-            <div className="w-full max-w-xl bg-white rounded-3xl p-6 sm:p-8 shadow-2xl relative my-auto max-h-[88vh] overflow-y-auto">
-              <button 
-                onClick={() => setShowGuide(false)}
-                className="absolute top-4 right-4 p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center bg-gray-100 hover:bg-gray-200 rounded-full text-gray-600 hover:text-gray-900 transition-all"
-                aria-label="Close guide"
-              >
-                <X className="w-5 h-5 text-gray-950" />
-              </button>
-              
-              <div className="space-y-4 pr-8">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shrink-0">
-                    <GraduationCap className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl sm:text-2xl font-black text-gray-950 tracking-tight">Education & Study Guide</h2>
-                    <p className="text-xs font-semibold text-indigo-600">Simple steps for WAEC, JAMB, and CBT prep</p>
-                  </div>
-                </div>
+    <div className="min-h-screen bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
+      {/* Minimal Clean Top Bar */}
+      <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-1 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold shadow-sm transition-colors"
+          aria-label="Go Back"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back</span>
+        </button>
 
-                <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-100">
-                  <p className="text-xs font-black uppercase tracking-wider text-indigo-700 mb-1">What is this?</p>
-                  <p className="text-sm text-gray-800 leading-relaxed">{HUB_GUIDES.education.whatIsThis}</p>
-                </div>
+        <CurrencySelector allowedCodes={['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD']} />
+      </header>
 
-                <div className="space-y-2">
-                  <p className="text-xs font-black uppercase tracking-wider text-indigo-700">What to do:</p>
-                  {HUB_GUIDES.education.steps.map((step, i) => (
-                    <div key={i} className="flex items-start gap-3 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                      <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5">
-                        {i + 1}
-                      </span>
-                      <p className="text-sm text-gray-800 leading-relaxed">{step}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-100">
-                    <p className="text-xs font-black uppercase tracking-wider text-emerald-700 mb-1">What happens next?</p>
-                    <p className="text-sm text-gray-800 leading-relaxed">{HUB_GUIDES.education.whatHappensNext}</p>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-100">
-                    <p className="text-xs font-black uppercase tracking-wider text-amber-800 mb-1">Example:</p>
-                    <p className="text-sm text-gray-800 leading-relaxed">{HUB_GUIDES.education.example}</p>
-                  </div>
-                </div>
-                
-                <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowGuide(false);
-                      openSupportHelpForm({ hub: 'Education Hub', subject: 'Other' });
-                    }}
-                    className="flex-1 min-h-[44px] px-4 py-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-2xl font-bold text-sm transition-all cursor-pointer"
-                  >
-                    Need Help? Chat Us
-                  </button>
-                  <button 
-                    onClick={() => setShowGuide(false)}
-                    className="flex-1 min-h-[44px] px-4 py-3 bg-gray-950 text-white rounded-2xl font-black uppercase tracking-wider text-xs hover:bg-indigo-600 transition-all"
-                  >
-                    Enter Academy
-                  </button>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Header */}
-      <div className="sticky top-0 z-40 bg-slate-900/50 backdrop-blur-xl border-b border-white/5 p-6">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-500/20">
-              <GraduationCap className="w-7 h-7 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-3">
-                <h1 className="text-2xl font-black tracking-tight">EFADO Education Hub</h1>
-                <button 
-                  onClick={() => setShowGuide(true)}
-                  className="text-[10px] font-black text-emerald-400 uppercase tracking-widest flex items-center gap-1 hover:text-emerald-300 transition-colors"
-                >
-                  <Info className="w-3 h-3" /> Guide
-                </button>
-                <div className="w-1 h-1 bg-white/20 rounded-full" />
-                <button 
-                  onClick={() => {
-                    navigator.clipboard.writeText(SUPPORT_EMAILS.EDUCATION);
-                    alert(`📧 Support Email Address Copied:\n\n${SUPPORT_EMAILS.EDUCATION}\n\nPasted address to clipboard! Opening your default email client...`);
-                    window.location.href = `mailto:${SUPPORT_EMAILS.EDUCATION}`;
-                  }}
-                  className="text-[10px] font-black text-indigo-400 uppercase tracking-widest flex items-center gap-1 hover:text-indigo-300 transition-colors"
-                >
-                  <Mail className="w-3 h-3" /> Support
-                </button>
-              </div>
-              <p className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">Universal Academic Ecosystem</p>
-            </div>
-          </div>
-          
-          <div className="relative flex-grow max-w-xl">
-            <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-            <input 
-              type="text"
-              placeholder="Search academic resources, syllabi, and portals..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-12 pr-4 py-4 bg-slate-950 border border-white/10 rounded-2xl text-sm font-medium text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 transition-all shadow-2xl"
-            />
-          </div>
-          
-          <div className="flex items-center gap-3">
-            {/* 🎙️ Talk to AI Tutor Button with AI Powered badge */}
-            <button 
-              onClick={() => setShowAiTutor(true)}
-              className="flex items-center gap-1.5 px-4 py-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-wider transition-all shadow-lg shadow-purple-600/30 border border-purple-400/30 hover:scale-105 active:scale-95 shrink-0"
-              title="Voice conversation with EFADO AI Tutor"
-            >
-              <span>🎙️ Talk to AI Tutor</span>
-              <span className="text-[8px] font-mono px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-500/40 uppercase">
-                AI Powered
-              </span>
-            </button>
-            <CurrencySelector />
-            <button 
-              onClick={onClose}
-              className="px-6 py-4 bg-white/5 hover:bg-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all border border-white/5"
-            >
-              Terminal Output
-            </button>
-          </div>
+      {/* STAGE 1 - HUB PAGE */}
+      <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-2 pb-6 flex flex-col items-center">
+        <div className="text-center space-y-1.5 mb-5 sm:mb-7">
+          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[#0A1D4E]">
+            EFADO - Pass Your Exam
+          </h1>
+          <p className="text-sm sm:text-base font-medium text-slate-600">
+            What exam are you preparing for?
+          </p>
         </div>
-      </div>
 
-      <main className="max-w-7xl mx-auto p-6 space-y-8 pb-32">
-        <HubGuideNote guideId="education" variant="dark" />
-        <motion.div 
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-indigo-600/10 border-2 border-indigo-500/20 rounded-[3rem] p-8 flex flex-col md:flex-row items-center justify-between gap-8 backdrop-blur-xl relative overflow-hidden group"
-        >
-          <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600/10 rounded-full blur-[100px] -mr-32 -mt-32 group-hover:bg-indigo-600/20 transition-all duration-1000" />
-          <div className="flex items-center gap-6 relative z-10">
-            <div className="w-16 h-16 bg-indigo-600 rounded-[2rem] flex items-center justify-center shadow-xl shadow-indigo-500/30">
-              <Store className="w-8 h-8 text-white" />
-            </div>
-            <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-white">Sell at EFADO</h2>
-              <p className="text-xs text-slate-400 mt-1">Promote books, courses, or study supplies to students</p>
-            </div>
-          </div>
-          <button 
-            onClick={() => setShowMarketplace(true)}
-            className="px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-950 rounded-xl font-semibold text-xs transition-all shadow-md flex items-center gap-2 shrink-0 relative z-10"
-          >
-            Open Marketplace <ArrowRight className="w-4 h-4" />
-          </button>
-        </motion.div>
-
-        <motion.div 
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="bg-emerald-600/10 border border-emerald-500/20 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden mb-8"
-        >
-          <div className="flex items-center gap-4 relative z-10">
-            <div className="w-12 h-12 bg-emerald-600 rounded-2xl flex items-center justify-center shrink-0">
-              <Pickaxe className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-white">EFADO Rewards</h2>
-              <p className="text-xs text-slate-400 mt-1">Collect daily platform rewards while you study</p>
-            </div>
-          </div>
-          <button 
-            onClick={() => setShowMining(true)}
-            className="px-6 py-3.5 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-xl font-semibold text-xs transition-all flex items-center gap-2 shrink-0 relative z-10"
-          >
-            Open Rewards <Sparkles className="w-4 h-4" />
-          </button>
-        </motion.div>
-
-        {/* Updates Feed */}
-        <motion.div
-           initial={{ opacity: 0, scale: 0.98 }}
-           animate={{ opacity: 1, scale: 1 }}
-           transition={{ delay: 0.2 }}
-        >
-           <EfadoIntelligenceFeed />
-        </motion.div>
-
-        {/* Prominent WAEC Scratch Card Purchase Banner & Button */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-          className="bg-gradient-to-r from-[#0A0E3F] via-indigo-950 to-slate-900 border border-amber-400/40 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-xl relative overflow-hidden"
-        >
-          <div className="flex items-center gap-4 relative z-10">
-            <div className="w-12 h-12 bg-amber-400/20 border border-amber-400/40 rounded-2xl flex items-center justify-center text-amber-300 shrink-0">
-              <CreditCard className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="bg-amber-400 text-slate-950 font-bold text-xs px-2.5 py-0.5 rounded-full">
-                  Official WAEC Result PIN
-                </span>
-                <span className="text-emerald-400 font-mono text-xs font-bold bg-emerald-950/80 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
-                  ₦3,500 Flat Fee
-                </span>
-              </div>
-              <h3 className="text-xl sm:text-2xl font-bold text-white">
-                WAEC Scratch Card & Serial PIN Portal
-              </h3>
-              <p className="text-sm text-slate-300 leading-relaxed max-w-2xl mt-1">
-                Pay securely with your EFADO Account Profile Wallet or Paystack card/bank checkout to buy your WAEC Scratch Card &amp; Serial PIN for result checks and transcripts.
-              </p>
-            </div>
-          </div>
-
-          <button 
-            type="button"
-            onClick={() => setShowWaecCardPortal(true)}
-            className="w-full md:w-auto px-7 py-4 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 shrink-0 relative z-10"
-          >
-            Buy WAEC Scratch Card <ArrowRight className="w-4 h-4" />
-          </button>
-        </motion.div>
-
-        {/* Extended AI Study Platform CTA */}
-        <motion.div
-          initial={{ opacity: 0, y: 25 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-tr from-slate-900 via-indigo-950/70 to-slate-900 p-6 sm:p-10 rounded-3xl border border-indigo-500/25 shadow-xl flex flex-col lg:flex-row items-center justify-between gap-6 relative overflow-hidden"
-        >
-          <div className="space-y-3 relative z-10 flex-1 max-w-3xl">
-            <div className="inline-flex items-center gap-2 bg-indigo-500/15 border border-indigo-500/30 px-3 py-1 rounded-full text-xs font-semibold text-indigo-300">
-              <Sparkles className="w-3.5 h-3.5" /> AI Study Assistant Ready
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              AI Study &amp; Exam Prep Portal
-            </h2>
-            <p className="text-slate-300 text-sm leading-relaxed">
-              Study faster with topic summaries, examiner explanations, practice quizzes, and timed CBT mock tests tailored to <span className="text-indigo-400 font-semibold">JAMB, WAEC, NECO, GCE,</span> and university courses.
-            </p>
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              <span className="text-xs font-medium text-slate-200 bg-white/5 border border-white/10 px-3 py-1.5 rounded-lg">
-                Topic Study Notes
-              </span>
-              <span className="text-xs font-medium text-slate-200 bg-white/5 border border-white/10 px-3 py-1.5 rounded-lg">
-                Practice Quizzes
-              </span>
-              <span className="text-xs font-medium text-slate-200 bg-white/5 border border-white/10 px-3 py-1.5 rounded-lg">
-                Timed CBT Mode
-              </span>
-            </div>
-          </div>
-
-          <button 
-            onClick={() => setShowAiStudyPortal(true)}
-            className="w-full lg:w-auto px-8 py-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl text-sm font-semibold shadow-lg transition-all flex items-center justify-center gap-2 shrink-0 relative z-10"
-          >
-            Open Study Portal <ArrowRight className="w-4 h-4" />
-          </button>
-        </motion.div>
-
-        {/* Academic Hub Sections Repositioned as Beautiful Interactive Cards */}
-        {filteredData.length === 0 ? (
-          <div className="text-center py-32 space-y-6">
-            <div className="w-20 h-20 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-6">
-              <SearchIcon className="w-10 h-10 text-slate-500" />
-            </div>
-            <h2 className="text-2xl font-black text-slate-300">No Academic Matches Found</h2>
-            <p className="text-slate-400 max-w-md mx-auto font-bold uppercase tracking-tight">Try searching for broader terms like "WAEC", "JAMB", or "Scholarship".</p>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <div className="border-b border-white/5 pb-4">
-              <h3 className="text-sm font-black text-indigo-400 uppercase tracking-widest">Universal Academic Category Grid</h3>
-              <p className="text-[10px] text-slate-500 font-bold uppercase mt-1">Select a category node to launch its specialized sub-modules and interfaces</p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {filteredData.map((section) => (
-                <motion.div 
-                  key={section.id}
-                  whileHover={{ y: -6, scale: 1.02 }}
-                  onClick={() => setActiveHubDetails(section)}
-                  className="bg-slate-900/60 border border-white/5 rounded-[2.5rem] p-6 cursor-pointer hover:border-indigo-500/35 hover:shadow-[0_25px_50px_rgba(99,102,241,0.08)] transition-all duration-300 relative group flex flex-col justify-between overflow-hidden"
-                >
-                  {/* Decorative background glow on hover */}
-                  <div className="absolute -right-16 -top-16 w-32 h-32 bg-indigo-500/5 rounded-full blur-2xl group-hover:bg-indigo-500/10 transition-colors pointer-events-none" />
-                  
-                  <div>
-                    <div className="w-14 h-14 bg-indigo-500/10 rounded-2xl flex items-center justify-center text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white transition-all mb-6 shadow-md">
-                      <section.icon className="w-7 h-7" />
-                    </div>
-                    <h3 className="text-lg font-black tracking-tight text-white uppercase group-hover:text-indigo-400 transition-colors mb-2">{section.title}</h3>
-                    <p className="text-slate-400 text-xs font-bold uppercase leading-relaxed tracking-tight mb-6">{section.description}</p>
-                  </div>
-                  
-                  <div className="flex items-center justify-between mt-auto pt-4 border-t border-white/5">
-                    <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">{section.subCategories.length} Active Modules</span>
-                    <span className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center text-slate-400 group-hover:bg-indigo-600 group-hover:text-white transition-all">
-                      <ArrowRight className="w-4 h-4" />
-                    </span>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
+        {comingSoonNotice && (
+          <div className="w-full mb-4 px-4 py-3 rounded-2xl bg-sky-50 border border-sky-200 text-[#0A2558] text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-sm">
+            <span>{comingSoonNotice}</span>
+            <button
+              type="button"
+              onClick={() => setComingSoonNotice(null)}
+              className="p-1 rounded-lg hover:bg-sky-100 text-slate-600"
+              aria-label="Close message"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
-        {/* Google AdSense Educational Sponsor Placement */}
-        <div className="mt-12 mb-6">
-          <AdSenseBanner label="Academic Sponsors & Educational Partner Ads" />
+        {/* 6 Exam Hub Cards */}
+        <div className="w-full grid grid-cols-2 gap-3.5 sm:gap-5">
+          {stageOneCards.map((card) => {
+            const Icon = card.Icon;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={card.onSelect}
+                className={`relative overflow-hidden rounded-[1.75rem] border p-4 sm:p-6 min-h-[175px] sm:min-h-[210px] flex flex-col items-center justify-between text-center shadow-sm active:scale-[0.98] transition-all cursor-pointer ${card.cardClass}`}
+              >
+                {/* Background texture patterns matching Picture 1 */}
+                {card.pattern === 'waves' && (
+                  <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-28 opacity-45"
+                    style={{
+                      backgroundImage:
+                        'repeating-radial-gradient(circle at 50% 120%, transparent 0, transparent 10px, rgba(148,163,184,0.22) 11px, transparent 12px)'
+                    }}
+                  />
+                )}
+                {card.pattern === 'stripes' && (
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-35"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(135deg, rgba(126,34,206,0.16) 0px, rgba(126,34,206,0.16) 2px, transparent 2px, transparent 14px)'
+                    }}
+                  />
+                )}
+                {card.pattern === 'circles' && (
+                  <>
+                    <div className="pointer-events-none absolute -top-5 -left-4 w-20 h-20 rounded-full bg-white/15" />
+                    <div className="pointer-events-none absolute bottom-5 left-3 w-10 h-10 rounded-full bg-white/15" />
+                    <div className="pointer-events-none absolute top-14 -right-4 w-12 h-12 rounded-full bg-white/15" />
+                    <div className="pointer-events-none absolute -bottom-5 right-3 w-16 h-16 rounded-full bg-white/15" />
+                  </>
+                )}
+
+                <div className={`relative z-10 mt-1 flex items-center justify-center ${card.iconWrapClass}`}>
+                  {card.id === 'post_utme_poly' ? (
+                    <div className="relative flex items-center justify-center">
+                      <Building2 className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
+                      <Cog className="w-5 h-5 sm:w-6 sm:h-6 -ml-2 mt-4 bg-white rounded-full p-0.5 stroke-[2.2]" />
+                    </div>
+                  ) : card.id === 'gce' ? (
+                    <div className="relative flex items-center justify-center">
+                      <Globe className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
+                      <span className="absolute -top-1 -right-1.5 w-5 h-5 rounded-full bg-white text-[#674CF3] flex items-center justify-center text-[10px] font-black shadow">
+                        ●
+                      </span>
+                    </div>
+                  ) : (
+                    <Icon className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
+                  )}
+                </div>
+
+                <div className="relative z-10 my-2">
+                  <span className="block text-base sm:text-xl font-black leading-tight tracking-tight">
+                    {card.title}
+                  </span>
+                </div>
+
+                <span
+                  className={`relative z-10 inline-block px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-extrabold ${card.badgeClass}`}
+                >
+                  {card.status}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </main>
 
-      {/* Decorative Bottom Glow */}
-      <div className="fixed bottom-0 left-0 w-full h-32 bg-gradient-to-t from-indigo-500/10 to-transparent pointer-events-none" />
+      {/* Bottom Bar Matching Picture 1: Learn | Practice CBT | My Result */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-lg">
+        <div className="max-w-2xl mx-auto grid grid-cols-3 gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setShowSeminarPortal(true)}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#D0E2FF] hover:bg-[#BED6FF] text-[#1D4ED8] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+          >
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>Learn</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveExam({ type: 'JAMB', view: 'mode' })}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#E5E7EB] hover:bg-[#D1D5DB] text-[#1E293B] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+          >
+            <Target className="w-4 h-4 shrink-0" />
+            <span>Practice CBT</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveExam({ type: 'JAMB', view: 'results' })}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#E5E7EB] hover:bg-[#D1D5DB] text-[#1E293B] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+          >
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            <span>My Result</span>
+          </button>
+        </div>
+      </nav>
 
       <AnimatePresence>
         {showMarketplace && (
@@ -805,13 +701,17 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             initial={{ opacity: 0, x: 100 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 100 }}
-            className="fixed inset-0 z-[60] bg-slate-950"
+            className="fixed inset-0 z-[60] bg-[#E8F4FF]"
           >
              <ExamSimulator 
                 onClose={() => setActiveExam(null)} 
                 initialView={activeExam.view}
                 user={user}
                 examType={activeExam.type}
+                onOpenSeminar={() => {
+                  setActiveExam(null);
+                  setShowSeminarPortal(true);
+                }}
              />
           </motion.div>
         )}
@@ -820,12 +720,32 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           <SeminarPortal 
             user={user}
             onClose={() => setShowSeminarPortal(false)}
+            onOpenPracticeCBT={() => {
+              setShowSeminarPortal(false);
+              setActiveExam({ type: 'JAMB', view: 'mode' });
+            }}
+            onOpenMyResult={() => {
+              setShowSeminarPortal(false);
+              setActiveExam({ type: 'JAMB', view: 'results' });
+            }}
           />
         )}
 
         {showJambGuide && (
           <JambDetailedGuide 
             onClose={() => setShowJambGuide(false)}
+            onOpenLearn={() => {
+              setShowJambGuide(false);
+              setShowSeminarPortal(true);
+            }}
+            onOpenPractice={() => {
+              setShowJambGuide(false);
+              setActiveExam({ type: 'JAMB', view: 'mode' });
+            }}
+            onOpenResult={() => {
+              setShowJambGuide(false);
+              setActiveExam({ type: 'JAMB', view: 'results' });
+            }}
           />
         )}
 
@@ -833,6 +753,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           <JambPaymentPortal 
             onClose={() => setShowJambPaymentModal(false)}
             user={user}
+            initialMode="agent"
           />
         )}
 

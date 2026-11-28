@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const { amount, amount_in_kobo, currency: rawCurrency } = body || {};
 
     const requestedCurrency = String(rawCurrency || 'NGN').trim().toUpperCase();
-    const ACTIVE_CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'AUD', 'GHS', 'ZAR', 'XOF'];
+    const ACTIVE_CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'AUD', 'GHS', 'ZAR', 'KES', 'XOF'];
     if (requestedCurrency === 'SIRA') {
       return Response.json({
         success: false,

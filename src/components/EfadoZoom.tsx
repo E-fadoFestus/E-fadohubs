@@ -1,49 +1,100 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Video, 
-  Mic, 
-  MicOff, 
-  VideoOff, 
-  Users, 
-  MessageSquare, 
-  Hand, 
-  Share2, 
-  MoreHorizontal, 
-  X, 
-  Volume2, 
-  Maximize2, 
-  Shield, 
-  Zap, 
-  Globe, 
-  Settings,
-  Youtube,
-  Send,
-  Play,
-  Square,
-  ChevronUp,
-  Award,
-  UserCircle,
-  Plus,
-  Coins,
-  Heart,
-  HelpCircle,
+import {
+  Video,
+  Mic,
+  MicOff,
+  VideoOff,
+  Users,
+  MessageSquare,
+  PhoneOff,
+  Clock,
   ChevronLeft,
-  CheckCircle2,
-  Lock,
-  Unlock,
-  Tv
+  ChevronRight,
+  X,
+  Link as LinkIcon,
+  Trash2,
+  Check
 } from 'lucide-react';
+import {
+  auth,
+  db,
+  doc,
+  setDoc,
+  collection,
+  query,
+  where,
+  orderBy,
+  limit,
+  onSnapshot
+} from '../firebase';
+import { UserProfile } from '../types';
+import { getBackendUrl } from '../config/backend';
 
-interface Participant {
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.warn('Firestore Error: ', JSON.stringify(errInfo));
+}
+
+interface ParticipantTile {
+  participantId: string;
+  studentName: string;
+  seminarCode?: string;
+  micOn: boolean;
+  videoOn: boolean;
+  present: boolean;
+}
+
+interface ChatMessage {
   id: string;
-  name: string;
-  avatar: string;
-  isHost?: boolean;
-  isSpeaker?: boolean;
-  isMuted?: boolean;
-  isVideoOff?: boolean;
-  handRaised?: boolean;
+  sender: string;
+  text: string;
+  time: string;
+  role?: 'student' | 'teacher';
+  createdAtMs?: number;
+  isSelf?: boolean;
 }
 
 interface EfadoZoomProps {
@@ -53,773 +104,1158 @@ interface EfadoZoomProps {
   onClose: () => void;
   mode?: 'STAGE' | 'GRID';
   youtubeLink?: string;
+  seminarCode?: string;
+  seminarId?: string;
+  durationMinutes?: number;
+  user?: UserProfile | null;
+  studentName?: string;
 }
 
-export const EfadoZoom: React.FC<EfadoZoomProps> = ({ 
-  sessionName, 
-  category, 
-  hostName, 
-  onClose, 
-  mode = 'STAGE',
-  youtubeLink 
-}) => {
-  const [isMuted, setIsMuted] = useState(false);
-  const [isVideoOff, setIsVideoOff] = useState(false);
-  const [showSidebar, setShowSidebar] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<'CHAT' | 'PATRONS' | 'QA' | 'CONTRIBUTE'>('CHAT');
-  const [onlineCount, setOnlineCount] = useState(124);
-  const [handRaised, setHandRaised] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
-  const [messages, setMessages] = useState<any[]>([
-    { id: 'welcome', sender: 'System Node', text: 'Welcome to the Live briefing stream. Send support contributions under the support tab to motivate the faculty!', time: '10:00 AM', isSystem: true }
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [isVoiceRecording, setIsVoiceRecording] = useState(false);
-  const [activeSpeaker, setActiveSpeaker] = useState<string>('host');
-  const [networkLatency, setNetworkLatency] = useState(24);
-  
-  // Custom states for newly requested Zoom Features
-  const [isBroadcasting, setIsBroadcasting] = useState(true);
-  const [slideIndex, setSlideIndex] = useState(0);
-  const [customAmount, setCustomAmount] = useState('');
-  const [customMessage, setCustomMessage] = useState('');
-  const [giftBanner, setGiftBanner] = useState<{ sender: string; amount: number; message?: string } | null>(null);
-  const [qaInput, setQaInput] = useState('');
-  const [qaList, setQaList] = useState<any[]>([
-    { id: 'q1', question: "Will we get separate calculators during Mathematics CBT or use standard onscreen ones?", askedBy: "Engr. Mike", upvotes: 15, isAnswered: true, answer: "An onscreen scientific calculator will be provided within the portal frame. Prioritize speed shortcuts!" },
-    { id: 'q2', question: "How long should we spend on comprehension passages before back-solving?", askedBy: "Sister Grace", upvotes: 8, isAnswered: false }
-  ]);
+const TEACHER_ADMIN_EMAILS = new Set([
+  'efado226@gmail.com',
+  'efadofestus@gmail.com',
+  'festdanemh@gmail.com',
+]);
 
-  const lectureSlides = [
-    { title: "Mathematical Speed Tactics", concept: "Normalize fractions to decimals to cancel coefficients instantly.", formula: "v = d / t (Normalised)" },
-    { title: "Sciences Dissection Key", concept: "Never calculate final answers until converting to SI Base units.", formula: "1 kW = 1000 W" },
-    { title: "English Comprehension Secrets", concept: "Read the terminal question options BEFORE reading the actual text density.", formula: "Eliminate 2 obvious outliers" },
-    { title: "Direct Physics Shortcut", concept: "Convert km/h to m/s instantly by dividing the field by 3.6.", formula: "Speed / 3.6" }
-  ];
+const TILE_COLORS = [
+  'bg-sky-600',
+  'bg-amber-600',
+  'bg-emerald-600',
+  'bg-purple-600',
+  'bg-indigo-600',
+  'bg-rose-600',
+];
 
-  // Rotate lecture slides automatically every 15 seconds to simulate high fidelity teaching
-  useEffect(() => {
-    if (isBroadcasting && !isScreenSharing) {
-      const slideInt = setInterval(() => {
-        setSlideIndex(prev => (prev + 1) % lectureSlides.length);
-      }, 15000);
-      return () => clearInterval(slideInt);
+const WHITEBOARD_LESSONS: Record<string, { title: string; steps: string[]; tip: string }[]> = {
+  default: [
+    {
+      title: 'Maths Speed Tactics',
+      steps: [
+        '• Quick Multiply: 15 × 15 = 225',
+        '• Trick: 14 × 16 = 224  (15² - 1)',
+        '• Step 1: 15² = (15 × 15) = 225',
+      ],
+      tip: 'Always check squares near round numbers!',
+    },
+    {
+      title: 'Percentage Shortcut',
+      steps: [
+        '• 25% of 480 = 480 ÷ 4 = 120',
+        '• 15% of 200 = 10% (20) + 5% (10) = 30',
+        '• Split hard percentages into 10% and 5%!',
+      ],
+      tip: 'Saves 20+ seconds on every Maths problem.',
+    },
+    {
+      title: 'English Comprehension',
+      steps: [
+        '• Step 1: Read the 4 questions first',
+        '• Step 2: Scan passage for key words',
+        '• Step 3: Remove 2 clearly wrong options',
+      ],
+      tip: 'Read carefully and stay calm.',
+    },
+  ],
+};
+
+function getSafeYoutubeEmbedUrl(rawUrl: string): string {
+  const input = String(rawUrl || '').trim();
+  if (!input) return '';
+  let videoId = '';
+  if (/^[a-zA-Z0-9_-]{11}$/.test(input)) {
+    videoId = input;
+  } else {
+    try {
+      const parsed = new URL(input);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+      const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+      if (host === 'youtu.be') {
+        const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+        if (/^[a-zA-Z0-9_-]{6,32}$/.test(seg)) videoId = seg;
+      } else if (
+        host === 'youtube.com' ||
+        host === 'm.youtube.com' ||
+        host === 'music.youtube.com' ||
+        host === 'youtube-nocookie.com'
+      ) {
+        const vParam = parsed.searchParams.get('v');
+        if (vParam && /^[a-zA-Z0-9_-]{6,32}$/.test(vParam)) {
+          videoId = vParam;
+        } else {
+          const parts = parsed.pathname.split('/').filter(Boolean);
+          if (
+            parts.length >= 2 &&
+            (parts[0] === 'live' || parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'v') &&
+            /^[a-zA-Z0-9_-]{6,32}$/.test(parts[1])
+          ) {
+            videoId = parts[1];
+          }
+        }
+      }
+    } catch {
+      return '';
     }
-  }, [isBroadcasting, isScreenSharing]);
-  
-  // Meeting participants
-  const [participants] = useState<Participant[]>([
-    { id: 'host', name: hostName, avatar: '', isHost: true, isSpeaker: true },
-    { id: '2', name: 'Dr. Sarah Amadi', avatar: '', isSpeaker: true },
-    { id: '3', name: 'Engr. Mike', avatar: '' },
-    { id: '4', name: 'Sister Grace', avatar: '' },
-    { id: '5', name: 'Brother John', avatar: '' },
-  ]);
+  }
+  if (!videoId) return '';
+  return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0&playsinline=1`;
+}
 
+const TeacherBoardPortrait: React.FC<{ name: string }> = ({ name }) => (
+  <div className="flex flex-col items-end shrink-0 select-none">
+    <svg viewBox="0 0 130 140" className="w-24 h-24 sm:w-32 sm:h-36" aria-hidden="true">
+      <ellipse cx="68" cy="48" rx="28" ry="28" fill="#4A2E20" />
+      <circle cx="68" cy="22" r="11" fill="#4A2E20" />
+      <path d="M32 138 C32 104 46 90 68 90 C90 90 104 104 104 138 Z" fill="#5D92B1" />
+      <path d="M56 90 L68 104 L80 90" fill="none" stroke="#3B6B88" strokeWidth="3" strokeLinecap="round" />
+      <rect x="61" y="74" width="14" height="18" rx="6" fill="#F0B796" />
+      <ellipse cx="68" cy="52" rx="20" ry="22" fill="#F4C2A5" />
+      <path d="M48 45 C54 30 82 30 88 45 C80 37 64 36 48 45 Z" fill="#4A2E20" />
+      <rect x="52" y="45" width="14" height="10" rx="3" fill="#FFFFFF" fillOpacity="0.25" stroke="#1E293B" strokeWidth="2" />
+      <rect x="70" y="45" width="14" height="10" rx="3" fill="#FFFFFF" fillOpacity="0.25" stroke="#1E293B" strokeWidth="2" />
+      <line x1="66" y1="50" x2="70" y2="50" stroke="#1E293B" strokeWidth="2" />
+      <circle cx="59" cy="50" r="2" fill="#1E293B" />
+      <circle cx="77" cy="50" r="2" fill="#1E293B" />
+      <path d="M61 62 Q68 68 75 62" fill="none" stroke="#8A3E2B" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M42 110 L18 90" stroke="#F4C2A5" strokeWidth="9" strokeLinecap="round" />
+      <line x1="18" y1="90" x2="6" y2="80" stroke="#1E293B" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="5" cy="79" r="2" fill="#0B57D0" />
+    </svg>
+    <span className="mt-1 px-2.5 py-0.5 rounded-full bg-[#DCEBFF] text-[#0A1D4E] text-[10px] font-extrabold">
+      {name}
+    </span>
+  </div>
+);
+
+export const EfadoZoom: React.FC<EfadoZoomProps> = ({
+  sessionName,
+  hostName,
+  onClose,
+  youtubeLink: initialYoutubeLink = '',
+  seminarCode = 'EFADO-JAMB-0045',
+  seminarId,
+  durationMinutes = 30,
+  user,
+  studentName: studentNameProp,
+}) => {
+  const effectiveSeminarId = useMemo(() => {
+    if (seminarId && seminarId.trim()) {
+      return seminarId.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
+    const lower = sessionName.toLowerCase();
+    if (lower.includes('physics')) return 'sem_physics';
+    if (lower.includes('english')) return 'sem_english';
+    return 'sem_maths';
+  }, [seminarId, sessionName]);
+
+  const effectiveStudentName = useMemo(() => {
+    return (
+      studentNameProp?.trim() ||
+      user?.displayName?.trim() ||
+      auth.currentUser?.displayName?.trim() ||
+      user?.email?.split('@')[0] ||
+      auth.currentUser?.email?.split('@')[0] ||
+      'Student'
+    );
+  }, [studentNameProp, user]);
+
+  const isTeacher = useMemo(() => {
+    const email = (user?.email || auth.currentUser?.email || '').trim().toLowerCase();
+    return Boolean(user?.role === 'admin' || TEACHER_ADMIN_EMAILS.has(email));
+  }, [user]);
+
+  const participantId = useMemo(() => {
+    const storageKey = `efado_live_participant_${effectiveSeminarId}`;
+    try {
+      const existing = sessionStorage.getItem(storageKey);
+      if (existing) return existing;
+      const uid = user?.uid || auth.currentUser?.uid || 'guest';
+      const generated = `p_${uid.replace(/[^a-zA-Z0-9_-]/g, '')}_${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem(storageKey, generated);
+      return generated;
+    } catch {
+      return `p_${Date.now().toString(36)}`;
+    }
+  }, [effectiveSeminarId, user]);
+
+  const [isMicOn, setIsMicOn] = useState(true);
+  const [isVideoOn, setIsVideoOn] = useState(false);
+  const [showMobileChat, setShowMobileChat] = useState(false);
+  const [timeLeftSec, setTimeLeftSec] = useState<number>(Math.max(60, Math.round(durationMinutes * 60)));
+  const [slideIndex, setSlideIndex] = useState(0);
+
+  // Live synced backend state
+  const [activeYoutubeLink, setActiveYoutubeLink] = useState<string>(initialYoutubeLink);
+  const [teacherLinkInput, setTeacherLinkInput] = useState<string>(initialYoutubeLink);
+  const [savingLink, setSavingLink] = useState(false);
+  const [linkStatusMsg, setLinkStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [participants, setParticipants] = useState<ParticipantTile[]>([]);
+  const [presentCount, setPresentCount] = useState<number>(1);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const mobileChatInputRef = useRef<HTMLInputElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const selfVideoRef = useRef<HTMLVideoElement>(null);
+  const videoStreamRef = useRef<MediaStream | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
+
+  const slides = WHITEBOARD_LESSONS.default;
+  const embedUrl = useMemo(() => getSafeYoutubeEmbedUrl(activeYoutubeLink), [activeYoutubeLink]);
+
+  const applyServerSnapshot = (data: any) => {
+    if (!data) return;
+    if (data.room && typeof data.room.youtubeLink === 'string') {
+      setActiveYoutubeLink(data.room.youtubeLink);
+      setTeacherLinkInput((prev) => (prev === '' && data.room.youtubeLink ? data.room.youtubeLink : prev));
+    }
+    if (Array.isArray(data.participants)) {
+      const activeList = data.participants.filter((p: any) => p && p.present !== false);
+      setParticipants(activeList);
+      setPresentCount(Math.max(Number(data.presentCount || activeList.length), activeList.length, 1));
+    } else if (typeof data.presentCount === 'number') {
+      setPresentCount(Math.max(data.presentCount, 1));
+    }
+    if (Array.isArray(data.messages)) {
+      setMessages(
+        data.messages.map((m: any) => ({
+          id: String(m.id),
+          sender: String(m.sender || 'Student'),
+          text: String(m.text || ''),
+          time: String(m.time || ''),
+          role: m.role,
+          createdAtMs: Number(m.createdAtMs || 0),
+          isSelf: m.userId && (m.userId === (user?.uid || auth.currentUser?.uid)),
+        }))
+      );
+    }
+  };
+
+  // Enter class in backend + Firestore + subscribe to real-time SSE & Firestore listeners
   useEffect(() => {
-    // Simulate real-time online count and network fluctuations
-    const interval = setInterval(() => {
-      setOnlineCount(prev => prev + Math.floor(Math.random() * 5) - 2);
-      setNetworkLatency(prev => Math.max(12, Math.min(120, prev + Math.floor(Math.random() * 10) - 5)));
-    }, 5000);
-    return () => clearInterval(interval);
+    let active = true;
+    let eventSource: EventSource | null = null;
+    const unsubs: Array<() => void> = [];
+
+    const enterLiveClass = async () => {
+      const uid = user?.uid || auth.currentUser?.uid || 'guest';
+      const nowIso = new Date().toISOString();
+
+      // 1. Register entry on backend REST API (increments Present Count & saves student name)
+      try {
+        const res = await fetch(getBackendUrl('/api/live-class/enter'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            seminarId: effectiveSeminarId,
+            seminarCode,
+            studentName: effectiveStudentName,
+            participantId,
+            userId: uid,
+            micOn: true,
+            videoOn: false,
+            topic: sessionName,
+            teacherName: hostName,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (active && res.ok && data?.success) {
+          applyServerSnapshot(data);
+        }
+      } catch {}
+
+      // 2. Persist participant directly in Firestore if signed in
+      if (auth.currentUser) {
+        const partPath = `live_classes/${effectiveSeminarId}/participants/${participantId}`;
+        try {
+          await setDoc(
+            doc(db, 'live_classes', effectiveSeminarId, 'participants', participantId),
+            {
+              participantId,
+              seminarId: effectiveSeminarId,
+              seminarCode: seminarCode || 'TEACHER',
+              studentName: effectiveStudentName,
+              userId: auth.currentUser.uid,
+              micOn: true,
+              videoOn: false,
+              present: true,
+              joinedAt: nowIso,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, partPath);
+        }
+      }
+    };
+
+    void enterLiveClass();
+
+    // 3. Real-time Server-Sent Events stream from Express backend
+    try {
+      const streamUrl = getBackendUrl(
+        `/api/live-class/stream?seminarId=${encodeURIComponent(effectiveSeminarId)}&topic=${encodeURIComponent(sessionName)}&teacherName=${encodeURIComponent(hostName)}`
+      );
+      eventSource = new EventSource(streamUrl);
+      eventSource.onmessage = (event) => {
+        if (!active) return;
+        try {
+          const parsed = JSON.parse(event.data);
+          applyServerSnapshot(parsed);
+        } catch {}
+      };
+    } catch {}
+
+    // 4. Real-time Firestore listeners (cross-instance / Vercel sync)
+    try {
+      const roomPath = `live_classes/${effectiveSeminarId}`;
+      const unsubRoom = onSnapshot(
+        doc(db, 'live_classes', effectiveSeminarId),
+        (snap) => {
+          if (!active || !snap.exists()) return;
+          const d = snap.data() || {};
+          if (typeof d.youtubeLink === 'string') {
+            setActiveYoutubeLink(d.youtubeLink);
+          }
+          if (typeof d.presentCount === 'number' && d.presentCount > 0) {
+            setPresentCount((prev) => Math.max(prev, d.presentCount));
+          }
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.GET, roomPath);
+        }
+      );
+      unsubs.push(unsubRoom);
+
+      const partColPath = `live_classes/${effectiveSeminarId}/participants`;
+      const unsubParts = onSnapshot(
+        query(collection(db, 'live_classes', effectiveSeminarId, 'participants'), where('present', '==', true)),
+        (snapshot) => {
+          if (!active || snapshot.empty) return;
+          const list: ParticipantTile[] = snapshot.docs.map((d) => {
+            const p = d.data() || {};
+            return {
+              participantId: String(p.participantId || d.id),
+              studentName: String(p.studentName || 'Student'),
+              seminarCode: String(p.seminarCode || ''),
+              micOn: Boolean(p.micOn),
+              videoOn: Boolean(p.videoOn),
+              present: Boolean(p.present),
+            };
+          });
+          setParticipants(list);
+          setPresentCount(Math.max(list.length, 1));
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.GET, partColPath);
+        }
+      );
+      unsubs.push(unsubParts);
+
+      const msgColPath = `live_classes/${effectiveSeminarId}/messages`;
+      const unsubMsgs = onSnapshot(
+        query(collection(db, 'live_classes', effectiveSeminarId, 'messages'), orderBy('createdAtMs', 'asc'), limit(100)),
+        (snapshot) => {
+          if (!active || snapshot.empty) return;
+          const loaded: ChatMessage[] = snapshot.docs.map((d) => {
+            const m = d.data() || {};
+            return {
+              id: String(m.id || d.id),
+              sender: String(m.sender || 'Student'),
+              text: String(m.text || ''),
+              time: String(m.time || ''),
+              role: m.role === 'teacher' ? 'teacher' : 'student',
+              createdAtMs: Number(m.createdAtMs || 0),
+              isSelf: Boolean(m.userId && m.userId === (user?.uid || auth.currentUser?.uid)),
+            };
+          });
+          setMessages((prev) => {
+            const mergedMap = new Map<string, ChatMessage>();
+            prev.forEach((m) => mergedMap.set(m.id, m));
+            loaded.forEach((m) => mergedMap.set(m.id, m));
+            return Array.from(mergedMap.values()).sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+          });
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.GET, msgColPath);
+        }
+      );
+      unsubs.push(unsubMsgs);
+    } catch {}
+
+    return () => {
+      active = false;
+      if (eventSource) eventSource.close();
+      unsubs.forEach((u) => {
+        try {
+          u();
+        } catch {}
+      });
+    };
+  }, [effectiveSeminarId, seminarCode, effectiveStudentName, participantId, sessionName, hostName, user?.uid]);
+
+  // Countdown Timer
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeLeftSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
 
-  const handleSendMessage = (text?: string) => {
-    const msg = text || chatInput;
-    if (!msg.trim()) return;
-    
-    setMessages(prev => [...prev, {
-      id: Date.now().toString(),
-      sender: 'You',
-      text: msg,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isSelf: true
-    }]);
-    setChatInput('');
-  };
+  // Auto-scroll chat when new message arrives
+  useEffect(() => {
+    chatScrollRef.current?.scrollTo({ top: chatScrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages.length]);
 
-  const toggleVoiceNote = () => {
-    if (isVoiceRecording) {
-      // Mock finishing voice recording
-      setMessages(prev => [...prev, {
-        id: Date.now().toString(),
-        sender: 'You',
-        isVoice: true,
-        duration: '0:12',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        isSelf: true
-      }]);
-    }
-    setIsVoiceRecording(!isVoiceRecording);
-  };
-
-  const handleAskQuestion = () => {
-    if (!qaInput.trim()) return;
-    const newQ = {
-      id: Date.now().toString(),
-      question: qaInput.trim(),
-      askedBy: "You (Candidate)",
-      upvotes: 1,
-      isAnswered: false
+  // Real Microphone Audio Track Management
+  useEffect(() => {
+    let active = true;
+    const stopAudio = () => {
+      if (audioStreamRef.current) {
+        audioStreamRef.current.getTracks().forEach((t) => t.stop());
+        audioStreamRef.current = null;
+      }
     };
-    setQaList(prev => [newQ, ...prev]);
-    setQaInput('');
 
-    // Simulate an automated reply after 5 seconds
-    setTimeout(() => {
-      setQaList(prev => prev.map(q => {
-        if (q.id === newQ.id) {
-          return {
-            ...q,
-            isAnswered: true,
-            answer: "That is an excellent query. We recommend checking Section 4 formula guides which covers this exact variable structure in depth."
-          };
-        }
-        return q;
-      }));
-    }, 6000);
-  };
-
-  const handleUpvoteQuestion = (qId: string) => {
-    setQaList(prev => prev.map(q => {
-      if (q.id === qId) {
-        return { ...q, upvotes: q.upvotes + 1 };
+    if (isMicOn && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      if (audioStreamRef.current) {
+        audioStreamRef.current.getAudioTracks().forEach((t) => {
+          t.enabled = true;
+        });
+      } else {
+        navigator.mediaDevices
+          .getUserMedia({ audio: true, video: false })
+          .then((stream) => {
+            if (!active) {
+              stream.getTracks().forEach((t) => t.stop());
+              return;
+            }
+            audioStreamRef.current = stream;
+          })
+          .catch(() => {
+            // Mic hardware permission declined — status still toggles cleanly
+          });
       }
-      return q;
-    }));
-  };
-
-  const handleAnswerQuestion = (qId: string, answerText: string) => {
-    setQaList(prev => prev.map(q => {
-      if (q.id === qId) {
-        return { ...q, isAnswered: true, answer: answerText };
-      }
-      return q;
-    }));
-  };
-
-  const handleSendContribution = (amount: number, optionalMsg?: string) => {
-    const giftMsg = optionalMsg || customMessage || "Supporting the elite teaching team!";
-    
-    // Add beautiful styled alert inside messages
-    setMessages(prev => [...prev, {
-      id: Date.now().toString(),
-      sender: "Session Update",
-      text: `🎉 You contributed ₦${amount.toLocaleString()}! Message: "${giftMsg}"`,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isSystem: true,
-      isGift: true,
-      giftAmount: amount
-    }]);
-
-    // Show golden floating banner overlay
-    setGiftBanner({
-      sender: "You",
-      amount: amount,
-      message: giftMsg
-    });
-
-    // Reset inputs
-    setCustomAmount('');
-    setCustomMessage('');
-
-    // Automatically dismiss banner after 5.5 seconds
-    setTimeout(() => {
-      setGiftBanner(null);
-    }, 5500);
-
-    // Simulate other participants contributing
-    setTimeout(() => {
-      const otherNames = ["Sarah", "Engr. Mike", "Brother John", "Chinedu", "Amina"];
-      const randomName = otherNames[Math.floor(Math.random() * otherNames.length)];
-      const randomAmt = [1000, 2500, 5000][Math.floor(Math.random() * 3)];
-      
-      setMessages(prev => [...prev, {
-        id: Date.now().toString(),
-        sender: "Session Update",
-        text: `🎉 ${randomName} contributed ₦${randomAmt.toLocaleString()}!`,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        isSystem: true,
-        isGift: true,
-        giftAmount: randomAmt
-      }]);
-
-      setGiftBanner({
-        sender: randomName,
-        amount: randomAmt,
-        message: "Amazing presentation, thank you!"
+    } else if (audioStreamRef.current) {
+      audioStreamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = false;
       });
+    }
 
-      // Clear after 5.5 seconds
-      setTimeout(() => {
-        setGiftBanner(null);
-      }, 5500);
-    }, 12000);
+    return () => {
+      active = false;
+      if (!isMicOn) stopAudio();
+    };
+  }, [isMicOn]);
+
+  // Real Camera Video Stream Management
+  useEffect(() => {
+    let active = true;
+    const stopVideo = () => {
+      if (videoStreamRef.current) {
+        videoStreamRef.current.getTracks().forEach((track) => track.stop());
+        videoStreamRef.current = null;
+      }
+      if (selfVideoRef.current) {
+        selfVideoRef.current.srcObject = null;
+      }
+    };
+
+    if (isVideoOn && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      setMediaNotice(null);
+      navigator.mediaDevices
+        .getUserMedia({ video: true, audio: false })
+        .then((stream) => {
+          if (!active) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          videoStreamRef.current = stream;
+          if (selfVideoRef.current) {
+            selfVideoRef.current.srcObject = stream;
+          }
+        })
+        .catch(() => {
+          setMediaNotice('Camera access blocked or unavailable. Allow camera permission in browser.');
+        });
+    } else {
+      stopVideo();
+    }
+
+    return () => {
+      active = false;
+      stopVideo();
+    };
+  }, [isVideoOn]);
+
+  // Cleanup all hardware tracks on unmount
+  useEffect(() => {
+    return () => {
+      videoStreamRef.current?.getTracks().forEach((t) => t.stop());
+      audioStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const syncParticipantStatus = async (nextMic: boolean, nextVideo: boolean, nextPresent = true) => {
+    const uid = user?.uid || auth.currentUser?.uid || 'guest';
+    const nowIso = new Date().toISOString();
+
+    try {
+      const res = await fetch(getBackendUrl('/api/live-class/status'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          seminarId: effectiveSeminarId,
+          participantId,
+          seminarCode,
+          studentName: effectiveStudentName,
+          userId: uid,
+          micOn: nextMic,
+          videoOn: nextVideo,
+          present: nextPresent,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        applyServerSnapshot(data);
+      }
+    } catch {}
+
+    if (auth.currentUser) {
+      const partPath = `live_classes/${effectiveSeminarId}/participants/${participantId}`;
+      try {
+        await setDoc(
+          doc(db, 'live_classes', effectiveSeminarId, 'participants', participantId),
+          {
+            participantId,
+            seminarId: effectiveSeminarId,
+            seminarCode: seminarCode || 'TEACHER',
+            studentName: effectiveStudentName,
+            userId: auth.currentUser.uid,
+            micOn: nextMic,
+            videoOn: nextVideo,
+            present: nextPresent,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, partPath);
+      }
+    }
   };
+
+  const handleToggleMic = () => {
+    const nextMic = !isMicOn;
+    setIsMicOn(nextMic);
+    void syncParticipantStatus(nextMic, isVideoOn, true);
+  };
+
+  const handleToggleVideo = () => {
+    const nextVideo = !isVideoOn;
+    setIsVideoOn(nextVideo);
+    void syncParticipantStatus(isMicOn, nextVideo, true);
+  };
+
+  const handleLeaveClass = async () => {
+    videoStreamRef.current?.getTracks().forEach((track) => track.stop());
+    videoStreamRef.current = null;
+    audioStreamRef.current?.getTracks().forEach((track) => track.stop());
+    audioStreamRef.current = null;
+    await syncParticipantStatus(false, false, false);
+    onClose();
+  };
+
+  const handleSaveTeacherLink = async (overrideLink?: string) => {
+    setLinkStatusMsg(null);
+    const linkToSave = overrideLink !== undefined ? overrideLink : teacherLinkInput.trim();
+    if (linkToSave && !getSafeYoutubeEmbedUrl(linkToSave)) {
+      setLinkStatusMsg({
+        type: 'error',
+        text: 'Please paste a valid YouTube Live link (youtube.com or youtu.be).',
+      });
+      return;
+    }
+
+    setSavingLink(true);
+    try {
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      const res = await fetch(getBackendUrl('/api/live-class/link'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          seminarId: effectiveSeminarId,
+          topic: sessionName,
+          teacherName: hostName,
+          youtubeLink: linkToSave,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Could not save YouTube Live link.');
+      }
+
+      const savedLink = String(data.room?.youtubeLink || '');
+      setActiveYoutubeLink(savedLink);
+      setTeacherLinkInput(savedLink);
+
+      if (auth.currentUser) {
+        const roomPath = `live_classes/${effectiveSeminarId}`;
+        try {
+          await setDoc(
+            doc(db, 'live_classes', effectiveSeminarId),
+            {
+              seminarId: effectiveSeminarId,
+              topic: sessionName,
+              teacherName: hostName,
+              youtubeLink: savedLink,
+              presentCount: Math.max(presentCount, 0),
+              updatedBy: auth.currentUser.email || auth.currentUser.uid,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, roomPath);
+        }
+      }
+
+      setLinkStatusMsg({
+        type: 'success',
+        text: savedLink
+          ? 'Live YouTube link saved! Students see video now.'
+          : 'Live link removed. Students see Whiteboard now.',
+      });
+      setTimeout(() => setLinkStatusMsg(null), 4000);
+    } catch (err: any) {
+      setLinkStatusMsg({
+        type: 'error',
+        text: err?.message || 'Failed to save YouTube Live link.',
+      });
+    } finally {
+      setSavingLink(false);
+    }
+  };
+
+  const formatClock = (seconds: number) => {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    if (h > 0) {
+      return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const handleSendMessage = async () => {
+    const trimmed = chatInput.trim();
+    if (!trimmed || sendingChat) return;
+
+    setSendingChat(true);
+    const now = new Date();
+    const msgId = `msg_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`;
+    const uid = user?.uid || auth.currentUser?.uid || 'guest';
+    const role: 'student' | 'teacher' = isTeacher ? 'teacher' : 'student';
+    const optimistic: ChatMessage = {
+      id: msgId,
+      sender: effectiveStudentName,
+      text: trimmed,
+      time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      role,
+      createdAtMs: now.getTime(),
+      isSelf: true,
+    };
+
+    setMessages((prev) => [...prev, optimistic]);
+    setChatInput('');
+
+    try {
+      const res = await fetch(getBackendUrl('/api/live-class/chat'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          id: msgId,
+          seminarId: effectiveSeminarId,
+          sender: effectiveStudentName,
+          userId: uid,
+          seminarCode,
+          text: trimmed,
+          role,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        applyServerSnapshot(data);
+      }
+
+      if (auth.currentUser) {
+        const msgPath = `live_classes/${effectiveSeminarId}/messages/${msgId}`;
+        try {
+          await setDoc(doc(db, 'live_classes', effectiveSeminarId, 'messages', msgId), {
+            id: msgId,
+            seminarId: effectiveSeminarId,
+            sender: effectiveStudentName,
+            userId: auth.currentUser.uid,
+            seminarCode: seminarCode || '',
+            text: trimmed,
+            role,
+            time: optimistic.time,
+            createdAtMs: optimistic.createdAtMs,
+            createdAt: now.toISOString(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, msgPath);
+        }
+      }
+    } finally {
+      setSendingChat(false);
+    }
+  };
+
+  const handleAskQuestionClick = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setShowMobileChat(true);
+      setTimeout(() => {
+        mobileChatInputRef.current?.focus();
+      }, 140);
+      return;
+    }
+    setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 80);
+  };
+
+  const activeSlide = slides[slideIndex];
+  const displayParticipants: ParticipantTile[] =
+    participants.length > 0
+      ? participants
+      : [
+          {
+            participantId,
+            studentName: effectiveStudentName,
+            seminarCode,
+            micOn: isMicOn,
+            videoOn: isVideoOn,
+            present: true,
+          },
+        ];
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[2500] bg-[#020408] text-white flex flex-col font-sans overflow-hidden"
+      className="fixed inset-0 z-[2500] bg-[#EEF4FB] text-[#0A1D4E] flex flex-col overflow-hidden"
     >
-      {/* Header Bar */}
-      <div className="h-16 px-6 bg-slate-900/40 backdrop-blur-md border-b border-white/5 flex items-center justify-between z-20">
-        <div className="flex items-center gap-4">
-          <div className="w-10 h-10 bg-[#DAA520] rounded-xl flex items-center justify-center text-slate-900 shadow-lg shadow-[#DAA520]/20">
-             <Zap className="w-6 h-6" />
-          </div>
+      {/* Mobile Header */}
+      <header className="lg:hidden bg-[#D8EAFF] border-b border-sky-200 px-4 py-3 shrink-0">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-               <h2 className="text-sm font-black uppercase tracking-widest">{sessionName}</h2>
-               <span className="px-2 py-0.5 bg-rose-600 rounded-md text-[8px] font-black uppercase">Live</span>
+              <h1 className="text-xl font-black text-[#0A1D4E] leading-none">Live Seminar</h1>
+              <span className="px-2 py-0.5 rounded bg-[#E53935] text-white text-[10px] font-black tracking-wide inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                LIVE
+              </span>
             </div>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{category} • Hosted by {hostName}</p>
+          </div>
+          <div className="text-right leading-tight">
+            <p className="text-[11px] font-extrabold text-[#1E3A8A]">Topic:</p>
+            <p className="text-xs font-black text-[#0A1D4E]">{sessionName}</p>
           </div>
         </div>
+        <p className="mt-1.5 text-xs font-bold text-[#1E3A8A]">
+          Teacher: {hostName} • {presentCount} present • Time Left: {formatClock(timeLeftSec)}
+        </p>
+      </header>
 
-        <div className="hidden md:flex items-center gap-2 px-4 py-2 bg-white/5 rounded-2xl border border-white/5">
-           <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-           <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">{onlineCount} Active Attendees</span>
+      {/* Desktop / Tablet Header */}
+      <header className="hidden lg:flex bg-[#0B3C8C] text-white px-6 py-3.5 items-center justify-between gap-4 shadow-md shrink-0">
+        <div className="flex items-baseline gap-4">
+          <h1 className="text-2xl font-black tracking-tight">EFADO • Live Seminar</h1>
+          <span className="text-base font-bold text-sky-100">Topic: {sessionName}</span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button className="p-3 bg-white/5 hover:bg-white/10 rounded-xl transition-all border border-white/5">
-            <Share2 className="w-5 h-5 text-slate-400" />
-          </button>
-          <button 
-            onClick={onClose}
-            className="p-3 bg-rose-600/20 hover:bg-rose-600 rounded-xl transition-all border border-rose-500/20"
-          >
-            <X className="w-5 h-5 text-rose-500 hover:text-white" />
-          </button>
+        <div className="text-right space-y-0.5">
+          <p className="text-sm font-bold text-white">Teacher: {hostName}</p>
+          <div className="flex items-center justify-end gap-4 text-xs font-bold text-sky-100">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              Time Left: {formatClock(timeLeftSec)}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5" />
+              {presentCount} present
+            </span>
+          </div>
         </div>
-      </div>
+      </header>
 
-      {/* Main content area */}
-      <div className="flex-grow flex relative overflow-hidden">
-        
-        {/* Main Stage Grid */}
-        <div className={`flex-grow p-4 md:p-6 transition-all duration-500 ${showSidebar ? 'lg:mr-[350px]' : ''}`}>
-          <div className="w-full h-full relative rounded-[2rem] md:rounded-[3rem] overflow-hidden border border-white/5 bg-slate-950 shadow-2xl">
-            
-            {/* Host Banner Overlay */}
-            <div className="absolute top-6 left-6 z-10 flex items-center gap-3 bg-slate-900/80 backdrop-blur-md p-3 rounded-2xl border border-white/10">
-               <div className="w-10 h-10 rounded-xl overflow-hidden border-2 border-[#DAA520] bg-indigo-600 flex items-center justify-center text-white font-black text-sm">
-                  {hostName.charAt(0).toUpperCase()}
-               </div>
-               <div>
-                  <p className="text-[10px] font-black uppercase tracking-tighter">{hostName}</p>
-                  <p className="text-[8px] font-black text-emerald-400 uppercase tracking-widest flex items-center gap-1">
-                    <Award className="w-3 h-3" /> Session Host
-                  </p>
-               </div>
+      {/* Main Content Area: Left Classroom Stage + Right Chat */}
+      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+        {/* Left: Teacher Box (for Teacher/Admin) + Real Student Tiles + YouTube Live / Whiteboard */}
+        <div className="flex-1 flex flex-col overflow-y-auto p-3 sm:p-4 lg:p-5 space-y-3 bg-[#E9F0F8]">
+          {/* Teacher Box: Visible ONLY for Teacher / Admin */}
+          {isTeacher && (
+            <div className="bg-white border-2 border-[#0066F5] rounded-2xl p-3 sm:p-4 shadow-sm space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#0B3C8C]">
+                  <LinkIcon className="w-4 h-4 text-[#0066F5]" />
+                  <span>Teacher Box ({sessionName})</span>
+                </div>
+                {activeYoutubeLink ? (
+                  <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                    YouTube Live Active
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-extrabold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                    Whiteboard Mode
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="url"
+                  value={teacherLinkInput}
+                  onChange={(e) => setTeacherLinkInput(e.target.value)}
+                  placeholder="Paste YouTube Live Link Here"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-[#0A1D4E] focus:outline-none focus:border-[#0066F5]"
+                />
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={savingLink}
+                    onClick={() => void handleSaveTeacherLink()}
+                    className="px-5 py-2.5 rounded-xl bg-[#0066F5] hover:bg-[#0052CC] disabled:opacity-60 text-white text-sm font-black cursor-pointer"
+                  >
+                    {savingLink ? 'Saving...' : 'SAVE'}
+                  </button>
+                  {activeYoutubeLink && (
+                    <button
+                      type="button"
+                      disabled={savingLink}
+                      onClick={() => void handleSaveTeacherLink('')}
+                      title="Remove YouTube Link and switch back to Whiteboard"
+                      className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs sm:text-sm font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {linkStatusMsg && (
+                <p
+                  className={`text-xs font-bold flex items-center gap-1.5 ${
+                    linkStatusMsg.type === 'success' ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
+                  {linkStatusMsg.type === 'success' && <Check className="w-3.5 h-3.5" />}
+                  <span>{linkStatusMsg.text}</span>
+                </p>
+              )}
             </div>
+          )}
 
-            {/* Video Placeholder (Host) */}
-            <div className={`absolute inset-0 flex items-center justify-center bg-gradient-to-br transition-all duration-700 ${isScreenSharing ? 'from-slate-800 to-slate-900' : 'from-slate-950 to-indigo-950/40'}`}>
-               {isScreenSharing ? (
-                 <div className="flex flex-col items-center text-center p-12">
-                    <div className="w-64 h-40 bg-slate-950 rounded-3xl border border-white/5 shadow-2xl flex items-center justify-center relative mb-8">
-                       <Share2 className="w-16 h-16 text-indigo-500 animate-pulse" />
-                       <div className="absolute -top-3 -right-3 px-3 py-1 bg-indigo-600 rounded-lg text-[8px] font-black uppercase tracking-widest">Live Sharing</div>
+          {mediaNotice && (
+            <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+              {mediaNotice}
+            </div>
+          )}
+
+          {/* Real Connected Students Strip */}
+          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-2">
+            {displayParticipants.slice(0, 6).map((student, idx) => {
+              const isSelfTile = student.participantId === participantId;
+              const tileColor = TILE_COLORS[idx % TILE_COLORS.length];
+              const showLiveSelfCam = isSelfTile && isVideoOn;
+
+              return (
+                <div
+                  key={student.participantId}
+                  className="relative rounded-xl overflow-hidden bg-slate-800 aspect-[4/3] flex items-center justify-center border border-white/70 shadow-sm"
+                >
+                  {showLiveSelfCam ? (
+                    <video
+                      ref={selfVideoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div
+                      className={`w-9 h-9 sm:w-11 sm:h-11 rounded-full ${tileColor} text-white font-black text-sm sm:text-base flex items-center justify-center`}
+                    >
+                      {student.studentName.charAt(0).toUpperCase()}
                     </div>
-                    <h3 className="text-2xl font-black uppercase tracking-widest text-white">Screen Share Active</h3>
-                    <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mt-2">Sharing host screen with everyone in this room</p>
-                 </div>
-               ) : youtubeLink ? (
-                 <div className="w-full h-full">
-                    <iframe 
-                      className="w-full h-full" 
-                      src={`https://www.youtube.com/embed/${youtubeLink.split('v=')[1] || youtubeLink.split('/').pop()}?autoplay=1&mute=0`}
-                      title="YouTube Live" 
-                      frameBorder="0" 
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                      allowFullScreen
-                    ></iframe>
-                 </div>
-               ) : (
-                 <div className="w-full h-full flex flex-col items-center justify-center p-4">
-                    {!isBroadcasting ? (
-                      <div className="relative text-center p-6 bg-slate-950/80 backdrop-blur-md rounded-3xl border border-white/5 max-w-sm">
-                         <Tv className="w-12 h-12 text-[#DAA520] mx-auto mb-3 animate-pulse" />
-                         <h3 className="text-xs font-black uppercase tracking-wider text-rose-500">Broadcasting Off</h3>
-                         <p className="text-[10px] text-slate-400 font-semibold mt-2 leading-relaxed">
-                           Screen sharing is paused. Waiting for the host to start presenting.
-                         </p>
-                         <button 
-                           onClick={() => setIsBroadcasting(true)}
-                           className="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[9px] uppercase tracking-widest rounded-xl transition-all"
-                         >
-                           Resume Broadcast
-                         </button>
-                      </div>
+                  )}
+
+                  <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-black/55 text-white flex items-center justify-center">
+                    {student.micOn ? (
+                      <Mic className="w-3 h-3 text-emerald-400" />
                     ) : (
-                      <div className="w-full max-w-xl bg-slate-950/80 rounded-[2rem] border-2 border-indigo-500/10 p-8 relative overflow-hidden shadow-2xl flex flex-col justify-between min-h-[280px]">
-                         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-indigo-500/40 to-transparent" />
-                         
-                         <div className="flex items-center justify-between mb-4">
-                            <span className="text-[8px] font-bold tracking-wider uppercase bg-indigo-600/15 text-indigo-400 px-2.5 py-1 rounded-full border border-indigo-500/20">
-                              Live Slides
-                            </span>
-                            <span className="text-[8px] font-bold tracking-wider text-[#DAA520] uppercase border border-[#DAA520]/20 px-2 py-0.5 rounded-md">
-                              EFADO ACADEMY
-                            </span>
-                         </div>
-
-                         <motion.div 
-                           key={slideIndex}
-                           initial={{ opacity: 0, x: 15 }}
-                           animate={{ opacity: 1, x: 0 }}
-                           className="space-y-3 my-auto text-left"
-                         >
-                            <h4 className="text-lg md:text-xl font-black text-white italic uppercase tracking-tighter">
-                              {lectureSlides[slideIndex].title}
-                            </h4>
-                            <p className="text-[10px] text-slate-300 font-bold uppercase tracking-wide leading-relaxed">
-                              {lectureSlides[slideIndex].concept}
-                            </p>
-                            <div className="mt-4 bg-[#DAA520]/10 border border-[#DAA520]/20 p-3 rounded-xl inline-block">
-                               <span className="text-[7px] font-black text-[#DAA520] uppercase tracking-widest block mb-1">Interactive Action Key</span>
-                               <span className="text-[10px] font-mono font-black text-[#DAA520]">{lectureSlides[slideIndex].formula}</span>
-                            </div>
-                         </motion.div>
-
-                         <div className="flex items-center justify-between mt-6 pt-4 border-t border-white/5">
-                           <div className="flex items-center gap-1.5">
-                             {lectureSlides.map((_, i) => (
-                               <button 
-                                 key={i} 
-                                 onClick={() => setSlideIndex(i)}
-                                 className={`h-1.5 rounded-full transition-all ${slideIndex === i ? 'w-6 bg-[#DAA520]' : 'w-1.5 bg-white/10 hover:bg-white/20'}`}
-                               />
-                             ))}
-                           </div>
-                           
-                           <button 
-                             onClick={() => setIsBroadcasting(false)}
-                             className="text-[7.5px] font-black text-rose-400 hover:text-rose-500 uppercase tracking-widest transition-colors"
-                           >
-                             Pause Broadcast
-                           </button>
-                         </div>
-                      </div>
+                      <MicOff className="w-3 h-3 text-rose-400" />
                     )}
-                 </div>
-               )}
-            </div>
+                  </span>
 
-            {/* Stage Audience (Small avatars at bottom) */}
-            {mode === 'STAGE' && (
-              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-4 p-4 bg-slate-900/60 backdrop-blur-sm rounded-[2rem] border border-white/5 max-w-[80%] overflow-x-auto scrollbar-hide">
-                 {participants.filter(p => !p.isHost).map(p => (
-                   <motion.div 
-                    key={p.id}
-                    whileHover={{ scale: 1.05 }}
-                    className="relative shrink-0 group"
-                   >
-                     <div className={`w-14 h-14 rounded-2xl border-2 ${p.isSpeaker ? 'border-indigo-500' : 'border-white/10'} overflow-hidden bg-slate-800`}>
-                        <img src={p.avatar} alt={p.name} className="w-full h-full object-cover opacity-80" />
-                        {p.isSpeaker && (
-                          <div className="absolute top-1 right-1">
-                             <Volume2 className="w-3 h-3 text-indigo-400" />
-                          </div>
-                        )}
-                     </div>
-                     <p className="mt-2 text-[8px] font-black text-center text-slate-300 uppercase tracking-widest truncate w-14 group-hover:text-white">{p.name.split(' ')[0]}</p>
-                   </motion.div>
-                 ))}
-                 <div className="shrink-0 w-14 h-14 flex items-center justify-center bg-white/5 border border-dashed border-white/10 rounded-2xl">
-                    <Plus className="w-4 h-4 text-slate-500" />
-                 </div>
+                  <span className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[10px] sm:text-xs font-bold px-2 py-0.5 truncate">
+                    {isSelfTile ? `${student.studentName} (You)` : student.studentName}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Big YouTube Live Video OR Whiteboard Backup */}
+          <div className="flex-1 min-h-[260px] flex flex-col justify-center">
+            {embedUrl ? (
+              <div className="w-full aspect-video min-h-[280px] sm:min-h-[360px] rounded-2xl overflow-hidden border-2 border-slate-300 bg-slate-900 shadow-lg">
+                <iframe
+                  key={embedUrl}
+                  className="w-full h-full min-h-[280px] sm:min-h-[360px]"
+                  src={embedUrl}
+                  title={sessionName}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <div className="w-full bg-white border-4 border-slate-300 rounded-2xl shadow-lg p-5 sm:p-8 flex flex-col justify-between relative overflow-hidden min-h-[280px] sm:min-h-[360px]">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-4 flex-1">
+                    <h2 className="text-2xl sm:text-4xl font-black text-[#0B3C8C] leading-tight">
+                      {slideIndex === 0 ? sessionName : activeSlide.title}
+                    </h2>
+
+                    <div className="space-y-2.5 text-base sm:text-xl font-bold text-[#0A1D4E]">
+                      {activeSlide.steps.map((line, i) => (
+                        <p key={i} className="leading-snug">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+
+                    <p className="inline-block px-3.5 py-1.5 rounded-xl bg-[#EEF5FF] border border-sky-200 text-xs sm:text-sm font-extrabold text-[#0B3C8C]">
+                      {activeSlide.tip}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bottom Row Inside Whiteboard: Slide Stepper & Teacher */}
+                <div className="flex items-end justify-between gap-4 mt-4 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-2 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
+                      className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] cursor-pointer"
+                      aria-label="Previous board"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="text-xs font-extrabold text-slate-500">
+                      Board {slideIndex + 1} / {slides.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
+                      className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] cursor-pointer"
+                      aria-label="Next board"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <TeacherBoardPortrait name={hostName} />
+                </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Right Sidebar (Chat/Participants) */}
-        <AnimatePresence>
-          {showSidebar && (
-            <motion.div 
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              className="absolute right-0 top-0 bottom-0 w-full lg:w-[350px] flex-shrink-0 bg-slate-900/95 lg:bg-slate-900/80 backdrop-blur-xl border-l border-white/5 z-50 flex flex-col"
+        {/* Right Side Chat Panel (Desktop) */}
+        <aside className="hidden lg:flex w-[340px] shrink-0 bg-white border-l border-slate-200 flex-col">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
+            <h3 className="text-2xl font-black text-[#0A1D4E]">Chat</h3>
+            <MessageSquare className="w-5 h-5 text-slate-600" />
+          </div>
+
+          <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-4 space-y-3.5">
+            {messages.length === 0 ? (
+              <p className="text-sm font-medium text-slate-500 text-center py-8">
+                Ask a question below. Your chat saves live for the teacher and class.
+              </p>
+            ) : (
+              messages.map((msg) => (
+                <div key={msg.id} className="flex items-start gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-[#DCEBFF] text-[#0B3C8C] font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
+                    {msg.sender.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-slate-800 leading-snug">
+                      <span className="font-black text-[#0B3C8C]">{msg.sender}:</span>{' '}
+                      <span className="font-medium">{msg.text}</span>
+                    </p>
+                    {msg.time && (
+                      <p className="text-[10px] font-semibold text-slate-400 mt-0.5">{msg.time}</p>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="p-3.5 border-t border-slate-200 bg-slate-50 flex items-center gap-2">
+            <input
+              ref={chatInputRef}
+              type="text"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void handleSendMessage()}
+              placeholder="Type your question here..."
+              className="flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0A1D4E] placeholder:text-slate-400 focus:outline-none focus:border-[#0B57D0]"
+            />
+            <button
+              type="button"
+              disabled={sendingChat}
+              onClick={() => void handleSendMessage()}
+              className="px-4 py-2.5 rounded-lg bg-[#0B57D0] hover:bg-[#0842A0] disabled:opacity-60 text-white text-sm font-black transition-colors cursor-pointer shrink-0"
             >
-              {/* Four Elegant Tabs */}
-              <div className="h-20 flex items-center justify-between border-b border-white/5 px-2 bg-slate-950/40">
-                 <button 
-                  onClick={() => setSidebarTab('CHAT')}
-                  className={`flex-1 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${sidebarTab === 'CHAT' ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/20' : 'text-slate-500 hover:text-white'}`}
-                 >
-                   <MessageSquare className="w-3.5 h-3.5" />
-                   <span className="text-[7.5px] font-black uppercase tracking-wider">Chat</span>
-                 </button>
-                 <button 
-                  onClick={() => setSidebarTab('PATRONS')}
-                  className={`flex-1 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${sidebarTab === 'PATRONS' ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/20' : 'text-slate-500 hover:text-white'}`}
-                 >
-                   <Users className="w-3.5 h-3.5" />
-                   <span className="text-[7.5px] font-black uppercase tracking-wider">Patrons</span>
-                 </button>
-                 <button 
-                  onClick={() => setSidebarTab('QA')}
-                  className={`flex-1 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${sidebarTab === 'QA' ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/20' : 'text-slate-500 hover:text-white'}`}
-                 >
-                   <HelpCircle className="w-3.5 h-3.5" />
-                   <span className="text-[7.5px] font-black uppercase tracking-wider">Q&A</span>
-                 </button>
-                 <button 
-                  onClick={() => setSidebarTab('CONTRIBUTE')}
-                  className={`flex-1 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${sidebarTab === 'CONTRIBUTE' ? 'bg-[#DAA520]/25 text-[#DAA520] border border-[#DAA520]/35' : 'text-slate-500 hover:text-white'}`}
-                 >
-                   <Coins className="w-3.5 h-3.5" />
-                   <span className="text-[7.5px] font-black uppercase tracking-wider">Support</span>
-                 </button>
+              Send
+            </button>
+          </div>
+        </aside>
+
+        {/* Mobile Chat Sheet Overlay */}
+        <AnimatePresence>
+          {showMobileChat && (
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              className="lg:hidden fixed inset-x-0 bottom-[76px] top-20 z-40 bg-white border-t border-slate-200 rounded-t-3xl shadow-2xl flex flex-col"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xl font-black text-[#0A1D4E]">Chat</h3>
+                  <MessageSquare className="w-5 h-5 text-slate-600" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileChat(false)}
+                  className="p-2 rounded-xl bg-slate-100 text-slate-700 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              {/* Chat Tab */}
-              {sidebarTab === 'CHAT' && (
-                <div className="flex-grow flex flex-col p-6 overflow-hidden">
-                   <div className="flex-grow overflow-y-auto space-y-6 scrollbar-hide pb-4">
-                      {messages.map(msg => (
-                        <div key={msg.id} className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'}`}>
-                           <div className={`max-w-[85%] p-4 rounded-[1.5rem] border ${msg.isSelf ? 'bg-indigo-600 border-indigo-500 rounded-tr-none' : msg.isGift ? 'bg-[#DAA520]/10 border-[#DAA520]/20 rounded-tl-none' : 'bg-white/5 border-white/5 rounded-tl-none'}`}>
-                              {msg.isVoice ? (
-                                <div className="flex items-center gap-3">
-                                   <div className="w-10 h-10 bg-white/10 rounded-full flex items-center justify-center">
-                                      <Play className="w-4 h-4 fill-white" />
-                                   </div>
-                                   <div className="space-y-1">
-                                      <div className="flex gap-0.5 h-4 items-center">
-                                         {[...Array(12)].map((_, i) => (
-                                           <div key={i} className="w-1 bg-white/30 rounded-full" style={{ height: `${30 + Math.random() * 70}%` }} />
-                                         ))}
-                                      </div>
-                                      <p className="text-[8px] font-bold text-white/60">Voice Note • {msg.duration}</p>
-                                   </div>
-                                </div>
-                              ) : (
-                                <p className={`text-xs font-medium leading-relaxed ${msg.isGift ? 'text-[#DAA520]' : 'text-white'}`}>{msg.text}</p>
-                              )}
-                           </div>
-                           <p className="mt-2 text-[8px] font-black text-slate-500 uppercase tracking-widest">{msg.sender} • {msg.time}</p>
-                        </div>
-                      ))}
-                      {messages.length === 0 && (
-                        <div className="text-center py-20">
-                           <Shield className="w-12 h-12 text-slate-800 mx-auto mb-4" />
-                           <p className="text-[10px] font-black text-slate-600 uppercase tracking-widest">End-to-End Encrypted Session</p>
-                        </div>
-                      )}
-                   </div>
-                   
-                   {/* Chat Input */}
-                   <div className="relative mt-4">
-                      <div className="p-4 bg-white/5 rounded-[2rem] border border-white/10 flex items-center gap-3">
-                         <input 
-                           type="text" 
-                           value={chatInput}
-                           onChange={(e) => setChatInput(e.target.value)}
-                           onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-                           placeholder="Signal your discourse..." 
-                           className="flex-grow bg-transparent border-none focus:ring-0 text-xs font-bold placeholder:text-slate-600 text-white"
-                         />
-                         <div className="flex items-center gap-2">
-                           <button 
-                            onMouseDown={() => setIsVoiceRecording(true)}
-                            onMouseUp={() => toggleVoiceNote()}
-                            className={`p-3 rounded-full transition-all ${isVoiceRecording ? 'bg-rose-500 scale-125' : 'bg-white/10 hover:bg-indigo-600'}`}
-                           >
-                             <Mic className="w-4 h-4" />
-                           </button>
-                           <button 
-                            onClick={() => handleSendMessage()}
-                            className="p-3 bg-indigo-600 rounded-full hover:scale-110 active:scale-90 transition-all shadow-lg shadow-indigo-500/20"
-                           >
-                             <Send className="w-4 h-4" />
-                           </button>
-                         </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {messages.length === 0 ? (
+                  <p className="text-sm font-medium text-slate-500 text-center py-8">
+                    Ask a question below. Your chat saves live for the teacher and class.
+                  </p>
+                ) : (
+                  messages.map((msg) => (
+                    <div key={msg.id} className="flex items-start gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-[#DCEBFF] text-[#0B3C8C] font-black text-xs flex items-center justify-center shrink-0">
+                        {msg.sender.charAt(0).toUpperCase()}
                       </div>
-                      {isVoiceRecording && (
-                        <div className="absolute -top-12 left-0 right-0 py-2 bg-rose-500 text-white rounded-xl text-center animate-pulse">
-                           <p className="text-[10px] font-black uppercase tracking-widest">Recording Voice Note...</p>
-                        </div>
-                      )}
-                   </div>
-                </div>
-              )}
-
-              {/* Participants list tab */}
-              {sidebarTab === 'PATRONS' && (
-                <div className="flex-grow p-6 overflow-y-auto space-y-4">
-                   <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-6">Active Participants</p>
-                   {participants.map(p => (
-                     <div key={p.id} className="flex items-center justify-between p-4 bg-white/5 rounded-2xl border border-white/5">
-                        <div className="flex items-center gap-4">
-                           <div className="w-12 h-12 rounded-xl overflow-hidden bg-indigo-600/30 border border-indigo-500/30 flex items-center justify-center text-white font-black text-sm">
-                              {p.avatar ? <img src={p.avatar} alt={p.name} className="w-full h-full object-cover" /> : p.name.charAt(0).toUpperCase()}
-                           </div>
-                           <div>
-                              <p className="text-xs font-black uppercase tracking-tight">{p.name}</p>
-                              <div className="flex gap-2">
-                                 {p.isHost && <span className="text-[7px] font-black text-[#DAA520] uppercase border border-[#DAA520]/30 px-1 rounded">Host</span>}
-                                 {p.isSpeaker && <span className="text-[7px] font-black text-indigo-400 uppercase border border-indigo-400/30 px-1 rounded">Speaker</span>}
-                              </div>
-                           </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                           {p.isMuted ? <MicOff className="w-4 h-4 text-rose-500" /> : <Mic className="w-4 h-4 text-emerald-500" />}
-                           <MoreHorizontal className="w-4 h-4 text-slate-600 cursor-pointer" />
-                        </div>
-                     </div>
-                   ))}
-                </div>
-              )}
-
-              {/* Interactive Q&A Board Tab */}
-              {sidebarTab === 'QA' && (
-                <div className="flex-grow flex flex-col p-6 overflow-hidden">
-                   <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-4">Candidate Q&A Registry</p>
-                   
-                   {/* Create QA Question */}
-                   <div className="mb-6 p-4 bg-white/5 rounded-2xl border border-white/10 space-y-3">
-                      <textarea
-                        value={qaInput}
-                        onChange={(e) => setQaInput(e.target.value)}
-                        placeholder="Register your strategic or technical question..."
-                        rows={2}
-                        className="w-full bg-slate-950/60 border border-white/5 rounded-xl p-3 text-xs font-medium text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 resize-none"
-                      />
-                      <button
-                        onClick={handleAskQuestion}
-                        className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] uppercase tracking-widest rounded-xl transition-all"
-                      >
-                        Submit Query
-                      </button>
-                   </div>
-
-                   {/* Registry list */}
-                   <div className="flex-grow overflow-y-auto space-y-4 pr-1 scrollbar-hide">
-                      {qaList.map(q => (
-                        <div key={q.id} className="p-4 bg-white/5 rounded-2xl border border-white/5 space-y-3 relative group text-left">
-                           <div className="flex justify-between items-start gap-3">
-                              <p className="text-xs font-bold leading-relaxed pr-8">{q.question}</p>
-                              <button 
-                                onClick={() => handleUpvoteQuestion(q.id)}
-                                className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-1.5 bg-white/5 hover:bg-indigo-600/20 text-slate-400 hover:text-indigo-400 rounded-lg text-[9px] font-black tracking-widest uppercase transition-all"
-                              >
-                                 ▲ {q.upvotes}
-                              </button>
-                           </div>
-                           
-                           <div className="flex items-center justify-between text-[7.5px] font-black uppercase tracking-widest text-slate-500">
-                              <span>By {q.askedBy}</span>
-                              <span className="flex items-center gap-1">
-                                {q.isAnswered ? (
-                                  <span className="text-emerald-400 flex items-center gap-1 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                                     <CheckCircle2 className="w-2.5 h-2.5" /> Answered
-                                  </span>
-                                ) : (
-                                  <span className="text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-                                     Pending Sync
-                                  </span>
-                                )}
-                              </span>
-                           </div>
-
-                           {/* Answer Block */}
-                           {q.isAnswered && q.answer && (
-                             <div className="p-3 bg-indigo-950/40 border-l border-indigo-500 rounded-r-xl text-left">
-                                <span className="text-[7.5px] font-black uppercase text-indigo-400 tracking-widest block mb-1">Faculty Intelligence</span>
-                                <p className="text-[10px] font-semibold text-slate-300 leading-relaxed">{q.answer}</p>
-                             </div>
-                           )}
-                        </div>
-                      ))}
-                   </div>
-                </div>
-              )}
-
-              {/* Support Contribution / Preset Tab */}
-              {sidebarTab === 'CONTRIBUTE' && (
-                <div className="flex-grow p-6 overflow-y-auto space-y-5 scrollbar-hide text-left">
-                   <div className="text-center p-4 bg-gradient-to-br from-indigo-950/40 to-slate-950/80 rounded-2xl border border-white/5">
-                      <Coins className="w-10 h-10 text-[#DAA520] mx-auto mb-2 animate-bounce" />
-                      <h4 className="text-xs font-black uppercase tracking-widest text-[#DAA520]">Support Speaker</h4>
-                      <p className="text-[9px] font-medium text-slate-400 mt-1 leading-relaxed">
-                        Send a tip to appreciate the host and support this session.
-                      </p>
-                   </div>
-
-                   {/* Pre-sets */}
-                   <div className="space-y-2.5">
-                      <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Support Presets</p>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[1000, 2500, 5000, 10000].map((amt) => (
-                          <button
-                            key={amt}
-                            onClick={() => handleSendContribution(amt)}
-                            className="p-3 bg-white/5 hover:bg-[#DAA520]/15 hover:border-[#DAA520]/30 rounded-xl border border-white/5 transition-all text-left flex flex-col justify-between"
-                          >
-                            <span className="text-[9px] font-sans text-slate-500 uppercase tracking-wider">PRESET</span>
-                            <span className="text-xs font-mono font-black text-[#DAA520] mt-0.5">₦{amt.toLocaleString()}</span>
-                          </button>
-                        ))}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-slate-800 leading-snug">
+                          <span className="font-black text-[#0B3C8C]">{msg.sender}:</span>{' '}
+                          <span className="font-medium">{msg.text}</span>
+                        </p>
+                        {msg.time && (
+                          <p className="text-[10px] font-semibold text-slate-400 mt-0.5">{msg.time}</p>
+                        )}
                       </div>
-                   </div>
+                    </div>
+                  ))
+                )}
+              </div>
 
-                   {/* Custom amount */}
-                   <div className="space-y-2">
-                      <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Custom Authorisation Input</p>
-                      <div className="p-3 bg-slate-950/60 border border-white/5 rounded-xl flex items-center gap-2">
-                         <span className="text-xs font-black text-slate-500">₦</span>
-                         <input
-                           type="number"
-                           value={customAmount}
-                           onChange={(e) => setCustomAmount(e.target.value)}
-                           placeholder="Enter custom token value..."
-                           className="flex-grow bg-transparent border-none focus:ring-0 p-0 text-xs font-mono font-bold text-white placeholder:text-slate-700"
-                         />
-                      </div>
-                   </div>
-
-                   {/* Custom Note */}
-                   <div className="space-y-2">
-                      <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Optional Message</p>
-                      <textarea
-                        value={customMessage}
-                        onChange={(e) => setCustomMessage(e.target.value)}
-                        placeholder="Type standard appreciation logs..."
-                        rows={2}
-                        className="w-full bg-slate-950/60 border border-white/5 rounded-xl p-3 text-xs font-medium text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 resize-none"
-                      />
-                   </div>
-
-                   <button
-                     onClick={() => {
-                       const parsed = parseInt(customAmount);
-                       if (parsed > 0) {
-                         handleSendContribution(parsed);
-                       }
-                     }}
-                     className="w-full py-3 bg-[#DAA520] hover:bg-yellow-500 text-slate-950 font-black text-[10px] uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-[#DAA520]/15"
-                   >
-                     Authorize Gratuity Settlement
-                   </button>
-                </div>
-              )}
+              <div className="p-3 border-t border-slate-200 bg-slate-50 flex items-center gap-2">
+                <input
+                  ref={mobileChatInputRef}
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && void handleSendMessage()}
+                  placeholder="Type your question here..."
+                  className="flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0A1D4E] focus:outline-none focus:border-[#0B57D0]"
+                />
+                <button
+                  type="button"
+                  disabled={sendingChat}
+                  onClick={() => void handleSendMessage()}
+                  className="px-4 py-2.5 rounded-lg bg-[#0B57D0] disabled:opacity-60 text-white text-sm font-black cursor-pointer shrink-0"
+                >
+                  Send
+                </button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
 
-        {/* Floating Controls Overlay */}
-        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 md:gap-4 bg-slate-900/60 backdrop-blur-xl p-2 md:p-4 rounded-[2rem] md:rounded-[2.5rem] border border-white/10 z-30 shadow-[0_30px_60px_-12px_rgba(0,0,0,0.5)] max-w-[95vw] overflow-x-auto no-scrollbar">
-           <div className="flex items-center gap-2 border-r border-white/10 pr-2 md:pr-4">
-             <button 
-              onClick={() => setIsMuted(!isMuted)}
-              className={`w-10 h-10 md:w-14 md:h-14 rounded-full flex items-center justify-center transition-all ${isMuted ? 'bg-rose-500 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                {isMuted ? <MicOff className="w-5 h-5 md:w-6 md:h-6" /> : <Mic className="w-5 h-5 md:w-6 md:h-6" />}
-             </button>
-             <button 
-              onClick={() => setIsVideoOff(!isVideoOff)}
-              className={`w-10 h-10 md:w-14 md:h-14 rounded-full flex items-center justify-center transition-all ${isVideoOff ? 'bg-rose-500 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                {isVideoOff ? <VideoOff className="w-5 h-5 md:w-6 md:h-6" /> : <Video className="w-5 h-5 md:w-6 md:h-6" />}
-             </button>
-           </div>
-           
-           <div className="flex items-center gap-3">
-             <button 
-               onClick={() => setIsScreenSharing(!isScreenSharing)}
-               className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${isScreenSharing ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                <Share2 className="w-6 h-6" />
-             </button>
-             <button 
-               onClick={() => setHandRaised(!handRaised)}
-               className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${handRaised ? 'bg-[#DAA520] text-slate-900 shadow-lg shadow-[#DAA520]/20' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                <Hand className="w-6 h-6" />
-             </button>
-             <button 
-               onClick={() => {
-                 if (showSidebar && sidebarTab === 'CHAT') {
-                   setShowSidebar(false);
-                 } else {
-                   setShowSidebar(true);
-                   setSidebarTab('CHAT');
-                 }
-               }}
-               className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${showSidebar && sidebarTab === 'CHAT' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                <MessageSquare className="w-6 h-6" />
-             </button>
-             <button 
-               onClick={() => {
-                 if (showSidebar && sidebarTab === 'PATRONS') {
-                   setShowSidebar(false);
-                 } else {
-                   setShowSidebar(true);
-                   setSidebarTab('PATRONS');
-                 }
-               }}
-               className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${showSidebar && sidebarTab === 'PATRONS' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                <Users className="w-6 h-6" />
-             </button>
-             <button 
-               onClick={() => {
-                 if (showSidebar && sidebarTab === 'QA') {
-                   setShowSidebar(false);
-                 } else {
-                   setShowSidebar(true);
-                   setSidebarTab('QA');
-                 }
-               }}
-               className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${showSidebar && sidebarTab === 'QA' ? 'bg-[#DAA520] text-slate-950 shadow-lg shadow-[#DAA520]/20' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}
-             >
-                <HelpCircle className="w-6 h-6" />
-             </button>
-           </div>
+      {/* Bottom Controls: ONLY 4 BUTTONS (Mic, Video, Ask Question, Leave Class) */}
+      <footer className="bg-white border-t border-slate-200 px-3 py-2.5 sm:py-3 shrink-0">
+        <div className="max-w-3xl mx-auto grid grid-cols-4 gap-2 sm:gap-4">
+          <button
+            type="button"
+            onClick={handleToggleMic}
+            className={`min-h-[54px] py-2 px-2 rounded-2xl flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              isMicOn
+                ? 'bg-[#E6EAF0] hover:bg-slate-300 text-[#0A1D4E]'
+                : 'bg-[#4B5563] text-white'
+            }`}
+          >
+            {isMicOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
+            <span>Mic</span>
+          </button>
 
-           <div className="flex items-center gap-2 border-l border-white/10 pl-4">
-             <button 
-              onClick={() => setIsRecording(!isRecording)}
-              className={`p-3 rounded-xl transition-all flex items-center gap-2 ${isRecording ? 'bg-rose-600 text-white' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-             >
-                {isRecording ? <Square className="w-4 h-4" /> : <div className="w-3 h-3 bg-rose-500 rounded-full animate-pulse" />}
-                <span className="text-[8px] font-black uppercase tracking-widest">{isRecording ? 'REC ACTIVE' : 'RECORD'}</span>
-             </button>
-             <button className="w-12 h-12 bg-white/5 rounded-xl border border-white/10 flex items-center justify-center hover:bg-white/10 text-slate-400">
-                <Settings className="w-5 h-5" />
-             </button>
-           </div>
+          <button
+            type="button"
+            onClick={handleToggleVideo}
+            className={`min-h-[54px] py-2 px-2 rounded-2xl flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 font-black text-xs sm:text-sm transition-all cursor-pointer ${
+              isVideoOn
+                ? 'bg-[#0066F5] text-white'
+                : 'bg-[#E6EAF0] hover:bg-slate-300 text-[#0A1D4E]'
+            }`}
+          >
+            {isVideoOn ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
+            <span>Video</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAskQuestionClick}
+            className="min-h-[54px] py-2 px-2 rounded-2xl bg-[#5E97E8] hover:bg-[#4682D9] text-white flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 font-black text-xs sm:text-sm transition-all cursor-pointer"
+          >
+            <MessageSquare className="w-5 h-5" />
+            <span className="text-center leading-tight">Ask Question</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleLeaveClass()}
+            className="min-h-[54px] py-2 px-2 rounded-2xl bg-[#D92D20] hover:bg-[#B42318] text-white flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 font-black text-xs sm:text-sm transition-all cursor-pointer"
+          >
+            <PhoneOff className="w-5 h-5" />
+            <span className="text-center leading-tight">Leave Class</span>
+          </button>
         </div>
-
-      </div>
-
-      {/* Network Intelligence Overlay */}
-      <div className="absolute top-20 left-12 flex items-center gap-3 pointer-events-none group">
-         <div className="h-1 w-20 bg-white/10 rounded-full overflow-hidden">
-            <motion.div 
-               animate={{ 
-                 width: networkLatency > 100 ? '20%' : networkLatency > 50 ? '60%' : '95%',
-                 backgroundColor: networkLatency > 100 ? '#f43f5e' : networkLatency > 50 ? '#f59e0b' : '#10b981'
-               }}
-               transition={{ duration: 0.5 }}
-               className="h-full"
-            />
-         </div>
-         <span className={`text-[7px] font-black uppercase tracking-widest transition-colors ${networkLatency > 100 ? 'text-rose-500' : networkLatency > 50 ? 'text-amber-500' : 'text-slate-600'}`}>
-           Connection Latency: {networkLatency}ms • Status: Good
-         </span>
-      </div>
-
+      </footer>
     </motion.div>
   );
 };

@@ -280,7 +280,79 @@ service cloud.firestore {
     match /quiz_sessions/{id} { allow read, write: if isAuthenticated(); }
     match /email_accounts/{id} { allow read, write: if isAuthenticated(); }
     match /incubator_ideas/{id} { allow read: if true; allow write: if isAuthenticated(); }
-    match /live_classes/{id} { allow read: if true; allow write: if isAuthenticated(); }
+    function isValidLiveClassId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLiveClassRoom(data) {
+      return data.keys().hasAll(['seminarId', 'topic', 'teacherName', 'youtubeLink', 'presentCount', 'updatedAt'])
+        && data.seminarId is string && data.seminarId.size() >= 2 && data.seminarId.size() <= 120
+        && data.topic is string && data.topic.size() <= 200
+        && data.teacherName is string && data.teacherName.size() <= 120
+        && data.youtubeLink is string && data.youtubeLink.size() <= 500
+        && data.presentCount is number && data.presentCount >= 0
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLiveClassParticipant(data) {
+      return data.keys().hasAll(['participantId', 'seminarId', 'seminarCode', 'studentName', 'micOn', 'videoOn', 'present', 'updatedAt'])
+        && data.participantId is string && data.participantId.size() >= 1 && data.participantId.size() <= 128
+        && data.seminarId is string && data.seminarId.size() >= 2 && data.seminarId.size() <= 120
+        && data.seminarCode is string && data.seminarCode.size() >= 1 && data.seminarCode.size() <= 64
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.micOn is bool
+        && data.videoOn is bool
+        && data.present is bool
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLiveClassMessage(data) {
+      return data.keys().hasAll(['seminarId', 'sender', 'text', 'role', 'time', 'createdAtMs', 'createdAt'])
+        && data.seminarId is string && data.seminarId.size() >= 2 && data.seminarId.size() <= 120
+        && data.sender is string && data.sender.size() >= 1 && data.sender.size() <= 120
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.role in ['student', 'teacher']
+        && data.time is string && data.time.size() <= 32
+        && data.createdAtMs is number
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /live_classes/{seminarId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidLiveClassId(seminarId) && isValidLiveClassRoom(request.resource.data);
+      allow update: if isAuthenticated() && isValidLiveClassId(seminarId) && isValidLiveClassRoom(request.resource.data) && (
+        isAdmin() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['presentCount', 'updatedAt'])
+      );
+      allow delete: if isAdmin();
+
+      match /participants/{participantId} {
+        allow read: if true;
+        allow create, update: if isAuthenticated()
+          && isValidLiveClassId(seminarId)
+          && isValidLiveClassId(participantId)
+          && isValidLiveClassParticipant(request.resource.data)
+          && (request.resource.data.userId == request.auth.uid || isAdmin());
+        allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      }
+
+      match /messages/{messageId} {
+        allow read: if true;
+        allow create: if isAuthenticated()
+          && isValidLiveClassId(seminarId)
+          && isValidLiveClassId(messageId)
+          && isValidLiveClassMessage(request.resource.data)
+          && (request.resource.data.userId == request.auth.uid || isAdmin());
+        allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      }
+    }
+
+    match /jamb_seminar_passes/{code} {
+      allow read: if true;
+      allow create, update: if isAuthenticated() && isValidLiveClassId(code);
+      allow delete: if isAdmin();
+    }
+
     match /creator_stats/{id} { allow read: if true; allow write: if isAuthenticated(); }
     match /wallets/{id} { allow read, write: if true; }
     match /wallets/{walletId}/{document=**} { allow read, write: if true; }

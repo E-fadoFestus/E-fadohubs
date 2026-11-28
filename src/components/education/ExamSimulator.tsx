@@ -42,14 +42,22 @@ import {
   Calendar,
   UserCheck,
   LogOut,
-  MessageSquare
+  MessageSquare,
+  ArrowLeft,
+  BarChart3,
+  Check,
+  Lightbulb,
+  ClipboardList
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { PaymentPlatform } from '../PaymentPlatform';
+import { JambPaymentPortal } from './JambPaymentPortal';
 import { EfadoZoom } from '../EfadoZoom';
+import { CurrencySelector } from '../CurrencySelector';
+import { useCurrency } from '../../lib/CurrencyContext';
 import { UserProfile } from '../../types';
+import { db, auth, collection, doc, setDoc, getDocs, query, where } from '../../firebase';
 
-import { EXAM_DATA, ExamCategory, Subject, Question } from '../../data/examData';
+import { EXAM_DATA, ExamCategory, Subject } from '../../data/examData';
 
 // --- Types ---
 interface UserAnswers {
@@ -58,10 +66,32 @@ interface UserAnswers {
   };
 }
 
+interface SavedExamResult {
+  id: string;
+  examType: string;
+  mode: Mode;
+  totalScore: number;
+  correctCount: number;
+  totalQuestions: number;
+  date: string;
+  subjectScores: { [name: string]: { correct: number; total: number; score: number } };
+}
+
 type Mode = 'beginner' | 'master';
 
-// --- Mock Data ---
-// Subjects moved to src/data/jambQuestions.ts
+const JAMB_CURRENCY_RATES: Record<string, { symbol: string; ngnPerUnit: number }> = {
+  NGN: { symbol: '₦', ngnPerUnit: 1 },
+  USD: { symbol: '$', ngnPerUnit: 1500 },
+  GBP: { symbol: '£', ngnPerUnit: 1900 },
+  EUR: { symbol: '€', ngnPerUnit: 1650 },
+  GHS: { symbol: '₵', ngnPerUnit: 100 },
+  ZAR: { symbol: 'R', ngnPerUnit: 85 },
+  KES: { symbol: 'KSh', ngnPerUnit: 12 },
+  CAD: { symbol: 'C$', ngnPerUnit: 1100 },
+  AUD: { symbol: 'A$', ngnPerUnit: 1000 },
+};
+
+const ALLOWED_JAMB_CURRENCY_CODES = Object.keys(JAMB_CURRENCY_RATES);
 
 // --- Sub-components ---
 
@@ -72,44 +102,44 @@ const KeyboardShortcutsModal: React.FC<{ isOpen: boolean; onClose: () => void }>
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-slate-900/50 backdrop-blur-sm"
       >
         <motion.div 
-          initial={{ scale: 0.9, y: 20 }}
+          initial={{ scale: 0.95, y: 12 }}
           animate={{ scale: 1, y: 0 }}
-          className="bg-slate-900 border border-white/10 rounded-[2.5rem] p-10 max-w-md w-full shadow-2xl relative"
+          className="bg-white border border-slate-200 rounded-3xl p-8 max-w-md w-full shadow-2xl relative text-slate-900"
         >
-          <button onClick={onClose} className="absolute top-6 right-6 text-slate-500 hover:text-white">
+          <button onClick={onClose} className="absolute top-5 right-5 text-slate-400 hover:text-slate-700">
             <XCircle className="w-6 h-6" />
           </button>
           
-          <div className="flex items-center gap-4 mb-8">
-            <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center text-white">
-              <Keyboard className="w-6 h-6" />
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-11 h-11 bg-sky-100 text-sky-700 rounded-xl flex items-center justify-center">
+              <Keyboard className="w-5 h-5" />
             </div>
-            <h3 className="text-xl font-black uppercase tracking-tighter italic">Tactical Nav Shortcuts</h3>
+            <h3 className="text-xl font-black text-[#0A1D4E]">Keyboard Shortcuts</h3>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             {[
-              { keys: "A, B, C, D", desc: "Select corresponding option" },
-              { keys: "N", desc: "Next Question" },
-              { keys: "P", desc: "Previous Question" },
-              { keys: "S", desc: "Submit Examination" },
-              { keys: "1, 2, 3, 4", desc: "Switch Subject Hub" }
+              { keys: "A, B, C, D", desc: "Pick an answer" },
+              { keys: "N", desc: "Next question" },
+              { keys: "P", desc: "Previous question" },
+              { keys: "S", desc: "Submit exam" },
+              { keys: "1, 2, 3, 4", desc: "Switch subject" }
             ].map((shortcut, i) => (
-              <div key={i} className="flex items-center justify-between p-4 bg-white/5 rounded-2xl border border-white/5">
-                <span className="text-xs font-bold text-slate-400">{shortcut.desc}</span>
-                <span className="px-3 py-1 bg-white/10 rounded-lg text-[10px] font-black text-indigo-400 border border-white/10 uppercase">{shortcut.keys}</span>
+              <div key={i} className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+                <span className="text-sm font-semibold text-slate-700">{shortcut.desc}</span>
+                <span className="px-3 py-1 bg-sky-100 rounded-lg text-xs font-extrabold text-sky-800">{shortcut.keys}</span>
               </div>
             ))}
           </div>
 
           <button 
             onClick={onClose}
-            className="w-full mt-8 py-4 bg-indigo-600 text-white rounded-xl font-black uppercase tracking-widest text-[10px] hover:bg-indigo-500 transition-all"
+            className="w-full mt-6 py-3.5 bg-[#0A49C6] text-white rounded-xl font-bold text-sm hover:bg-[#083BA3] transition-all cursor-pointer"
           >
-            Acknowledge Protocols
+            Back to Exam
           </button>
         </motion.div>
       </motion.div>
@@ -119,24 +149,85 @@ const KeyboardShortcutsModal: React.FC<{ isOpen: boolean; onClose: () => void }>
 
 export const ExamSimulator: React.FC<{ 
   onClose: () => void; 
-  initialView?: 'mode' | 'seminar'; 
+  initialView?: 'mode' | 'seminar' | 'results'; 
   user?: UserProfile;
   examType?: ExamCategory;
-}> = ({ onClose, initialView = 'mode', user, examType = 'JAMB' }) => {
+  onOpenSeminar?: () => void;
+}> = ({ onClose, initialView = 'mode', user, examType = 'JAMB', onOpenSeminar }) => {
   const currentExamConfig = EXAM_DATA[examType];
-  const SIMULATOR_NAME = `EFADO ${examType}`;
+  const { selectedCurrency } = useCurrency();
   const subjectsPool = currentExamConfig.subjects;
+  const activeCurrencyCode = JAMB_CURRENCY_RATES[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
+  const curMeta = JAMB_CURRENCY_RATES[activeCurrencyCode];
+  const masterPriceNum =
+    activeCurrencyCode === 'NGN'
+      ? 4000
+      : Math.max(1, Math.round((4000 / curMeta.ngnPerUnit) * 100) / 100);
+  const masterPriceDisplay = `${curMeta.symbol}${masterPriceNum.toLocaleString(undefined, {
+    minimumFractionDigits: activeCurrencyCode === 'NGN' ? 0 : Number.isInteger(masterPriceNum) ? 0 : 2,
+    maximumFractionDigits: 2
+  })}`;
+
+  const resultStorageKey = `efado_jamb_results_${user?.uid || 'guest'}`;
+  const masterPaidStorageKey = `efado_jamb_master_paid_${user?.uid || 'guest'}`;
   
   const [startTime, setStartTime] = useState<number | null>(null);
   const [view, setView] = useState<'mode' | 'seminar' | 'subjects' | 'instructions' | 'exam' | 'results' | 'corrections'>(initialView);
+  const [savedResults, setSavedResults] = useState<SavedExamResult[]>(() => {
+    try {
+      const raw = localStorage.getItem(`efado_jamb_results_${user?.uid || 'guest'}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [resultSavedForCurrentRun, setResultSavedForCurrentRun] = useState(false);
+
+  // Sync saved JAMB exam results from Firestore when signed in
+  useEffect(() => {
+    const uid = user?.uid || auth.currentUser?.uid;
+    if (!uid) return;
+    let active = true;
+    (async () => {
+      try {
+        const q = query(collection(db, 'jamb_exam_results'), where('userId', '==', uid));
+        const snap = await getDocs(q);
+        if (!active || snap.empty) return;
+        const remote = snap.docs
+          .map((d) => d.data() as SavedExamResult)
+          .filter((item) => item && typeof item.totalScore === 'number');
+        if (remote.length > 0) {
+          setSavedResults((prev) => {
+            const mergedMap = new Map<string, SavedExamResult>();
+            [...remote, ...prev].forEach((item) => {
+              if (item?.id) mergedMap.set(item.id, item);
+            });
+            const merged = Array.from(mergedMap.values())
+              .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+              .slice(0, 15);
+            try {
+              localStorage.setItem(resultStorageKey, JSON.stringify(merged));
+            } catch {}
+            return merged;
+          });
+        }
+      } catch {
+        // Offline or guest fallback uses localStorage cleanly
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user?.uid, resultStorageKey]);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [seminarSubView, setSeminarSubView] = useState<'PRESENTATION' | 'MATERIALS' | 'AGENDA'>('PRESENTATION');
   const [agendaText, setAgendaText] = useState('');
   const [uploadedMaterials, setUploadedMaterials] = useState<{name: string, type: string, size: string}[]>(() => {
     const saved = localStorage.getItem('efado_uploaded_materials');
     return saved ? JSON.parse(saved) : [
-      { name: 'EFADO_JAMB_Tactical_Briefing_Package.pdf', type: 'PDF', size: '4.8 MB' },
-      { name: 'JAMB_Speed_Dominance_Algorithms.pptx', type: 'PPTX', size: '12.4 MB' },
-      { name: 'CBT_Interface_Shortcut_Memorization_Grid.xlsx', type: 'Excel', size: '1.2 MB' },
+      { name: 'EFADO_JAMB_Study_Package.pdf', type: 'PDF', size: '4.8 MB' },
+      { name: 'JAMB_Speed_Methods.pptx', type: 'PPTX', size: '12.4 MB' },
+      { name: 'CBT_Shortcut_Guide.xlsx', type: 'Excel', size: '1.2 MB' },
     ];
   });
   const [isRegisteredForWebinar, setIsRegisteredForWebinar] = useState(() => {
@@ -239,7 +330,7 @@ export const ExamSimulator: React.FC<{
   };
 
   const handleLockAgenda = () => {
-    alert("Tactical Agenda Locked & Encrypted. Deployment protocols updated.");
+    setAuthNotice("Class lesson list saved!");
   };
 
   const pricingTiers = [
@@ -259,7 +350,13 @@ export const ExamSimulator: React.FC<{
     setShowPayment(true);
   };
   const [mode, setMode] = useState<Mode>('beginner');
-  const [isMasterPaid, setIsMasterPaid] = useState(false);
+  const [isMasterPaid, setIsMasterPaid] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(`efado_jamb_master_paid_${user?.uid || 'guest'}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showMasterPayment, setShowMasterPayment] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [lastAnswerStatus, setLastAnswerStatus] = useState<{ isCorrect: boolean; explanation: string } | null>(null);
@@ -286,49 +383,50 @@ export const ExamSimulator: React.FC<{
       } else if (currentView === 'instructions') {
         setView('subjects');
       } else if (currentView === 'exam') {
-        if (window.confirm("Are you sure you want to abort the current examination session? Your answers will not be saved.")) {
-          setView('subjects');
-        }
+        setIsSubmitModalOpen(true);
       } else if (currentView === 'results') {
-        setView('mode');
+        if (currentExamSubjects.length > 0) {
+          setView('mode');
+        } else {
+          onClose();
+        }
       } else if (currentView === 'corrections') {
         setView('results');
       }
     };
 
     return (
-      <div className="w-full bg-slate-900/60 backdrop-blur-2xl border border-white/5 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4 mb-6 rounded-3xl shadow-xl z-50 relative">
-        <InternalScrollController label="CBT Nav" />
+      <div className="w-full bg-white/95 backdrop-blur-md border border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 mb-5 rounded-2xl shadow-sm z-40 relative">
         <div className="flex items-center gap-3">
           <button 
             type="button"
             onClick={handleGoBack}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 text-slate-100 hover:text-white hover:bg-slate-700 rounded-xl text-[10px] font-black uppercase tracking-widest border border-white/5 active:scale-95 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] bg-slate-100 text-slate-800 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
-            <ChevronLeft className="w-4 h-4 text-indigo-400" />
-            <span>Go Back</span>
+            <ChevronLeft className="w-4 h-4 text-sky-700" />
+            <span>Back</span>
           </button>
           
-          <span className="text-slate-650 hidden sm:inline">|</span>
-          <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 font-mono">
-            {currentView === 'mode' && 'CBT Main Terminal'}
-            {currentView === 'seminar' && 'Strategy Seminar'}
-            {currentView === 'subjects' && 'Subject Configuration'}
-            {currentView === 'instructions' && 'Protocol Brief'}
-            {currentView === 'exam' && 'Live Examination Grid'}
-            {currentView === 'results' && 'Evaluation Report'}
-            {currentView === 'corrections' && 'Review Solutions'}
+          <span className="text-xs sm:text-sm font-extrabold text-[#0A1D4E]">
+            {currentView === 'mode' && 'Choose Your Mode'}
+            {currentView === 'seminar' && 'Learn'}
+            {currentView === 'subjects' && 'Pick 4 Subjects'}
+            {currentView === 'instructions' && 'Start Exam'}
+            {currentView === 'exam' && `${examType} Exam`}
+            {currentView === 'results' && 'My Result'}
+            {currentView === 'corrections' && 'Exam Answers'}
           </span>
         </div>
         
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
           <button 
             type="button"
             onClick={onClose}
-            className="flex items-center gap-2 px-4 py-2.5 bg-rose-650 hover:bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest border border-rose-500/20 active:scale-95 transition-all cursor-pointer shadow-lg shadow-rose-600/10"
+            className="flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold border border-rose-200 transition-all cursor-pointer"
           >
-            <XCircle className="w-4 h-4 text-rose-200" />
-            <span>Cancel / Exit CBT</span>
+            <XCircle className="w-4 h-4" />
+            <span className="hidden sm:inline">Exit</span>
           </button>
         </div>
       </div>
@@ -339,12 +437,10 @@ export const ExamSimulator: React.FC<{
 
   const handleStartExam = () => {
     const subjects = subjectsPool.filter(s => selectedSubjectIds.includes(s.id)).map(s => {
-      // Logic for question count based on mode
-      // Beginner: 20 per subject
-      // Master: JAMB Structure (60 for English, 40 for others)
-      const targetCount = mode === 'beginner' ? 20 : (s.id === 'english' ? 60 : 40);
+      // Beginner: 5 per 4 subjects = 20 questions total (30 mins)
+      // Master: Real JAMB structure (60 for English, 40 for others = 180 total, 2 hours)
+      const targetCount = mode === 'beginner' ? 5 : (s.id === 'english' ? 60 : 40);
       
-      // Shuffle and slice
       const shuffledQuestions = [...s.questions].sort(() => Math.random() - 0.5);
       const selectedQuestions = shuffledQuestions.slice(0, Math.min(targetCount, shuffledQuestions.length));
       
@@ -355,15 +451,16 @@ export const ExamSimulator: React.FC<{
     });
 
     setCurrentExamSubjects(subjects);
+    setCurrentSubjectIndex(0);
+    setCurrentQuestionIndex(0);
+    setResultSavedForCurrentRun(false);
     setView('exam');
     setStartTime(Date.now());
-    // Beginner: 30 mins (1800s), Master: 2 hours (7200s)
     setTimeLeft(mode === 'beginner' ? 1800 : 7200); 
     setIsAutoSubmitting(false);
     setShowFeedback(false);
     setLastAnswerStatus(null);
     
-    // Initial answers structure
     const initialAnswers: UserAnswers = {};
     subjects.forEach(s => {
       initialAnswers[s.id] = {};
@@ -372,8 +469,13 @@ export const ExamSimulator: React.FC<{
   };
 
   const handleModeSelect = (m: Mode) => {
+    setAuthNotice(null);
     setMode(m);
     if (m === 'master' && !isMasterPaid) {
+      if (!user) {
+        setAuthNotice('Please sign in first to pay and start Master Mode.');
+        return;
+      }
       setShowMasterPayment(true);
     } else {
       setView('subjects');
@@ -533,104 +635,157 @@ export const ExamSimulator: React.FC<{
 
   // --- Views ---
 
+  const saveCurrentExamResult = useCallback(() => {
+    if (resultSavedForCurrentRun || currentExamSubjects.length === 0) return;
+    const computed = calculateScore();
+    const entry: SavedExamResult = {
+      id: `res_${Date.now()}`,
+      examType,
+      mode,
+      totalScore: computed.totalScore,
+      correctCount: computed.correctCount,
+      totalQuestions: computed.totalQuestions,
+      date: new Date().toISOString(),
+      subjectScores: computed.subjectScores
+    };
+    setSavedResults(prev => {
+      const updated = [entry, ...prev].slice(0, 15);
+      try {
+        localStorage.setItem(resultStorageKey, JSON.stringify(updated));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return updated;
+    });
+    if (auth.currentUser) {
+      setDoc(doc(db, 'jamb_exam_results', entry.id), {
+        ...entry,
+        userId: auth.currentUser.uid
+      }).catch(() => {});
+    }
+    setResultSavedForCurrentRun(true);
+  }, [resultSavedForCurrentRun, currentExamSubjects, examType, mode, resultStorageKey, userAnswers]);
+
+  useEffect(() => {
+    if (view === 'results' && currentExamSubjects.length > 0 && !resultSavedForCurrentRun) {
+      saveCurrentExamResult();
+    }
+  }, [view, currentExamSubjects.length, resultSavedForCurrentRun, saveCurrentExamResult]);
+
   if (view === 'mode') {
     return (
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="min-h-screen bg-[#0F172A] p-6 flex flex-col items-center justify-start overflow-y-auto">
-        <div className="max-w-4xl w-full pt-4">
-          {renderSimulatorHeader('mode')}
-          <div className="text-center mb-12 mt-4">
-            <div className="w-20 h-20 bg-indigo-600 rounded-[2rem] flex items-center justify-center mx-auto mb-6 shadow-2xl shadow-indigo-500/20 rotate-12">
-              <BookOpen className="w-10 h-10 text-white" />
-            </div>
-            <h1 className="text-5xl font-black text-white italic tracking-tighter mb-4">{SIMULATOR_NAME}</h1>
-            <p className="text-slate-400 uppercase tracking-[0.3em] font-black text-xs">Tactical Examination Simulator</p>
-          </div>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col overflow-y-auto"
+      >
+        <div
+          className="pointer-events-none fixed inset-0 opacity-40"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 20% 25%, rgba(255,255,255,0.85) 0%, transparent 45%), radial-gradient(circle at 85% 75%, rgba(186,230,253,0.75) 0%, transparent 50%)'
+          }}
+        />
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <motion.button 
-              whileHover={{ y: -5, scale: 1.02 }}
-              onClick={() => setView('seminar')}
-              className="p-10 bg-emerald-600/10 border-2 border-emerald-500/20 rounded-[3rem] text-left hover:border-emerald-500/50 transition-all group relative overflow-hidden"
-            >
-              <div className="absolute top-0 right-0 p-6">
-                <PlayCircle className="w-12 h-12 text-emerald-500/20" />
-              </div>
-              <div className="w-14 h-14 bg-emerald-600 rounded-2xl flex items-center justify-center mb-6">
-                <PlayCircle className="w-7 h-7 text-white" />
-              </div>
-              <h3 className="text-2xl font-black text-white mb-2 uppercase tracking-tighter italic">{examType} Seminar</h3>
-              <p className="text-emerald-200/50 text-sm font-medium leading-relaxed mb-6">Professional presentation on UTME success strategies, time management, and tactical academic deployment.</p>
-              <div className="flex items-center gap-2 text-emerald-400 text-[10px] font-black uppercase tracking-widest">
-                Watch Presentation <ArrowRight className="w-4 h-4" />
-              </div>
-            </motion.button>
-
-            <motion.button 
-              whileHover={{ y: -5, scale: 1.02 }}
-              onClick={() => handleModeSelect('beginner')}
-              className="p-10 bg-white/5 border-2 border-white/5 rounded-[3rem] text-left hover:border-indigo-500/50 transition-all group"
-            >
-              <div className="w-14 h-14 bg-white/5 rounded-2xl flex items-center justify-center mb-6 group-hover:bg-indigo-600 transition-colors">
-                <Play className="w-7 h-7 text-indigo-400 group-hover:text-white" />
-              </div>
-              <h3 className="text-2xl font-black text-white mb-2 uppercase tracking-tighter italic">Beginner Mode</h3>
-              <p className="text-slate-500 text-sm font-medium leading-relaxed mb-6">Free practice session. 20 questions per subject in 30 minutes. Features instant tactical explanations for each response cycle.</p>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-indigo-400 text-[10px] font-black uppercase tracking-widest">
-                  Deploy Practice <ArrowRight className="w-4 h-4" />
-                </div>
-                <span className="px-3 py-1 bg-emerald-500/10 text-emerald-400 text-[8px] font-black uppercase rounded-lg border border-emerald-500/20">Free</span>
-              </div>
-            </motion.button>
-
-            <motion.button 
-              whileHover={{ y: -5, scale: 1.02 }}
-              onClick={() => handleModeSelect('master')}
-              className="p-10 bg-indigo-600/10 border-2 border-indigo-500/20 rounded-[3rem] text-left hover:border-indigo-500/50 transition-all group relative overflow-hidden"
-            >
-              <div className="absolute top-0 right-14 p-6">
-                <DollarSign className="w-8 h-8 text-indigo-500/40" />
-              </div>
-              <div className="absolute top-0 right-0 p-6">
-                <Award className="w-12 h-12 text-indigo-500/20" />
-              </div>
-              <div className="w-14 h-14 bg-indigo-600 rounded-2xl flex items-center justify-center mb-6">
-                <Trophy className="w-7 h-7 text-white" />
-              </div>
-              <h3 className="text-2xl font-black text-white mb-2 uppercase tracking-tighter italic">Master Mode</h3>
-              <p className="text-indigo-200/50 text-sm font-medium leading-relaxed mb-6">Premium Simulation (Paid). Standard JAMB protocol (2 hours, full question load). Deploy for elite readiness.</p>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-indigo-400 text-[10px] font-black uppercase tracking-widest">
-                  Paid Strike Operation <ArrowRight className="w-4 h-4" />
-                </div>
-                <span className="px-3 py-1 bg-indigo-500/20 text-indigo-400 text-[8px] font-black uppercase rounded-lg border border-indigo-500/20">₦4,000</span>
-              </div>
-            </motion.button>
-          </div>
-
-          <button 
+        {/* Top Bar */}
+        <header className="relative z-10 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-3">
+          <button
+            type="button"
             onClick={onClose}
-            className="mt-12 w-full py-4 text-slate-500 hover:text-white transition-colors text-xs font-black uppercase tracking-widest"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm transition-colors cursor-pointer"
           >
-            ABORT MISSION
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
           </button>
-        </div>
+
+          <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
+        </header>
+
+        {/* Main Content: Choose Your Mode (Picture 2 Right Screen) */}
+        <main className="relative z-10 flex-1 w-full max-w-md mx-auto px-5 pt-3 pb-10 flex flex-col justify-center">
+          <div className="text-center mb-6 space-y-1.5">
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#0A1D4E]">
+              Choose Your Mode
+            </h1>
+            <p className="text-sm sm:text-base font-medium text-slate-600">
+              Pick how you want to practice
+            </p>
+          </div>
+
+          {authNotice && (
+            <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-bold flex items-center justify-between gap-2">
+              <span>{authNotice}</span>
+              <button
+                type="button"
+                onClick={() => setAuthNotice(null)}
+                className="text-amber-700 hover:text-amber-900 font-black"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-4 sm:space-y-5">
+            {/* Box 1: BEGINNER - FREE */}
+            <div className="rounded-[1.75rem] bg-[#BEF4B8] border border-[#9CEB94] p-5 sm:p-6 shadow-sm">
+              <h2 className="text-xl sm:text-2xl font-black text-[#0D3B26] tracking-tight mb-3">
+                BEGINNER - FREE
+              </h2>
+
+              <ul className="space-y-2 mb-5">
+                {['20 Questions', '30 Minutes', 'For Learning'].map((item) => (
+                  <li key={item} className="flex items-center gap-2.5 text-sm sm:text-base font-semibold text-[#11422C]">
+                    <CheckCircle2 className="w-5 h-5 text-[#175B3A] shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <button
+                type="button"
+                onClick={() => handleModeSelect('beginner')}
+                className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#0B8A3E] hover:bg-[#087333] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+              >
+                START FREE
+              </button>
+            </div>
+
+            {/* Box 2: MASTER - ₦4,000 */}
+            <div className="rounded-[1.75rem] bg-[#AFCBFF] border border-[#8EB4FB] p-5 sm:p-6 shadow-sm">
+              <h2 className="text-xl sm:text-2xl font-black text-[#0A1D4E] tracking-tight mb-3">
+                MASTER - {masterPriceDisplay}
+              </h2>
+
+              <ul className="space-y-2 mb-5">
+                {['180 Questions', '2 Hours', 'Real JAMB Experience'].map((item) => (
+                  <li key={item} className="flex items-center gap-2.5 text-sm sm:text-base font-semibold text-[#13295E]">
+                    <CheckCircle2 className="w-5 h-5 text-[#223E80] shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <button
+                type="button"
+                onClick={() => handleModeSelect('master')}
+                className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#0A49C6] hover:bg-[#083BA3] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+              >
+                {isMasterPaid ? 'START EXAM' : `PAY ${masterPriceDisplay} TO START`}
+              </button>
+            </div>
+          </div>
+        </main>
 
         <AnimatePresence>
           {showMasterPayment && user && (
-            <PaymentPlatform
+            <JambPaymentPortal
               user={user}
-              type="deposit"
-              amount={4000}
-              purpose="JAMB Master Mode Full Deployment"
-              hub="EDUCATION"
-              onComplete={async () => {
+              initialMode="master"
+              onPaymentSuccess={() => {
                 setIsMasterPaid(true);
-                setShowMasterPayment(false);
-                setView('subjects');
-              }}
-              onSuccess={() => {
-                setIsMasterPaid(true);
+                try {
+                  localStorage.setItem(masterPaidStorageKey, 'true');
+                } catch {}
                 setShowMasterPayment(false);
                 setView('subjects');
               }}
@@ -800,7 +955,7 @@ export const ExamSimulator: React.FC<{
                     onClick={handleJoinWebinar}
                     className="px-8 py-3.5 bg-indigo-600 text-white rounded-xl font-black uppercase tracking-widest text-[10px] flex items-center gap-2 hover:bg-indigo-500 transition-all shadow-xl shadow-indigo-500/20 active:scale-95"
                   >
-                    <Video className="w-4 h-4" /> Join Live EFADO Zoom Terminal
+                    <Video className="w-4 h-4" /> Join Live EFADO Zoom Class
                   </motion.button>
                 ) : (
                   <div className="hidden md:flex items-center gap-3 px-6 py-3 bg-rose-600/10 border border-rose-500/25 rounded-2xl">
@@ -815,32 +970,31 @@ export const ExamSimulator: React.FC<{
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12">
             <div className="lg:col-span-2 space-y-12">
               {seminarSubView === 'PRESENTATION' && (
-                <motion.div 
+                <motion.div
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   className="space-y-12"
                 >
                   {/* Slide 1 */}
                   <section className="bg-slate-900/50 border border-white/5 rounded-[3rem] p-12 relative overflow-hidden group">
-                    <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600/5 rounded-full blur-[100px] -mr-32 -mt-32 transition-transform group-hover:scale-125 duration-1000" />
                     <div className="relative z-10">
                       <div className="flex items-center gap-4 mb-8">
                         <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-xl shadow-indigo-500/20">
                           <Target className="w-6 h-6" />
                         </div>
-                        <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">01. Tactical Objectives</h3>
+                        <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">01. Study Goals</h3>
                       </div>
                       <div className="space-y-6">
                         <p className="text-lg text-slate-300 leading-relaxed font-medium">
-                          Success in {examType} is not merely about knowledge; it is about <span className="text-white font-bold italic">Tactical Deployment</span>. You are competing against time, pressure, and the digital terminal itself. Master these keys to unlock your potential.
+                          Success in {examType} takes smart preparation, calm focus, and knowing how to use the CBT screen well.
                         </p>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           <div className="p-6 bg-slate-950 rounded-2xl border border-white/5 shadow-2xl">
-                            <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-4">Core Performance indicators</h4>
+                            <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-4">Key Targets</h4>
                             {[
-                              { l: "Tactical Speed", v: "60s / Question" },
-                              { l: "Precision Rate", v: "90% Targeted" },
-                              { l: "Mental Focus", v: "High Frequency" }
+                              { l: "Question Speed", v: "40s / Question" },
+                              { l: "Accuracy", v: "90% Target" },
+                              { l: "Focus", v: "Stay Calm" }
                             ].map((idx, i) => (
                               <div key={i} className="flex justify-between items-center p-3 bg-white/5 rounded-xl mb-2">
                                 <span className="text-[10px] font-bold text-slate-400 uppercase">{idx.l}</span>
@@ -849,7 +1003,7 @@ export const ExamSimulator: React.FC<{
                             ))}
                           </div>
                           <div className="p-6 bg-indigo-600/10 rounded-2xl border border-indigo-500/20 flex flex-col justify-center text-center">
-                            <p className="text-sm text-indigo-200 font-bold italic mb-2">"preparation is the engine, but strategy is the fuel."</p>
+                            <p className="text-sm text-indigo-200 font-bold italic mb-2">"Practice daily to build speed and confidence."</p>
                             <div className="h-1 w-12 bg-indigo-500 mx-auto rounded-full" />
                           </div>
                         </div>
@@ -859,28 +1013,27 @@ export const ExamSimulator: React.FC<{
 
                   {/* Slide 2 */}
                   <section className="bg-slate-900/50 border border-white/5 rounded-[3rem] p-12 relative overflow-hidden group">
-                    <div className="absolute bottom-0 left-0 w-64 h-64 bg-emerald-600/5 rounded-full blur-[100px] -ml-32 -mb-32 transition-transform group-hover:scale-125 duration-1000" />
                     <div className="relative z-10">
                       <div className="flex items-center gap-4 mb-8">
                         <div className="w-12 h-12 bg-emerald-600 rounded-xl flex items-center justify-center text-white shadow-xl shadow-emerald-500/20">
                           <Clock className="w-6 h-6" />
                         </div>
-                        <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">02. Temporal Domination</h3>
+                        <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">02. Time Plan</h3>
                       </div>
                       <div className="space-y-8">
                         <p className="text-lg text-slate-300 leading-relaxed font-medium">
-                          The {examType} clock is a psychological weapon. Master your internal rhythm to neutralize its effect and dominate the exam's temporal field.
+                          Manage your {examType} clock wisely so you answer all 180 questions before time runs out.
                         </p>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                           {[
-                            { t: "English Hub", d: "40 Mins", p: "33%" },
-                            { t: "Electives", d: "25 Mins ea.", p: "20%" },
-                            { t: "The Sweep", d: "5 Mins", p: "4%" }
+                            { t: "English", d: "40 Mins", p: "33%" },
+                            { t: "Other 3", d: "25 Mins ea.", p: "20%" },
+                            { t: "Review", d: "5 Mins", p: "4%" }
                           ].map((box, i) => (
                             <div key={i} className="p-6 bg-slate-950 border border-white/5 rounded-3xl text-center hover:border-emerald-500/30 transition-all">
                               <h4 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">{box.t}</h4>
                               <p className="text-2xl font-black text-white tracking-tighter italic mb-1">{box.d}</p>
-                              <div className="text-[8px] font-black text-emerald-500 uppercase tracking-wider">Tactical Allocation: {box.p}</div>
+                              <div className="text-[8px] font-black text-emerald-500 uppercase tracking-wider">Time Share: {box.p}</div>
                             </div>
                           ))}
                         </div>
@@ -895,35 +1048,31 @@ export const ExamSimulator: React.FC<{
                         <div className="w-12 h-12 bg-amber-500 rounded-xl flex items-center justify-center text-white shadow-xl shadow-amber-500/20">
                           <Keyboard className="w-6 h-6" />
                         </div>
-                        <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">03. Interface Proficiency</h3>
+                        <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">03. Easy Controls</h3>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                         <div className="space-y-6">
                           <p className="text-slate-300 font-medium leading-relaxed">
-                            Your peripheral interface determines your output speed. Learn the keyboard shortcuts to reduce mouse-latency and keep your focus on the data field.
+                            Use simple buttons or keyboard keys to move fast between questions.
                           </p>
                           <div className="space-y-2">
                             {[
-                              { k: "A, B, C, D", v: "Option Selection" },
-                              { k: "N & P", v: "Navigation Command" },
-                              { k: "S", v: "Submit System" }
+                              { k: "A, B, C, D", v: "Pick Answer" },
+                              { k: "N & P", v: "Next / Previous" },
+                              { k: "S", v: "Submit Exam" }
                             ].map((kb, i) => (
-                              <div key={i} className="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5 hover:border-indigo-500/30 transition-all group/key">
-                                <span className="text-[10px] font-black text-indigo-400 tracking-widest group-hover/key:text-white transition-colors">{kb.k}</span>
+                              <div key={i} className="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5">
+                                <span className="text-[10px] font-black text-indigo-400 tracking-widest">{kb.k}</span>
                                 <span className="text-[10px] font-bold text-slate-500 uppercase">{kb.v}</span>
                               </div>
                             ))}
                           </div>
                         </div>
                         <div className="bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-900 p-8 rounded-[2.5rem] text-white relative overflow-hidden shadow-2xl">
-                          <Zap className="absolute -bottom-6 -right-6 w-32 h-32 text-white/5 rotate-45" />
-                          <h4 className="text-[10px] font-black uppercase tracking-widest mb-6 border-b border-white/20 pb-4">Strategy: The Skip Protocol</h4>
+                          <h4 className="text-[10px] font-black uppercase tracking-widest mb-6 border-b border-white/20 pb-4">Skip & Come Back</h4>
                           <p className="text-xs font-medium leading-relaxed italic mb-8 relative z-10">
-                            "Never invest more than 90 seconds in a single prompt. If it resists analysis, tag it for the 'Final Sweep' and maintain tactical momentum. Your subconscious will process the pattern in the background."
+                            "Never spend too long on one hard question. Tap Next, finish easier questions first, then tap the question number to come back."
                           </p>
-                          <div className="flex items-center gap-3 text-[8px] font-black uppercase tracking-widest bg-white/10 w-fit px-4 py-2 rounded-full backdrop-blur-sm">
-                            <Zap className="w-3 h-3 text-amber-400" /> High Velocity Only
-                          </div>
                         </div>
                       </div>
                     </div>
@@ -942,14 +1091,14 @@ export const ExamSimulator: React.FC<{
                        <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-xl shadow-indigo-500/20">
                          <Settings className="w-6 h-6" />
                        </div>
-                       <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">Seminar Agenda Formulation</h3>
+                       <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">Seminar Notes</h3>
                     </div>
                     <div className="space-y-6">
-                      <p className="text-sm text-slate-400 font-bold uppercase tracking-widest">Type your tactical agenda for the {examType} seminar here.</p>
+                      <p className="text-sm text-slate-400 font-bold uppercase tracking-widest">Type your class plan for the {examType} seminar here.</p>
                       <textarea 
                         value={agendaText}
                         onChange={(e) => setAgendaText(e.target.value)}
-                        placeholder="1. Introduction to EFADO CBT Protocols&#10;2. Master vs Beginner Mode Dynamics&#10;3. Subject-Specific Tactical Deployment&#10;4. Q&A Session..."
+                        placeholder="1. Introduction to EFADO CBT&#10;2. Beginner vs Master Mode&#10;3. Subject Tips&#10;4. Q&A..."
                         className="w-full h-80 bg-slate-950 border border-white/10 rounded-3xl p-8 text-white font-mono text-sm focus:ring-2 focus:ring-indigo-600 transition-all placeholder:opacity-30"
                       />
                       <div className="flex justify-end">
@@ -957,7 +1106,7 @@ export const ExamSimulator: React.FC<{
                           onClick={handleLockAgenda}
                           className="px-10 py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-xl shadow-indigo-600/20 hover:scale-105 active:scale-95 transition-all"
                         >
-                          Lock Agenda Protocol
+                          Save Notes
                         </button>
                       </div>
                     </div>
@@ -994,7 +1143,7 @@ export const ExamSimulator: React.FC<{
                         <div className="w-16 h-16 bg-white/5 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
                           <Plus className="w-8 h-8 text-slate-500 group-hover:text-indigo-400" />
                         </div>
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Select Tactical Resources</span>
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Select Study Files</span>
                       </button>
                       
                       <div className="p-8 bg-indigo-600/5 border border-indigo-500/20 rounded-[2.5rem] flex flex-col justify-center">
@@ -1073,11 +1222,11 @@ export const ExamSimulator: React.FC<{
                 {!isRegisteredForWebinar ? (
                   <div className="space-y-6">
                     <p className="text-xs text-slate-400 font-bold leading-relaxed uppercase tracking-wider italic">
-                      Upgrade to a live interactive webinar to access the elite tactical briefing with real-time analysis.
+                      Join a live interactive class with our teachers to practice and ask questions.
                     </p>
                     
                     <div className="space-y-3">
-                      <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2 px-1">Tactical Duration Plans</p>
+                      <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2 px-1">Class Duration Plans</p>
                       {pricingTiers.map((tier, i) => (
                         <motion.button
                           key={i}
@@ -1087,7 +1236,7 @@ export const ExamSimulator: React.FC<{
                         >
                           <div className="text-left">
                             <p className="text-[10px] font-black text-white uppercase tracking-tighter">{tier.duration}</p>
-                            <p className={`text-[8px] font-black uppercase tracking-widest opacity-60 ${tier.text}`}>Live Strategic Access</p>
+                            <p className={`text-[8px] font-black uppercase tracking-widest opacity-60 ${tier.text}`}>Live Class Access</p>
                           </div>
                           <div className="text-right">
                              <p className="text-sm font-black text-white italic">₦{tier.price.toLocaleString()}</p>
@@ -1102,7 +1251,7 @@ export const ExamSimulator: React.FC<{
                          <span className="text-[10px] font-black text-white uppercase tracking-widest">EFADO Verified</span>
                       </div>
                       <p className="text-[8px] text-slate-500 font-bold leading-relaxed uppercase italic">
-                        Access codes are automatically synchronized to your account upon tactical validation of payment.
+                        Access codes are saved to your account right after Paystack payment.
                       </p>
                     </div>
                   </div>
@@ -1111,7 +1260,7 @@ export const ExamSimulator: React.FC<{
                     <div className="text-center p-8 bg-emerald-600/10 border-2 border-emerald-500/20 rounded-[2.5rem] relative overflow-hidden">
                        <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-4" />
                        <h4 className="text-lg font-black text-white italic uppercase tracking-tighter">Status: Active</h4>
-                       <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mt-1">Presence Intelligence Activated</p>
+                       <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mt-1">Live Class Ready</p>
                     </div>
 
                     <button 
@@ -1202,13 +1351,13 @@ export const ExamSimulator: React.FC<{
                   <div className="w-12 h-12 bg-rose-600 rounded-xl flex items-center justify-center text-white shadow-xl shadow-rose-500/20">
                     <BookOpen className="w-6 h-6" />
                   </div>
-                  <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">04. Subject Tactical Field</h3>
+                  <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">04. Subject Study Tips</h3>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {[
-                    { t: "Logic & Math", d: "Prioritize formulas and back-solve from terminal options.", i: <InfinityIcon className="w-5 h-5" /> },
-                    { t: "Sciences", d: "Focus on application concepts and unit density conversions.", i: <FlaskConical className="w-5 h-5" /> },
-                    { t: "Humanities", d: "Read comprehension prompts AFTER reading the data context.", i: <PenTool className="w-5 h-5" /> }
+                    { t: "Logic & Math", d: "Check key formulas and test answer options quickly.", i: <InfinityIcon className="w-5 h-5" /> },
+                    { t: "Sciences", d: "Focus on core ideas and simple unit conversions.", i: <FlaskConical className="w-5 h-5" /> },
+                    { t: "Humanities", d: "Read questions first before reading long passages.", i: <PenTool className="w-5 h-5" /> }
                   ].map((item, i) => (
                     <div key={i} className="p-8 bg-slate-950 border border-white/5 rounded-[2rem] group-hover:border-indigo-500/20 transition-all hover:bg-slate-900">
                       <div className="w-12 h-12 bg-white/5 rounded-2xl flex items-center justify-center mb-6 text-slate-400 group-hover:text-indigo-400 transition-colors">
@@ -1229,17 +1378,17 @@ export const ExamSimulator: React.FC<{
                   <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-xl shadow-indigo-500/20">
                     <HelpCircle className="w-6 h-6" />
                   </div>
-                  <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">05. Problem Dissection</h3>
+                  <h3 className="text-2xl font-black text-white italic uppercase tracking-tighter">05. Example Question</h3>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                   <div className="p-8 bg-slate-950 rounded-[2.5rem] border border-white/5 relative group/case">
-                    <div className="absolute top-6 right-6 text-[8px] font-black text-indigo-500 uppercase tracking-widest bg-indigo-500/10 px-3 py-1 rounded-full">Physics Protocol</div>
+                    <div className="absolute top-6 right-6 text-[8px] font-black text-indigo-500 uppercase tracking-widest bg-indigo-500/10 px-3 py-1 rounded-full">Physics Example</div>
                     <p className="text-slate-400 text-sm mb-6 italic font-medium leading-relaxed">"A car travels 100m in 5s. What is its average speed?"</p>
                     <div className="space-y-4">
                       {[
-                        { s: "Identify Data", d: "d=100m, t=5s" },
-                        { s: "Execute Formula", d: "v = d / t" },
-                        { s: "Final Output", d: "20 m/s" }
+                        { s: "Find Numbers", d: "d=100m, t=5s" },
+                        { s: "Use Formula", d: "v = d / t" },
+                        { s: "Answer", d: "20 m/s" }
                       ].map((step, idx) => (
                         <div key={idx} className="flex items-center gap-4 p-3 bg-white/5 rounded-xl border border-white/5 group-hover/case:border-indigo-500/20 transition-all">
                           <div className="w-6 h-6 bg-indigo-600 rounded-lg flex items-center justify-center text-[10px] font-black text-white">{idx+1}</div>
@@ -1252,18 +1401,18 @@ export const ExamSimulator: React.FC<{
                     </div>
                   </div>
                   <div className="p-8 bg-slate-950 rounded-[2.5rem] border border-white/5 relative">
-                    <div className="absolute top-6 right-6 text-[8px] font-black text-rose-500 uppercase tracking-widest bg-rose-500/10 px-3 py-1 rounded-full">System Pitfall</div>
-                    <p className="text-slate-400 text-sm mb-4 font-bold italic tracking-tight uppercase">The "Unit Trap" Neutralizer</p>
+                    <div className="absolute top-6 right-6 text-[8px] font-black text-rose-500 uppercase tracking-widest bg-rose-500/10 px-3 py-1 rounded-full">Watch Out</div>
+                    <p className="text-slate-400 text-sm mb-4 font-bold italic tracking-tight uppercase">Check Your Units</p>
                     <p className="text-xs text-slate-500 leading-relaxed font-bold uppercase tracking-wide">
-                      JAMB examiners often weaponize unit conversions (e.g., <span className="text-white">meters</span> vs <span className="text-white">kilometers</span>). Always normalize the data field before launching a calculation sequence.
+                      Always check if the question uses <span className="text-white">meters</span> or <span className="text-white">kilometers</span> before solving.
                     </p>
                     <div className="mt-8 p-6 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
                       <div className="flex items-center gap-2 mb-2">
                         <Zap className="w-4 h-4 text-rose-400" />
-                        <span className="text-[9px] font-black text-rose-400 uppercase tracking-widest">Tactical Directive</span>
+                        <span className="text-[9px] font-black text-rose-400 uppercase tracking-widest">Quick Tip</span>
                       </div>
                       <p className="text-[10px] font-black text-white uppercase tracking-widest leading-relaxed">
-                        Verify the unit of the multiple choice options before decoding the prompt.
+                        Look at the units in options A, B, C, D before solving.
                       </p>
                     </div>
                   </div>
@@ -1276,9 +1425,9 @@ export const ExamSimulator: React.FC<{
                   <div className="w-16 h-16 bg-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-2xl shadow-emerald-500/20">
                     <CheckCircle2 className="w-8 h-8 text-white" />
                   </div>
-                  <h3 className="text-3xl font-black text-white italic uppercase tracking-tighter">Mission Accomplished</h3>
+                  <h3 className="text-3xl font-black text-white italic uppercase tracking-tighter">Ready to Practice!</h3>
                   <p className="text-slate-400 font-medium leading-relaxed italic">
-                    You have been integrated with the EFADO Strategic Doctrine. Return to the terminal, deploy your subject matrix, and achieve total academic victory.
+                    You have reviewed the study guide. Go back now, pick your 4 subjects, and start your practice exam.
                   </p>
                   <button 
                     onClick={() => setView('mode')}
@@ -1293,19 +1442,14 @@ export const ExamSimulator: React.FC<{
 
         <AnimatePresence>
           {showMasterPayment && user && (
-            <PaymentPlatform
+            <JambPaymentPortal
               user={user}
-              type="deposit"
-              amount={4000} // Aligned with the 2-hour duration pricing tier in the existing schedule
-              purpose="JAMB Master Mode Full Deployment"
-              hub="EDUCATION"
-              onComplete={async () => {
+              initialMode="master"
+              onPaymentSuccess={() => {
                 setIsMasterPaid(true);
-                setShowMasterPayment(false);
-                setView('subjects');
-              }}
-              onSuccess={() => {
-                setIsMasterPaid(true);
+                try {
+                  localStorage.setItem(masterPaidStorageKey, 'true');
+                } catch {}
                 setShowMasterPayment(false);
                 setView('subjects');
               }}
@@ -1314,14 +1458,11 @@ export const ExamSimulator: React.FC<{
           )}
 
           {showPayment && user && (
-            <PaymentPlatform
+            <JambPaymentPortal
               user={user}
-              type="deposit"
-              onComplete={async (amt) => {
-                setIsRegisteredForWebinar(true);
-                setShowPayment(false);
-              }}
-              onSuccess={() => {
+              initialMode="seminar"
+              seminarTopic={`${examType} Live Class`}
+              onPaymentSuccess={() => {
                 setIsRegisteredForWebinar(true);
                 setShowPayment(false);
               }}
@@ -1331,9 +1472,11 @@ export const ExamSimulator: React.FC<{
 
           {showZoomHub && (
             <EfadoZoom
+              seminarId="sem_maths"
               sessionName="JAMB Success Seminar"
               category="Educational Excellence"
               hostName="EFADO Strategic Faculty"
+              user={user}
               onClose={() => setShowZoomHub(false)}
               mode="STAGE"
             />
@@ -1371,34 +1514,34 @@ export const ExamSimulator: React.FC<{
 
                 <div className="space-y-6">
                   <p className="text-xs text-slate-400 uppercase leading-relaxed font-bold">
-                    Follow this tactical roadmap to verify your candidacy, unlock premium content, and step into the live interactive zoom broadcast.
+                    Follow these steps to join the live class, get your seminar code, and download study files.
                   </p>
 
                   <div className="space-y-4">
                     {[
                       {
                         step: "Step 1: Student Verification",
-                        desc: "Verify your email or registration credentials at the top 'Access Authenticator' bar. Guests have limited trial views, while Verified Candidates unlock real-time live queues.",
+                        desc: "Sign in with your account so we can save your Seminar Code and exam scores.",
                         ico: <UserCheck className="w-4 h-4 text-indigo-400" />
                       },
                       {
-                        step: "Step 2: Pricing Selection",
-                        desc: "Choose from our pricing plan sidebar based on your desired interactive duration (ranging from 30 Mins up to 3 Hours premium briefing).",
+                        step: "Step 2: Pick Time & Days",
+                        desc: "Choose how many minutes per day and how many days you want to attend class.",
                         ico: <Coins className="w-4 h-4 text-emerald-400" />
                       },
                       {
-                        step: "Step 3: Secure EasyPayment Gate",
-                        desc: "Click to book a plan. A payment pop-up will launch. Complete the deposit. Our strategic ledger validates your payment status instantly.",
+                        step: "Step 3: Pay With Paystack",
+                        desc: "Tap Pay Now and complete your payment safely using Paystack Card or Transfer.",
                         ico: <DollarSign className="w-4 h-4 text-indigo-400" />
                       },
                       {
-                        step: "Step 4: Unlock Strategic Materials",
-                        desc: "Once payment status is verified, the locked PDF briefings, PPTX speed algorithms, and shortcut spreadsheet tools under the 'Materials' tab immediately unlock for direct download.",
+                        step: "Step 4: Save Your Seminar Code",
+                        desc: "Copy your Seminar Code right after payment to unlock study notes and enter class.",
                         ico: <Unlock className="w-4 h-4 text-amber-400" />
                       },
                       {
-                        step: "Step 5: Jump into the Zoom Terminal",
-                        desc: "When the live event starts (use the simulation toggle to bypass wait timer), the glowing button 'Join Live EFADO Zoom Terminal' will become active. Click it to launch the live video stream, live Q&A feed, and patron sending mechanisms.",
+                        step: "Step 5: Enter Live Class",
+                        desc: "Enter your Seminar Code to join the teacher's live video class and ask questions.",
                         ico: <Video className="w-4 h-4 text-rose-400" />
                       }
                     ].map((road, idx) => (
@@ -1501,63 +1644,112 @@ export const ExamSimulator: React.FC<{
   }
 
   if (view === 'subjects') {
+    const englishSubject = subjectsPool.find((s) => s.id === 'english') || subjectsPool[0];
+    const otherSubjects = subjectsPool.filter((s) => s.id !== englishSubject?.id);
+
     return (
-      <div className="min-h-screen bg-[#0F172A] p-6 flex flex-col">
-        <div className="max-w-7xl mx-auto w-full flex-grow flex flex-col justify-start">
-          {renderSimulatorHeader('subjects')}
-          
-          <div className="flex items-center gap-4 mb-12 mt-4">
-            <div>
-              <h2 className="text-3xl font-black text-white italic tracking-tighter uppercase">Mission Logistics</h2>
-              <p className="text-xs font-black text-indigo-500 uppercase tracking-widest">Subject Selection (Choose 4)</p>
+      <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
+        <div className="max-w-md mx-auto w-full flex-grow flex flex-col justify-between pb-6">
+          <div>
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <button
+                type="button"
+                onClick={() => setView('mode')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+              <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
+            </div>
+
+            <div className="text-center mb-5 space-y-1.5">
+              <h1 className="text-3xl font-black tracking-tight text-[#0A1D4E] leading-tight">
+                Choose Your
+                <br />4 Subjects
+              </h1>
+              <p className="text-sm font-medium text-slate-600">
+                Pick 4 subjects to practice. Use of English is compulsory.
+              </p>
+            </div>
+
+            {/* White Checklist Card matching Picture 6 Phones 1 & 2 */}
+            <div className="bg-white rounded-[1.75rem] border border-sky-100 shadow-md overflow-hidden">
+              {/* Locked Use of English row */}
+              {englishSubject && (
+                <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Lock className="w-5 h-5 text-[#0A1D4E] shrink-0" />
+                    <span className="text-base sm:text-lg font-black text-[#0A1D4E] truncate">
+                      {englishSubject.name}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-[11px] font-extrabold shrink-0">
+                    <Lock className="w-3 h-3" />
+                    Compulsory
+                  </span>
+                </div>
+              )}
+
+              {/* Scrollable Subject Checkboxes */}
+              <div className="max-h-[46vh] overflow-y-auto divide-y divide-slate-100">
+                {otherSubjects.map((s) => {
+                  const isSelected = selectedSubjectIds.includes(s.id);
+                  const isFull = selectedSubjectIds.length >= 4 && !isSelected;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      disabled={isFull}
+                      onClick={() => toggleSubject(s.id)}
+                      className={`w-full px-5 py-3.5 flex items-center gap-3.5 text-left transition-colors ${
+                        isFull ? 'opacity-45 cursor-not-allowed' : 'hover:bg-sky-50/60 cursor-pointer'
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
+                          isSelected
+                            ? 'bg-[#0066F5] border-[#0066F5] text-white'
+                            : 'bg-white border-slate-400 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-4 h-4 stroke-[3]" />
+                      </span>
+                      <span
+                        className={`text-base sm:text-lg font-extrabold truncate ${
+                          isSelected ? 'text-[#0A1D4E]' : 'text-slate-700'
+                        }`}
+                      >
+                        {s.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
-            {subjectsPool.map((s) => (
-              <button 
-                key={s.id}
-                onClick={() => toggleSubject(s.id)}
-                className={`p-8 rounded-[2rem] border-2 text-left transition-all ${
-                  selectedSubjectIds.includes(s.id) 
-                    ? 'bg-indigo-600 border-indigo-400 text-white' 
-                    : 'bg-white/5 border-white/5 text-slate-400 hover:border-white/10'
-                } relative group`}
-              >
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 transition-colors ${
-                  selectedSubjectIds.includes(s.id) ? 'bg-white/20' : 'bg-white/5 group-hover:bg-white/10'
-                }`}>
-                  <Book className="w-6 h-6" />
-                </div>
-                <h4 className="text-lg font-black uppercase tracking-tighter">{s.name}</h4>
-                <p className={`text-xs mt-2 ${selectedSubjectIds.includes(s.id) ? 'text-indigo-100' : 'text-slate-500'} font-bold uppercase tracking-widest`}>
-                  {s.id === 'english' ? 'COMPULSORY' : 'ELECTIVE'}
-                </p>
-                {selectedSubjectIds.includes(s.id) && (
-                  <CheckCircle2 className="absolute top-6 right-6 w-6 h-6 text-white" />
-                )}
-              </button>
-            ))}
-          </div>
+          {/* Bottom Counter & START EXAM Button matching Picture 6 */}
+          <div className="mt-5 space-y-3">
+            <div className="rounded-2xl bg-[#DCEBFF] px-5 py-3.5 text-center">
+              <p className="text-xs sm:text-sm font-bold text-[#0A1D4E]">You have picked</p>
+              <p className="text-2xl font-black text-[#0A1D4E] tabular-nums">
+                {selectedSubjectIds.length} / 4
+              </p>
+            </div>
 
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6 p-10 bg-indigo-600/10 border border-indigo-500/20 rounded-[3rem]">
-             <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-black">
-                  {selectedSubjectIds.length}/4
-                </div>
-                <p className="text-sm font-black text-white uppercase tracking-widest">Subjects Armed</p>
-             </div>
-             <button 
-               disabled={selectedSubjectIds.length < 4}
-               onClick={() => setView('instructions')}
-               className={`px-12 py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-[10px] transition-all shadow-2xl ${
-                 selectedSubjectIds.length < 4 
-                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed opacity-50' 
-                   : 'bg-white text-slate-950 hover:scale-105 active:scale-95 shadow-white/5'
-               }`}
-             >
-               Final Briefing
-             </button>
+            <button
+              type="button"
+              disabled={selectedSubjectIds.length < 4}
+              onClick={() => setView('instructions')}
+              className={`w-full min-h-[54px] py-3.5 px-6 rounded-2xl text-lg font-black tracking-wide transition-all ${
+                selectedSubjectIds.length < 4
+                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                  : 'bg-[#0066F5] hover:bg-[#0052CC] text-white shadow-md active:scale-[0.98] cursor-pointer'
+              }`}
+            >
+              START EXAM
+            </button>
           </div>
         </div>
       </div>
@@ -1565,57 +1757,78 @@ export const ExamSimulator: React.FC<{
   }
 
   if (view === 'instructions') {
+    const totalQuestionsCount = mode === 'beginner' ? 20 : 180;
+    const englishQuestionsCount = mode === 'beginner' ? 5 : 60;
+    const othersQuestionsCount = mode === 'beginner' ? 5 : 40;
+
     return (
-      <div className="min-h-screen bg-[#0F172A] p-6 flex flex-col items-center justify-start overflow-y-auto">
-        <div className="max-w-4xl w-full pt-4">
-          {renderSimulatorHeader('instructions')}
-          <div className="bg-slate-900/50 border border-white/5 rounded-[3rem] p-12 relative overflow-hidden mt-4">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600/10 rounded-full blur-[100px] -mr-32 -mt-32" />
-          
-          <div className="flex items-center gap-6 mb-10">
-            <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center text-white">
-              <Info className="w-8 h-8" />
+      <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
+        <div className="max-w-md mx-auto w-full flex-grow flex flex-col justify-between pb-6">
+          <div>
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <button
+                type="button"
+                onClick={() => setView('subjects')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+              <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
             </div>
-            <div>
-              <h2 className="text-3xl font-black text-white tracking-tighter italic uppercase">Pre-Deployment Brief</h2>
-              <p className="text-xs font-black text-indigo-500 uppercase tracking-widest">Protocol Version 2.0</p>
-            </div>
-          </div>
 
-          <div className="space-y-8 mb-12">
-            {[
-              { title: "Universal Navigation", desc: "Use the keyboard shortcuts (A, B, C, D) for faster response cycles. Speed is as critical as accuracy." },
-              { title: "Terminal Timer", desc: `Examination timer is strictly enforced. You have ${mode === 'beginner' ? '30 minutes' : '2 hours'} to complete your objective.` },
-              { title: "Intel Lock", desc: "Once the simulation begins, you must remain within the secure terminal. Do not attempt to exit the hub during deployment." },
-              { title: "Scoring Matrix", desc: "Results are calculated in real-time according to the global JAMB 400-point index." }
-            ].map((inst, i) => (
-              <div key={i} className="flex gap-6 group">
-                <div className="w-10 h-10 bg-white/5 border border-white/10 rounded-xl flex items-center justify-center text-slate-500 font-black text-xs shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition-all">
-                  {i + 1}
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-white uppercase tracking-widest mb-1">{inst.title}</h4>
-                  <p className="text-xs text-slate-500 font-bold leading-relaxed">{inst.desc}</p>
-                </div>
+            <div className="bg-white rounded-[2rem] border border-sky-100 p-6 shadow-md space-y-5">
+              <h1 className="text-3xl font-black tracking-tight text-[#0A1D4E] text-center leading-tight">
+                Before
+                <br />
+                You Start
+              </h1>
+
+              <div className="rounded-xl bg-[#DCEBFF] px-4 py-3 flex items-center gap-2.5 text-[#0A1D4E]">
+                <ClipboardList className="w-5 h-5 text-[#0066F5] shrink-0" />
+                <span className="text-sm font-black">Before the exam starts:</span>
               </div>
-            ))}
+
+              <ul className="space-y-3.5 text-sm sm:text-base font-semibold text-slate-700">
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                  <span>You have {totalQuestionsCount} Questions</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                  <span>English • {englishQuestionsCount} Questions</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                  <span>Others • {othersQuestionsCount} Questions each</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                  <span>
+                    Time • 2 Hours (Master) or 30 Minutes (Beginner)
+                  </span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                  <span>Tap A • B • C • D to answer</span>
+                </li>
+                <li className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                  <span>Do not leave page until you click Submit</span>
+                </li>
+              </ul>
+            </div>
           </div>
 
-          <div className="flex gap-4">
-             <button 
-               onClick={() => setShowShortcuts(true)}
-               className="flex-1 py-5 bg-white/5 hover:bg-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition-all border border-white/5"
-             >
-               Review UI Shortcuts
-             </button>
-             <button 
-               onClick={handleStartExam}
-               className="flex-1 py-5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-[0.2em] text-[10px] transition-all shadow-xl shadow-indigo-600/20 active:scale-95"
-             >
-               COMMENCE DEPLOYMENT
-             </button>
+          <div className="mt-5">
+            <button
+              type="button"
+              onClick={handleStartExam}
+              className="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-lg font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer"
+            >
+              START EXAM NOW
+            </button>
           </div>
-        </div>
         </div>
         <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       </div>
@@ -1627,193 +1840,244 @@ export const ExamSimulator: React.FC<{
     const activeQuestion = activeSubject.questions[currentQuestionIndex];
     const currentAnswer = userAnswers[activeSubject.id]?.[currentQuestionIndex];
 
+    const totalQuestionsInExam = currentExamSubjects.reduce((sum, s) => sum + s.questions.length, 0);
+    const questionsBeforeActiveSubject = currentExamSubjects
+      .slice(0, currentSubjectIndex)
+      .reduce((sum, s) => sum + s.questions.length, 0);
+    const globalQuestionNumber = questionsBeforeActiveSubject + currentQuestionIndex + 1;
+
+    const getShortSubjectLabel = (name: string) => {
+      const lower = name.toLowerCase();
+      if (lower.includes('english')) return 'English';
+      if (lower.includes('mathematics')) return 'Maths';
+      return name;
+    };
+
     return (
-      <div className="min-h-screen bg-[#0F172A] flex flex-col">
-        <div className="max-w-7xl mx-auto w-full px-6 pt-4">
+      <div className="min-h-screen bg-[#F5F9FF] text-[#0A1D4E] flex flex-col overflow-y-auto">
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-4">
           {renderSimulatorHeader('exam')}
         </div>
-        {/* Exam Header */}
-        <div className="bg-slate-900 border-b border-white/5 p-6 sticky top-0 z-50">
-          <div className="max-w-7xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-8">
-               <div className="flex items-center gap-4">
-                 <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center text-white">
-                   <Timer className="w-6 h-6" />
-                 </div>
-                 <div>
-                   <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Intel Timer</p>
-                   <p className={`text-xl font-black tracking-tighter ${timeLeft < 300 ? 'text-red-500 animate-pulse' : 'text-white'}`}>
-                    {formatTime(timeLeft)}
-                   </p>
-                 </div>
-               </div>
-               
-                <div className="h-10 w-px bg-white/10 hidden md:block" />
 
-                <div className="hidden lg:flex items-center gap-2">
-                  {currentExamSubjects.map((s, idx) => (
-                    <button 
-                     key={s.id}
-                     onClick={() => {
-                       setCurrentSubjectIndex(idx);
-                       setCurrentQuestionIndex(0);
-                     }}
-                     className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border ${
-                       currentSubjectIndex === idx 
-                         ? 'bg-indigo-600 text-white border-indigo-400' 
-                         : 'bg-white/5 text-slate-400 border-white/5 hover:bg-white/10'
-                     }`}
-                    >
-                      {s.name}
-                    </button>
-                  ))}
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pb-8 grid grid-cols-1 lg:grid-cols-4 gap-6 flex-grow">
+          {/* Main Question Area — LIGHT white card matching Picture 3 Right Screen */}
+          <div className="lg:col-span-3">
+            <div className="bg-white border border-slate-200 rounded-[2rem] p-5 sm:p-8 shadow-md space-y-5">
+              {/* Top Row: Time Left & Question X of Total */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#0A1D4E] leading-none">Time Left</p>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <Timer className="w-5 h-5 text-[#0A1D4E]" />
+                      <span className={`text-xl font-black tabular-nums ${timeLeft < 300 ? 'text-rose-600' : 'text-[#0A1D4E]'}`}>
+                        {formatTime(timeLeft)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-            </div>
 
-            <button 
-              onClick={() => setIsSubmitModalOpen(true)}
-              className="px-8 py-3 bg-red-600 hover:bg-red-500 text-white rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-red-600/20 active:scale-95 transition-all"
-            >
-              Force Commit (Submit)
-            </button>
-          </div>
-        </div>
+                <span className="text-sm sm:text-base font-extrabold text-[#0A1D4E] tabular-nums">
+                  Question {globalQuestionNumber} of {totalQuestionsInExam}
+                </span>
+              </div>
 
-        <div className="max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-4 flex-grow">
-          {/* Main Content */}
-          <div className="lg:col-span-3 p-10 space-y-10">
-            <div className="flex items-center justify-between">
-              <span className="px-4 py-1.5 bg-indigo-600/10 border border-indigo-500/20 rounded-lg text-[9px] font-black text-indigo-400 uppercase tracking-widest">
-                Deploy Unit {currentQuestionIndex + 1} / {activeSubject.questions.length}
-              </span>
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Subject: {activeSubject.name}</span>
-            </div>
+              {/* Subject Tabs Row: English | Maths | Physics | Chemistry */}
+              <div className="flex flex-wrap items-center gap-2">
+                {currentExamSubjects.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setCurrentSubjectIndex(idx);
+                      setCurrentQuestionIndex(0);
+                    }}
+                    className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                      currentSubjectIndex === idx
+                        ? 'bg-[#0066F5] text-white shadow-sm'
+                        : 'bg-[#E5E7EB] text-slate-700 hover:bg-slate-300'
+                    }`}
+                  >
+                    {getShortSubjectLabel(s.name)}
+                  </button>
+                ))}
+              </div>
 
-            <div className="space-y-6">
-              <h2 className="text-2xl md:text-3xl font-bold text-white leading-relaxed">
-                {activeQuestion.text}
-              </h2>
+              {/* Light Blue Question Box */}
+              <div className="bg-[#DCEBFF] rounded-2xl p-5 sm:p-6">
+                <h2 className="text-lg sm:text-2xl font-black text-[#0A1D4E] leading-snug text-center">
+                  {activeQuestion.text}
+                </h2>
+              </div>
 
-              <div className="grid grid-cols-1 gap-4 pt-10">
+              {/* Options A, B, C, D Big Boxes */}
+              <div className="grid grid-cols-1 gap-3">
                 {activeQuestion.options.map((opt, idx) => {
                   const isCorrectAnswer = activeQuestion.correctAnswer === idx;
-                  let optionStyles = 'bg-white/5 border-white/5 text-slate-400 hover:border-white/10 hover:bg-white/10';
-                  
-                  if (currentAnswer === idx) {
+                  const isSelected = currentAnswer === idx;
+                  let rowStyle = 'bg-white border-slate-300 text-slate-700 hover:border-sky-400 hover:bg-sky-50/40';
+                  let badgeStyle = 'bg-white border-2 border-slate-300 text-slate-600';
+
+                  if (isSelected) {
                     if (showFeedback) {
-                      optionStyles = isCorrectAnswer ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-red-600 border-red-400 text-white';
+                      rowStyle = isCorrectAnswer
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                        : 'bg-rose-50 border-rose-500 text-rose-950 font-bold';
+                      badgeStyle = isCorrectAnswer
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'bg-rose-600 border-rose-600 text-white';
                     } else {
-                      optionStyles = 'bg-indigo-600 border-indigo-400 text-white shadow-xl shadow-indigo-600/20';
+                      rowStyle = 'bg-[#98C1FF]/45 border-[#0066F5] text-[#0A1D4E] font-bold shadow-sm';
+                      badgeStyle = 'bg-[#DCEBFF] border-2 border-[#0066F5] text-[#0A1D4E]';
                     }
                   } else if (showFeedback && isCorrectAnswer) {
-                    optionStyles = 'bg-emerald-600/20 border-emerald-500/50 text-white';
+                    rowStyle = 'bg-emerald-50 border-emerald-400 text-emerald-950 font-bold';
+                    badgeStyle = 'bg-emerald-600 border-emerald-600 text-white';
                   }
 
                   return (
-                    <button 
+                    <button
                       key={idx}
+                      type="button"
                       onClick={() => handleAnswer(idx)}
                       disabled={showFeedback}
-                      className={`flex items-center gap-6 p-6 rounded-3xl border-2 text-left transition-all group ${optionStyles}`}
+                      className={`flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${rowStyle}`}
                     >
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 transition-colors ${
-                        currentAnswer === idx ? 'bg-white text-indigo-900 shadow-xl' : 'bg-white/5 text-slate-500 group-hover:bg-white/10'
-                      }`}>
-                        {String.fromCharCode(65 + idx)}
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className={`w-10 h-10 rounded-full flex items-center justify-center font-black text-base shrink-0 ${badgeStyle}`}>
+                          {String.fromCharCode(65 + idx)}
+                        </div>
+                        <span className="text-base sm:text-lg leading-snug">{opt}</span>
                       </div>
-                      <span className="text-lg font-medium">{opt}</span>
+
+                      {isSelected && !showFeedback && (
+                        <span className="w-3 h-3 rounded-full bg-[#0066F5] shrink-0 mr-1" />
+                      )}
                     </button>
                   );
                 })}
               </div>
 
-              {/* Instant Feedback for Beginner Mode */}
+              {/* Instant Explanation in Beginner Mode */}
               <AnimatePresence>
                 {showFeedback && lastAnswerStatus && (
-                  <motion.div 
-                    initial={{ opacity: 0, y: 20 }}
+                  <motion.div
+                    initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`mt-8 p-10 rounded-[2.5rem] border ${
-                      lastAnswerStatus.isCorrect ? 'bg-emerald-600/10 border-emerald-500/20' : 'bg-red-600/10 border-red-500/20'
+                    className={`p-5 rounded-2xl border ${
+                      lastAnswerStatus.isCorrect ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'
                     }`}
                   >
-                    <div className="flex items-center gap-4 mb-4">
+                    <div className="flex items-center gap-2.5 mb-2">
                       {lastAnswerStatus.isCorrect ? (
-                        <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                       ) : (
-                        <XCircle className="w-6 h-6 text-red-500" />
+                        <XCircle className="w-5 h-5 text-rose-600" />
                       )}
-                      <h4 className={`text-[10px] font-black uppercase tracking-widest ${
-                        lastAnswerStatus.isCorrect ? 'text-emerald-400' : 'text-red-500'
-                      }`}>
-                        {lastAnswerStatus.isCorrect ? 'Intelligence Positive' : 'Target Missed'}
+                      <h4
+                        className={`text-sm font-black ${
+                          lastAnswerStatus.isCorrect ? 'text-emerald-800' : 'text-rose-800'
+                        }`}
+                      >
+                        {lastAnswerStatus.isCorrect ? 'Correct!' : 'Not quite right'}
                       </h4>
                     </div>
-                    <p className="text-slate-300 font-medium leading-relaxed italic mb-6">
+                    <p className="text-sm text-slate-700 leading-relaxed mb-3">
                       {lastAnswerStatus.explanation}
                     </p>
-                    <button 
+                    <button
+                      type="button"
                       onClick={() => {
                         setShowFeedback(false);
                         nextQuestion();
                       }}
-                      className="px-8 py-3 bg-white text-slate-950 rounded-xl font-black uppercase tracking-widest text-[10px] hover:scale-105 transition-all"
+                      className="px-6 py-2.5 bg-[#0066F5] text-white rounded-xl font-bold text-sm hover:bg-[#0052CC] transition-all cursor-pointer"
                     >
-                      Acknowledge & Proceed
+                      Next
                     </button>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
 
-            <div className="flex items-center justify-between pt-10 border-t border-white/5">
-              <button 
-                onClick={prevQuestion}
-                className="flex items-center gap-3 px-6 py-4 bg-white/5 hover:bg-white/10 border border-white/5 rounded-2xl text-[10px] font-black uppercase tracking-widest text-slate-400 transition-all"
-              >
-                <ChevronLeft className="w-4 h-4" /> Previous
-              </button>
-              <div className="flex items-center gap-2">
-                 <button onClick={() => setShowShortcuts(true)} className="p-4 bg-white/5 rounded-2xl text-slate-500 hover:text-white transition-all">
-                    <Keyboard className="w-5 h-5" />
-                 </button>
+              {/* PREVIOUS | NEXT Row */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={prevQuestion}
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-white hover:bg-slate-50 border-2 border-slate-300 rounded-xl text-sm font-black text-[#0A1D4E] transition-all cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>PREVIOUS</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={nextQuestion}
+                  className="min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-white hover:bg-slate-50 border-2 border-slate-300 rounded-xl text-sm font-black text-[#0A1D4E] transition-all cursor-pointer"
+                >
+                  <span>NEXT</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-              <button 
-                onClick={nextQuestion}
-                className="flex items-center gap-3 px-10 py-4 bg-indigo-600 hover:bg-indigo-500 rounded-2xl text-[10px] font-black uppercase tracking-widest text-white transition-all shadow-xl shadow-indigo-600/20"
+
+              {/* Full-Width SUBMIT EXAM Button */}
+              <button
+                type="button"
+                onClick={() => setIsSubmitModalOpen(true)}
+                className="w-full min-h-[54px] py-3.5 px-6 bg-[#0066F5] hover:bg-[#0052CC] text-white rounded-2xl font-black text-base sm:text-lg tracking-wide shadow-md active:scale-[0.99] transition-all cursor-pointer"
               >
-                Next <ChevronRight className="w-4 h-4" />
+                SUBMIT EXAM
               </button>
             </div>
           </div>
 
-          {/* Question Map Sidebar */}
-          <div className="hidden lg:block border-l border-white/5 bg-slate-950 p-8 overflow-y-auto max-h-[calc(100vh-97px)] no-scrollbar">
-            <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-6">Tactical Map</h3>
-            
-            <div className="space-y-8">
+          {/* Question Numbers Map — Green = Answered, White = Not Answered */}
+          <div className="border border-slate-200 rounded-[2rem] bg-white p-5 shadow-sm overflow-y-auto lg:max-h-[calc(100vh-140px)]">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-black text-[#0A1D4E]">Questions</h3>
+              <button
+                type="button"
+                onClick={() => setShowShortcuts(true)}
+                className="p-2 bg-slate-100 rounded-lg text-slate-600 hover:text-[#0A1D4E] cursor-pointer"
+                aria-label="Keyboard shortcuts"
+              >
+                <Keyboard className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-bold text-slate-600 mb-4">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-3 h-3 rounded bg-[#0B8A3E] inline-block" /> Answered
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-3 h-3 rounded bg-white border border-slate-300 inline-block" /> Not Answered
+              </span>
+            </div>
+            <div className="space-y-5">
               {currentExamSubjects.map((s, sIdx) => (
                 <div key={s.id}>
-                  <div className="flex items-center justify-between mb-4">
-                    <h4 className="text-[9px] font-black text-white uppercase tracking-widest">{s.name}</h4>
-                    <span className="text-[8px] font-black text-slate-600 uppercase">
-                      {Object.keys(userAnswers[s.id] || {}).length} / {s.questions.length}
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-extrabold text-[#0A1D4E]">{getShortSubjectLabel(s.name)}</h4>
+                    <span className="text-xs font-bold text-slate-500">
+                      {Object.keys(userAnswers[s.id] || {}).length}/{s.questions.length}
                     </span>
                   </div>
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-5 gap-1.5">
                     {s.questions.map((_, qIdx) => {
                       const isAnswered = userAnswers[s.id]?.[qIdx] !== undefined;
                       const isActive = currentSubjectIndex === sIdx && currentQuestionIndex === qIdx;
                       return (
-                        <button 
+                        <button
                           key={qIdx}
+                          type="button"
                           onClick={() => {
                             setCurrentSubjectIndex(sIdx);
                             setCurrentQuestionIndex(qIdx);
                           }}
-                          className={`h-8 rounded-lg text-[8px] font-black transition-all ${
-                            isActive ? 'ring-2 ring-indigo-500 bg-white text-slate-950' :
-                            isAnswered ? 'bg-indigo-600 text-white' : 'bg-white/5 text-slate-600 hover:text-white'
+                          className={`h-8 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
+                            isActive
+                              ? 'ring-2 ring-[#0066F5] border-[#0066F5] bg-[#DCEBFF] text-[#0A1D4E]'
+                              : isAnswered
+                              ? 'bg-[#0B8A3E] border-[#0B8A3E] text-white'
+                              : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                           }`}
                         >
                           {qIdx + 1}
@@ -1827,40 +2091,19 @@ export const ExamSimulator: React.FC<{
           </div>
         </div>
 
-        {/* Submit Confirmation Modal */}
+        {/* Submit Modal */}
         <AnimatePresence>
           {isAutoSubmitting && (
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[150] flex items-center justify-center p-6 bg-black/90 backdrop-blur-xl"
+              className="fixed inset-0 z-[150] flex items-center justify-center p-6 bg-slate-900/70 backdrop-blur-md"
             >
-              <div className="text-center space-y-8">
-                <motion.div 
-                  animate={{ 
-                    scale: [1, 1.1, 1],
-                    rotate: [0, 5, -5, 0]
-                  }}
-                  transition={{ repeat: Infinity, duration: 2 }}
-                  className="w-24 h-24 bg-red-600 rounded-[2.5rem] flex items-center justify-center mx-auto shadow-2xl shadow-red-600/40"
-                >
-                  <AlertCircle className="w-12 h-12 text-white" />
-                </motion.div>
-                <div className="space-y-4">
-                  <h2 className="text-4xl font-black text-white italic tracking-tighter uppercase">Tactical Time Expired</h2>
-                  <p className="text-red-400 font-black uppercase tracking-[0.3em] text-[10px]">Initiating Auto-Submission Protocol...</p>
-                </div>
-                <div className="flex items-center justify-center gap-2">
-                   {[0, 1, 2].map((i) => (
-                     <motion.div 
-                       key={i}
-                       animate={{ opacity: [0.2, 1, 0.2] }}
-                       transition={{ repeat: Infinity, duration: 1, delay: i * 0.2 }}
-                       className="w-2 h-2 bg-white rounded-full"
-                     />
-                   ))}
-                </div>
+              <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center space-y-4 shadow-2xl">
+                <AlertCircle className="w-12 h-12 text-rose-600 mx-auto" />
+                <h2 className="text-2xl font-black text-[#0A1D4E]">Time Is Up</h2>
+                <p className="text-sm font-medium text-slate-600">Submitting your answers now...</p>
               </div>
             </motion.div>
           )}
@@ -1870,37 +2113,39 @@ export const ExamSimulator: React.FC<{
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[120] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md"
+              className="fixed inset-0 z-[120] flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm"
             >
               <motion.div 
-                initial={{ scale: 0.9, y: 20 }}
+                initial={{ scale: 0.95, y: 12 }}
                 animate={{ scale: 1, y: 0 }}
-                className="bg-slate-900 border border-white/10 rounded-[3rem] p-12 max-w-lg w-full text-center relative"
+                className="bg-white border border-slate-200 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl"
               >
-                <div className="w-20 h-20 bg-red-600/10 rounded-[2rem] flex items-center justify-center mx-auto mb-8 border border-red-500/20">
-                  <AlertCircle className="w-10 h-10 text-red-500" />
+                <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center mx-auto mb-5 border border-rose-200">
+                  <AlertCircle className="w-8 h-8 text-rose-600" />
                 </div>
-                <h2 className="text-3xl font-black text-white italic tracking-tighter uppercase mb-4">Confirm Command</h2>
-                <p className="text-slate-500 font-bold mb-10 leading-relaxed text-sm uppercase tracking-widest">
-                  Are you sure you want to end this deployment? You cannot return to the examination terminal once submitted.
+                <h2 className="text-2xl font-black text-[#0A1D4E] mb-2">Submit Exam?</h2>
+                <p className="text-slate-600 text-sm mb-7 leading-relaxed">
+                  Are you ready to submit your answers and see your Result?
                 </p>
                 
-                <div className="flex gap-4">
-                   <button 
-                     onClick={() => setIsSubmitModalOpen(false)}
-                     className="flex-1 py-5 bg-white/5 hover:bg-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition-all border border-white/5"
-                   >
-                     Continue Mission
-                   </button>
-                   <button 
-                     onClick={() => {
-                       setView('results');
-                       setIsSubmitModalOpen(false);
-                     }}
-                     className="flex-1 py-5 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition-all shadow-xl shadow-red-600/20"
-                   >
-                     Submit & Terminate
-                   </button>
+                <div className="flex gap-3">
+                  <button 
+                    type="button"
+                    onClick={() => setIsSubmitModalOpen(false)}
+                    className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-sm transition-all cursor-pointer"
+                  >
+                    Keep Going
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setView('results');
+                      setIsSubmitModalOpen(false);
+                    }}
+                    className="flex-1 py-3.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer"
+                  >
+                    Submit
+                  </button>
                 </div>
               </motion.div>
             </motion.div>
@@ -1912,97 +2157,282 @@ export const ExamSimulator: React.FC<{
   }
 
   if (view === 'results') {
-    const { totalScore, correctCount, totalQuestions } = calculateScore();
-    const isPassing = totalScore >= 200;
+    const hasCurrentSession = currentExamSubjects.length > 0;
+    const shortName = (name: string) => {
+      const lower = name.toLowerCase();
+      if (lower.includes('english')) return 'English';
+      if (lower.includes('mathematics') && !lower.includes('further')) return 'Maths';
+      return name;
+    };
+
+    if (!hasCurrentSession) {
+      const chronological = [...savedResults].reverse();
+      const chartWidth = 280;
+      const chartHeight = 96;
+      const padX = 18;
+      const padY = 14;
+      const points =
+        chronological.length === 1
+          ? [
+              { x: padX, y: chartHeight - padY - ((chronological[0].totalScore / 400) * (chartHeight - padY * 2)) },
+              { x: chartWidth - padX, y: chartHeight - padY - ((chronological[0].totalScore / 400) * (chartHeight - padY * 2)) },
+            ]
+          : chronological.map((item, idx) => {
+              const x = padX + (idx / Math.max(1, chronological.length - 1)) * (chartWidth - padX * 2);
+              const y = chartHeight - padY - ((Math.min(400, Math.max(0, item.totalScore)) / 400) * (chartHeight - padY * 2));
+              return { x, y };
+            });
+      const polylinePoints = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const trendingUp =
+        chronological.length >= 2
+          ? chronological[chronological.length - 1].totalScore >= chronological[0].totalScore
+          : true;
+
+      return (
+        <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
+          <div className="max-w-md mx-auto w-full pb-10 space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+              <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
+            </div>
+
+            <div className="text-center space-y-1">
+              <h1 className="text-3xl font-black text-[#0A1D4E] leading-tight">
+                My Result
+                <br />
+                History
+              </h1>
+              <p className="text-sm font-medium text-slate-600">
+                Your past exam scores
+              </p>
+            </div>
+
+            {savedResults.length === 0 ? (
+              <div className="bg-white border border-sky-100 rounded-3xl p-8 text-center shadow-md space-y-5">
+                <div className="w-16 h-16 bg-sky-100 text-[#0066F5] rounded-2xl flex items-center justify-center mx-auto">
+                  <BarChart3 className="w-8 h-8" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-black text-[#0A1D4E]">No Result Yet</h2>
+                  <p className="text-sm text-slate-600 mt-1">
+                    Take a practice exam to see your past scores and progress chart here.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setView('mode')}
+                  className="w-full py-3.5 bg-[#0066F5] hover:bg-[#0052CC] text-white rounded-2xl font-black text-base shadow-sm cursor-pointer"
+                >
+                  Practice CBT
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  {savedResults.map((item, idx) => {
+                    const prevItem = savedResults[idx + 1];
+                    const delta = prevItem ? item.totalScore - prevItem.totalScore : null;
+                    const formattedDate = new Date(item.date).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    });
+                    const scoreColor =
+                      idx === 0 ? 'text-[#16A34A]' : idx === 1 ? 'text-[#0066F5]' : 'text-slate-600';
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="bg-white border border-slate-200 rounded-2xl px-5 py-4 shadow-sm flex items-start justify-between gap-3"
+                      >
+                        <div>
+                          <p className={`text-3xl font-black leading-none tabular-nums ${scoreColor}`}>
+                            {item.totalScore}
+                          </p>
+                          <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-1.5">
+                            {item.examType} • {formattedDate}
+                          </p>
+                        </div>
+
+                        {delta !== null ? (
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-xs font-extrabold tabular-nums ${
+                              delta >= 0
+                                ? 'bg-emerald-50 text-[#16A34A]'
+                                : 'bg-rose-50 text-rose-600'
+                            }`}
+                          >
+                            {delta >= 0 ? `+${delta}` : delta}
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-full text-xs font-extrabold bg-slate-100 text-slate-600">
+                            {item.mode === 'master' ? 'Master' : 'Beginner'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Progress Trend Card matching Picture 6 Phone 5 */}
+                <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-md space-y-3">
+                  <h2 className="text-lg font-black text-[#0A1D4E]">Progress Trend</h2>
+
+                  <svg
+                    viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                    className="w-full h-24 overflow-visible"
+                    aria-label="Exam score progress chart"
+                  >
+                    <line x1={padX} y1={chartHeight - padY} x2={chartWidth - padX} y2={chartHeight - padY} stroke="#E2E8F0" strokeWidth="1.5" />
+                    <polyline
+                      fill="none"
+                      stroke="#16A34A"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={polylinePoints}
+                    />
+                    {points.map((pt, i) => (
+                      <circle key={i} cx={pt.x} cy={pt.y} r="4.5" fill="#15803D" stroke="#FFFFFF" strokeWidth="1.5" />
+                    ))}
+                  </svg>
+
+                  <p className="text-xs sm:text-sm font-extrabold text-center text-[#166534]">
+                    {trendingUp
+                      ? 'Your scores are improving! Keep it up 🎉'
+                      : 'Keep practicing! Your next score can beat your best 💪'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setView('mode')}
+                  className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-base font-black shadow-md cursor-pointer"
+                >
+                  Practice Again
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const { totalScore, subjectScores } = calculateScore();
 
     return (
-      <div className="min-h-screen bg-[#0F172A] p-6 flex flex-col items-center justify-start overflow-y-auto">
-        <div className="max-w-4xl w-full pt-4">
-          {renderSimulatorHeader('results')}
-          <div className="text-center mb-12 mt-4">
-            <h1 className="text-5xl font-black text-white italic tracking-tighter mb-4 uppercase">Mission Debrief</h1>
-            <p className="text-slate-400 uppercase tracking-[0.3em] font-black text-xs">Performance Analysis Protocols</p>
+      <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
+        <div className="max-w-md mx-auto w-full pb-10 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
+            <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-            <div className="p-12 bg-white/5 border border-white/10 rounded-[3rem] text-center flex flex-col justify-center items-center">
-               <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-6">Composite Score</p>
-               <div className={`text-[10rem] font-black tracking-tighter leading-none mb-4 italic ${isPassing ? 'text-emerald-400' : 'text-orange-400'}`}>
-                 {totalScore}
-               </div>
-               <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">Global JAMB Standard (Max 400)</p>
-               
-               <div className="mt-10 w-full space-y-3">
-                 {Object.entries(calculateScore().subjectScores).map(([name, data]) => (
-                   <div key={name} className="flex items-center justify-between p-3 bg-white/5 rounded-xl border border-white/5">
-                     <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{name}</span>
-                     <span className="text-sm font-black text-white italic">{data.score}/100</span>
-                   </div>
-                 ))}
-               </div>
+          <div className="bg-white rounded-[2rem] border border-sky-100 p-5 sm:p-6 shadow-lg space-y-5">
+            <h1 className="text-3xl font-black text-center text-[#0A1D4E]">Your Result</h1>
+
+            {/* Big Green-to-Blue Gradient Score Circle */}
+            <div className="w-48 h-48 mx-auto rounded-full bg-gradient-to-br from-[#5CE1A6] via-[#4BBDE0] to-[#3490E6] p-1.5 shadow-md flex items-center justify-center">
+              <div className="w-full h-full rounded-full bg-gradient-to-b from-[#6BE6AD] to-[#3EA5E8] flex flex-col items-center justify-center text-center">
+                <span className="text-sm font-extrabold text-[#0A1D4E]">Your Score</span>
+                <span className="text-6xl font-black text-[#0A1D4E] leading-none my-1 tabular-nums">
+                  {totalScore}
+                </span>
+                <span className="text-lg font-extrabold text-[#0A1D4E]">/ 400</span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-6">
-               <div className="p-8 bg-white/5 border border-white/5 rounded-[2.5rem]">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Intel Accuracy</p>
-                    <span className="text-xs font-black text-white">{Math.round((correctCount / totalQuestions) * 100)}%</span>
-                  </div>
-                  <div className="h-4 bg-white/5 rounded-full overflow-hidden p-1">
-                    <motion.div 
-                      initial={{ width: 0 }}
-                      animate={{ width: `${(correctCount / totalQuestions) * 100}%` }}
-                      className={`h-full rounded-full ${isPassing ? 'bg-emerald-500' : 'bg-orange-500'}`}
-                    />
-                  </div>
-               </div>
-
-               <div className="p-10 bg-indigo-600 rounded-[2.5rem] text-white relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-3xl opacity-50 transition-transform group-hover:scale-150 duration-500" />
-                  <Trophy className="w-10 h-10 mb-6 text-indigo-200" />
-                  <h3 className="text-2xl font-black italic uppercase tracking-tighter mb-2">
-                    {isPassing ? "Tactical Supremacy" : "Unit Deficit Identified"}
-                  </h3>
-                  <p className="text-indigo-100/50 text-sm font-medium leading-relaxed">
-                    {isPassing 
-                      ? "Your performance indicates advanced readiness for the national JAMB UTME. Continue elite simulations to maintain supremacy." 
-                      : "Core competencies are below the mission threshold. Execute immediate correction protocols and redeploy simulation."}
-                  </p>
-               </div>
+            {/* Subject Breakdown Card */}
+            <div className="space-y-2.5">
+              <h2 className="text-lg font-black text-[#0A1D4E]">Subject Breakdown</h2>
+              <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden bg-slate-50/40">
+                {Object.entries(subjectScores).map(([name, data]) => {
+                  const pct = Math.max(4, Math.min(100, data.score));
+                  return (
+                    <div key={name} className="px-4 py-3 flex items-center gap-3">
+                      <span className="w-24 text-sm font-bold text-[#0A1D4E] truncate shrink-0">
+                        {shortName(name)}
+                      </span>
+                      <svg
+                        viewBox="0 0 100 10"
+                        className="flex-1 h-2.5 rounded-full overflow-hidden"
+                        aria-hidden="true"
+                      >
+                        <rect x="0" y="0" width="100" height="10" rx="5" fill="#E2E8F0" />
+                        <rect x="0" y="0" width={pct} height="10" rx="5" fill="#0EA5E9" />
+                      </svg>
+                      <span className="w-16 text-right text-sm font-extrabold text-[#0A1D4E] tabular-nums shrink-0">
+                        {data.score}/100
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-            <StatBlock label="Correct" value={correctCount.toString()} icon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />} />
-            <StatBlock label="Incorrect" value={(totalQuestions - correctCount).toString()} icon={<XCircle className="w-4 h-4 text-red-500" />} />
-            <StatBlock label="Coverage" value={totalQuestions.toString()} icon={<AlertCircle className="w-4 h-4 text-indigo-400" />} />
-            <StatBlock label="Time Spent" value={formatTime(7200 - timeLeft)} icon={<Clock className="w-4 h-4 text-slate-400" />} />
-          </div>
+            {/* Warm Yellow Encouragement Callout */}
+            <div className="rounded-2xl bg-[#FFF3CD] border border-[#FDE293] px-4 py-3.5 flex items-center gap-3">
+              <Lightbulb className="w-6 h-6 text-[#D97706] shrink-0" />
+              <p className="text-xs sm:text-sm font-extrabold text-[#78350F] leading-snug">
+                {totalScore >= 300
+                  ? 'Great! Keep practicing to stay above 300+ 💪'
+                  : 'Good! Practice again to reach 300+ 💪'}
+              </p>
+            </div>
 
-          <div className="flex flex-col md:flex-row gap-4">
-             <button 
-               onClick={() => setView('corrections')}
-               className="flex-1 py-5 bg-white text-slate-950 rounded-2xl font-black uppercase tracking-widest text-[10px] hover:scale-105 transition-all shadow-xl shadow-white/5 active:scale-95"
-             >
-               Review Intel (Corrections)
-             </button>
-             <button 
-               onClick={() => {
-                  setView('mode');
-                  setCurrentSubjectIndex(0);
-                  setCurrentQuestionIndex(0);
-                  setUserAnswers({});
-               }}
-               className="flex-1 py-5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition-all flex items-center justify-center gap-3 active:scale-95"
-             >
-               <RotateCcw className="w-4 h-4" /> Redeploy Simulation
-             </button>
-             <button 
-               onClick={onClose}
-               className="md:w-auto px-10 py-5 bg-white/5 border border-white/10 text-slate-400 hover:text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition-all"
-             >
-               Close Terminal
-             </button>
+            {/* Exact 3 Requested Action Buttons */}
+            <div className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('mode');
+                    setCurrentExamSubjects([]);
+                    setCurrentSubjectIndex(0);
+                    setCurrentQuestionIndex(0);
+                    setUserAnswers({});
+                  }}
+                  className="min-h-[48px] px-3 py-3 rounded-xl border-2 border-[#0A1D4E]/30 bg-white hover:bg-slate-50 text-[#0A1D4E] text-xs sm:text-sm font-black transition-all cursor-pointer"
+                >
+                  Practice Again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenSeminar) {
+                      onOpenSeminar();
+                    } else {
+                      setView('seminar');
+                    }
+                  }}
+                  className="min-h-[48px] px-3 py-3 rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer"
+                >
+                  Join Seminar To Improve
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full min-h-[48px] py-3 px-5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] text-sm font-black transition-all cursor-pointer"
+              >
+                Go Home
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -2016,142 +2446,146 @@ export const ExamSimulator: React.FC<{
     const isCorrect = userAnswer === activeQuestion.correctAnswer;
 
     return (
-      <div className="min-h-screen bg-[#0F172A] flex flex-col">
-        <div className="max-w-7xl mx-auto w-full px-6 pt-4">
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col overflow-y-auto">
+        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-4">
           {renderSimulatorHeader('corrections')}
         </div>
-        <div className="sticky top-0 z-50 bg-slate-900/50 backdrop-blur-xl border-b border-white/5 p-6">
-           <div className="max-w-7xl mx-auto flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <button onClick={() => setView('results')} className="p-3 bg-white/5 rounded-xl text-slate-400 hover:text-white">
-                  <ChevronLeft className="w-6 h-6" />
+        <div className="sticky top-0 z-30 bg-white border-y border-slate-200 px-4 sm:px-6 py-4">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button onClick={() => setView('results')} className="p-2.5 bg-slate-100 rounded-xl text-slate-700 hover:bg-slate-200 cursor-pointer">
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-xl font-black text-[#0A1D4E]">Exam Answers</h2>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {currentExamSubjects.map((s, idx) => (
+                <button 
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    setCurrentSubjectIndex(idx);
+                    setCurrentQuestionIndex(0);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                    currentSubjectIndex === idx ? 'bg-[#2F80ED] text-white border-[#2F80ED]' : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {s.name}
                 </button>
-                <h2 className="text-2xl font-black tracking-tighter uppercase italic">Correction Protocol</h2>
-              </div>
-              <div className="flex gap-2">
-                 {currentExamSubjects.map((s, idx) => (
-                   <button 
-                    key={s.id}
-                    onClick={() => {
-                       setCurrentSubjectIndex(idx);
-                       setCurrentQuestionIndex(0);
-                    }}
-                    className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest border ${
-                      currentSubjectIndex === idx ? 'bg-indigo-600 text-white border-indigo-400' : 'bg-white/5 text-slate-500 border-white/5'
-                    }`}
-                   >
-                     {s.name}
-                   </button>
-                 ))}
-              </div>
-           </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-4 flex-grow">
-           <div className="lg:col-span-3 p-10 space-y-10">
-              <div className="flex items-center justify-between">
-                 <span className={`px-4 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest border ${
-                   isCorrect ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-red-500/10 text-red-500 border-red-500/20'
-                 }`}>
-                   {isCorrect ? 'CORRECT INTEL' : 'CRITICAL DEFICIT'}
-                 </span>
-                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Deploy Unit {currentQuestionIndex + 1}</span>
-              </div>
+          <div className="lg:col-span-3 p-5 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between">
+              <span className={`px-3.5 py-1 rounded-lg text-xs font-extrabold border ${
+                isCorrect ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'
+              }`}>
+                {isCorrect ? 'Correct' : 'Wrong'}
+              </span>
+              <span className="text-xs font-bold text-slate-500">Question {currentQuestionIndex + 1}</span>
+            </div>
 
-              <div className="space-y-12">
-                 <h2 className="text-3xl font-bold text-white leading-relaxed">{activeQuestion.text}</h2>
-                 
-                 <div className="grid grid-cols-1 gap-4">
-                    {activeQuestion.options.map((opt, idx) => {
-                       const isSelected = userAnswer === idx;
-                       const isCorrectOption = activeQuestion.correctAnswer === idx;
-                       return (
-                         <div 
-                           key={idx}
-                           className={`p-6 rounded-3xl border-2 flex items-center justify-between ${
-                             isCorrectOption ? 'bg-emerald-500/10 border-emerald-400/50 text-white' :
-                             (isSelected && !isCorrect) ? 'bg-red-500/10 border-red-500/50 text-white' :
-                             'bg-white/5 border-white/5 text-slate-500'
-                           }`}
-                         >
-                           <div className="flex items-center gap-6">
-                              <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
-                                isCorrectOption ? 'bg-emerald-500 text-white' :
-                                (isSelected && !isCorrect) ? 'bg-red-500 text-white' :
-                                'bg-white/5 text-slate-500'
-                              }`}>
-                                {String.fromCharCode(65 + idx)}
-                              </div>
-                              <span className="text-lg font-medium">{opt}</span>
-                           </div>
-                           {isCorrectOption && <CheckCircle2 className="w-6 h-6 text-emerald-400" />}
-                           {isSelected && !isCorrect && <XCircle className="w-6 h-6 text-red-500" />}
-                         </div>
-                       );
-                    })}
-                 </div>
-
-                 <div className="p-10 bg-indigo-950/30 border border-indigo-500/20 rounded-[2.5rem]">
-                    <div className="flex items-center gap-3 mb-4">
-                       <HelpCircle className="w-5 h-5 text-indigo-400" />
-                       <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-[0.2em]">Contextual Analysis</h4>
-                    </div>
-                    <p className="text-indigo-100/60 leading-relaxed font-medium">
-                       {activeQuestion.explanation}
-                    </p>
-                 </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-10 border-t border-white/5">
-                <button 
-                  onClick={prevQuestion}
-                  className="px-6 py-4 bg-white/5 hover:bg-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest text-slate-400"
-                >
-                  Previous
-                </button>
-                <button 
-                  onClick={nextQuestion}
-                  className="px-10 py-4 bg-indigo-600 hover:bg-indigo-500 rounded-2xl text-[10px] font-black uppercase tracking-widest text-white shadow-xl shadow-indigo-600/20"
-                >
-                  Next Question
-                </button>
-              </div>
-           </div>
-
-           <div className="hidden lg:block border-l border-white/5 bg-slate-950 p-8 overflow-y-auto max-h-[calc(100vh-97px)] no-scrollbar">
-              <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-6">Simulation Map</h3>
-              <div className="space-y-10">
-                 {currentExamSubjects.map((s, sIdx) => (
-                   <div key={s.id}>
-                      <h4 className="text-[9px] font-black text-white uppercase tracking-widest mb-4">{s.name}</h4>
-                      <div className="grid grid-cols-5 gap-2">
-                        {s.questions.map((_, qIdx) => {
-                          const ans = userAnswers[s.id]?.[qIdx];
-                          const correct = s.questions[qIdx].correctAnswer;
-                          const correctAns = ans === correct;
-                          const active = currentSubjectIndex === sIdx && currentQuestionIndex === qIdx;
-                          return (
-                            <button 
-                              key={qIdx}
-                              onClick={() => {
-                                setCurrentSubjectIndex(sIdx);
-                                setCurrentQuestionIndex(qIdx);
-                              }}
-                              className={`h-8 rounded-lg text-[8px] font-black transition-all ${
-                                active ? 'ring-2 ring-indigo-500 bg-white text-slate-950' :
-                                correctAns ? 'bg-emerald-500/20 text-emerald-400' : 
-                                ans !== undefined ? 'bg-red-500/20 text-red-400' : 'bg-white/5 text-slate-700'
-                              }`}
-                            >
-                              {qIdx + 1}
-                            </button>
-                          );
-                        })}
+            <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#0F172A] leading-relaxed">{activeQuestion.text}</h2>
+              
+              <div className="grid grid-cols-1 gap-3">
+                {activeQuestion.options.map((opt, idx) => {
+                  const isSelected = userAnswer === idx;
+                  const isCorrectOption = activeQuestion.correctAnswer === idx;
+                  return (
+                    <div 
+                      key={idx}
+                      className={`p-4 sm:p-5 rounded-2xl border-2 flex items-center justify-between ${
+                        isCorrectOption ? 'bg-emerald-50 border-emerald-400 text-emerald-950' :
+                        (isSelected && !isCorrect) ? 'bg-rose-50 border-rose-400 text-rose-950' :
+                        'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
+                          isCorrectOption ? 'bg-emerald-600 text-white' :
+                          (isSelected && !isCorrect) ? 'bg-rose-600 text-white' :
+                          'bg-white border border-slate-200 text-slate-600'
+                        }`}>
+                          {String.fromCharCode(65 + idx)}
+                        </div>
+                        <span className="text-base font-medium">{opt}</span>
                       </div>
-                   </div>
-                 ))}
+                      {isCorrectOption && <CheckCircle2 className="w-5 h-5 text-emerald-600" />}
+                      {isSelected && !isCorrect && <XCircle className="w-5 h-5 text-rose-600" />}
+                    </div>
+                  );
+                })}
               </div>
-           </div>
+
+              <div className="p-6 bg-sky-50 border border-sky-200 rounded-2xl">
+                <div className="flex items-center gap-2 mb-2">
+                  <HelpCircle className="w-5 h-5 text-sky-700" />
+                  <h4 className="text-sm font-black text-[#0A1D4E]">Explanation</h4>
+                </div>
+                <p className="text-sm text-slate-700 leading-relaxed">
+                  {activeQuestion.explanation}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <button 
+                type="button"
+                onClick={prevQuestion}
+                className="px-5 py-3 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-sm font-bold text-slate-700 cursor-pointer"
+              >
+                Previous
+              </button>
+              <button 
+                type="button"
+                onClick={nextQuestion}
+                className="px-8 py-3 bg-[#2F80ED] hover:bg-[#1D6AD6] rounded-xl text-sm font-bold text-white shadow-sm cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+
+          <div className="hidden lg:block border-l border-slate-200 bg-white p-6 overflow-y-auto max-h-[calc(100vh-140px)]">
+            <h3 className="text-sm font-black text-[#0A1D4E] mb-4">Questions</h3>
+            <div className="space-y-6">
+              {currentExamSubjects.map((s, sIdx) => (
+                <div key={s.id}>
+                  <h4 className="text-xs font-bold text-slate-700 mb-2.5">{s.name}</h4>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {s.questions.map((_, qIdx) => {
+                      const ans = userAnswers[s.id]?.[qIdx];
+                      const correct = s.questions[qIdx].correctAnswer;
+                      const correctAns = ans === correct;
+                      const active = currentSubjectIndex === sIdx && currentQuestionIndex === qIdx;
+                      return (
+                        <button 
+                          key={qIdx}
+                          type="button"
+                          onClick={() => {
+                            setCurrentSubjectIndex(sIdx);
+                            setCurrentQuestionIndex(qIdx);
+                          }}
+                          className={`h-8 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            active ? 'ring-2 ring-[#2F80ED] bg-sky-50 text-[#0A1D4E]' :
+                            correctAns ? 'bg-emerald-100 text-emerald-800' : 
+                            ans !== undefined ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {qIdx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -2161,11 +2595,11 @@ export const ExamSimulator: React.FC<{
 };
 
 const StatBlock: React.FC<{ label: string; value: string; icon: React.ReactNode }> = ({ label, value, icon }) => (
-  <div className="p-6 bg-white/5 border border-white/5 rounded-2xl text-center">
-    <div className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center mx-auto mb-4 border border-white/5">
+  <div className="p-4 bg-white border border-slate-200 rounded-2xl text-center shadow-sm">
+    <div className="w-9 h-9 bg-slate-50 rounded-xl flex items-center justify-center mx-auto mb-2 border border-slate-100">
       {icon}
     </div>
-    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">{label}</p>
-    <p className="text-xl font-black text-white tracking-tighter">{value}</p>
+    <p className="text-xs font-bold text-slate-500 mb-0.5">{label}</p>
+    <p className="text-lg font-black text-[#0A1D4E] tabular-nums">{value}</p>
   </div>
 );

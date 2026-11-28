@@ -1,7 +1,7 @@
 import { verifyPaystackPayment } from '../../../../lib/paystack.js';
 import { getServerDb, getServerTimestamp, auth } from '../../../../lib/server-firestore.js';
 
-const ACTIVE_CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'AUD', 'GHS', 'ZAR', 'XOF'];
+const ACTIVE_CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'AUD', 'GHS', 'ZAR', 'KES', 'XOF'];
 
 async function verifyLogic(reference: string, userId: string) {
   if (!reference) {

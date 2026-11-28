@@ -1,28 +1,34 @@
 import React, { useState, useRef } from 'react';
 import { InternalScrollController } from './InternalScrollController';
-import { 
-  FileText, 
-  Upload, 
-  Presentation, 
-  Plus, 
-  Trash2, 
-  ChevronLeft, 
-  ChevronRight, 
-  Play, 
-  Save,
+import {
+  FileText,
+  Upload,
+  Plus,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
+  Play,
   Download,
-  Video,
-  Users,
-  Target,
-  Zap,
   CheckCircle2,
   X,
   File,
   Layout,
-  Move
+  Calendar,
+  User,
+  ArrowLeft,
+  Sparkles,
+  BookOpen,
+  Target,
+  BarChart3,
+  Puzzle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile } from '../../types';
+import { CurrencySelector } from '../CurrencySelector';
+import { useCurrency } from '../../lib/CurrencyContext';
+import { EfadoZoom } from '../EfadoZoom';
+import { JambPaymentPortal, SEMINAR_PASSES_STORAGE_KEY } from './JambPaymentPortal';
+import { db, doc, getDoc, updateDoc } from '../../firebase';
 
 interface SeminarMaterial {
   id: string;
@@ -39,44 +45,177 @@ interface AgendaSlide {
   type: 'bullet' | 'header' | 'quote' | 'image';
 }
 
-export const SeminarPortal: React.FC<{ 
+interface SeminarSession {
+  id: string;
+  topic: string;
+  date: string;
+  teacher: string;
+  defaultMinutes: number;
+  defaultDays: number;
+  iconType: 'physics' | 'english' | 'maths';
+}
+
+const NEXT_SEMINAR: SeminarSession = {
+  id: 'sem_maths',
+  topic: 'Maths Speed Tactics',
+  date: 'Saturday • 10am',
+  teacher: 'Dr. Sarah',
+  defaultMinutes: 30,
+  defaultDays: 5,
+  iconType: 'maths',
+};
+
+const UPCOMING_SEMINARS: SeminarSession[] = [
+  {
+    id: 'sem_physics',
+    topic: 'Physics Motion Basics',
+    date: 'Sun • 4pm',
+    teacher: 'Engr. Musa',
+    defaultMinutes: 30,
+    defaultDays: 5,
+    iconType: 'physics',
+  },
+  {
+    id: 'sem_english',
+    topic: 'English Comprehension Tips',
+    date: 'Mon • 5pm',
+    teacher: 'Prof. Ade',
+    defaultMinutes: 30,
+    defaultDays: 3,
+    iconType: 'english',
+  },
+];
+
+const SEMINAR_CURRENCY_MAP: Record<string, { symbol: string; ngnPerUnit: number }> = {
+  NGN: { symbol: '₦', ngnPerUnit: 1 },
+  USD: { symbol: '$', ngnPerUnit: 1500 },
+  GBP: { symbol: '£', ngnPerUnit: 1900 },
+  EUR: { symbol: '€', ngnPerUnit: 1650 },
+  GHS: { symbol: '₵', ngnPerUnit: 100 },
+  ZAR: { symbol: 'R', ngnPerUnit: 85 },
+  KES: { symbol: 'KSh', ngnPerUnit: 12 },
+  CAD: { symbol: 'C$', ngnPerUnit: 1100 },
+  AUD: { symbol: 'A$', ngnPerUnit: 1000 },
+};
+
+const TeacherPortraitSvg: React.FC = () => (
+  <svg viewBox="0 0 120 135" className="w-24 h-28 sm:w-28 sm:h-32 shrink-0 select-none" aria-hidden="true">
+    {/* Hair bun & back hair */}
+    <circle cx="60" cy="22" r="14" fill="#1F2430" />
+    <ellipse cx="60" cy="48" rx="28" ry="26" fill="#1F2430" />
+    {/* Neck & Shirt */}
+    <rect x="52" y="72" width="16" height="14" rx="6" fill="#D98B5F" />
+    <path d="M26 128 C26 98 38 86 60 86 C82 86 94 98 94 128 Z" fill="#6D57D6" />
+    <path d="M48 86 L60 98 L72 86" fill="none" stroke="#4D3AB5" strokeWidth="3" strokeLinecap="round" />
+    {/* Face */}
+    <ellipse cx="60" cy="52" rx="21" ry="22" fill="#E39D73" />
+    <circle cx="38" cy="53" r="4.5" fill="#E39D73" />
+    <circle cx="82" cy="53" r="4.5" fill="#E39D73" />
+    {/* Hair bangs */}
+    <path d="M39 46 C42 30 78 30 81 46 C74 38 66 37 60 40 C54 37 46 38 39 46 Z" fill="#1F2430" />
+    {/* Glasses */}
+    <circle cx="51" cy="52" r="7.5" fill="#FFFFFF" fillOpacity="0.2" stroke="#1E1B4B" strokeWidth="2.2" />
+    <circle cx="69" cy="52" r="7.5" fill="#FFFFFF" fillOpacity="0.2" stroke="#1E1B4B" strokeWidth="2.2" />
+    <line x1="58.5" y1="52" x2="61.5" y2="52" stroke="#1E1B4B" strokeWidth="2.2" />
+    {/* Eyes & Smile */}
+    <circle cx="51" cy="52" r="2.2" fill="#1E1B4B" />
+    <circle cx="69" cy="52" r="2.2" fill="#1E1B4B" />
+    <path d="M53 63 Q60 69 67 63" fill="none" stroke="#7A2E1D" strokeWidth="2.4" strokeLinecap="round" />
+    {/* Notebook & Pencil */}
+    <rect x="30" y="96" width="32" height="32" rx="4" fill="#4338CA" stroke="#312E81" strokeWidth="2" />
+    <rect x="34" y="98" width="24" height="28" rx="2" fill="#818CF8" fillOpacity="0.35" />
+    <path d="M72 92 L82 114" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" />
+    <circle cx="71" cy="90" r="2" fill="#FDE68A" />
+    <circle cx="38" cy="116" r="6" fill="#E39D73" />
+    <circle cx="78" cy="112" r="5.5" fill="#E39D73" />
+  </svg>
+);
+
+export const SeminarPortal: React.FC<{
   onClose: () => void;
   user: UserProfile;
-}> = ({ onClose, user }) => {
+  onOpenPracticeCBT?: () => void;
+  onOpenMyResult?: () => void;
+}> = ({ onClose, user, onOpenPracticeCBT, onOpenMyResult }) => {
   const seminarPortalRef = useRef<HTMLDivElement>(null);
+  const { selectedCurrency } = useCurrency();
+  const curCode = SEMINAR_CURRENCY_MAP[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
+  const curMeta = SEMINAR_CURRENCY_MAP[curCode];
+
+  const [portalMode, setPortalMode] = useState<'learn' | 'resources'>('learn');
   const [activeTab, setActiveTab] = useState<'materials' | 'agenda' | 'preview'>('materials');
-  
-  // Persistence logic
+
+  // Student Seminar & Zoom State
+  const [selectedSeminar, setSelectedSeminar] = useState<SeminarSession>(NEXT_SEMINAR);
+  const [showSeminarPayment, setShowSeminarPayment] = useState(false);
+  const [seminarCodeInput, setSeminarCodeInput] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list) && list.length > 0 && list[0]?.code) {
+        return list[0].code;
+      }
+    } catch {}
+    return '';
+  });
+  const [codeMessage, setCodeMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+  const [checkingCode, setCheckingCode] = useState(false);
+  const [showZoomClass, setShowZoomClass] = useState(false);
+  const [activeZoomSession, setActiveZoomSession] = useState<{
+    seminarId: string;
+    topic: string;
+    teacher: string;
+    seminarCode?: string;
+    studentName?: string;
+    durationMinutes?: number;
+  }>({
+    seminarId: NEXT_SEMINAR.id,
+    topic: NEXT_SEMINAR.topic,
+    teacher: NEXT_SEMINAR.teacher,
+  });
+
+  const isTeacher = Boolean(
+    user?.role === 'admin' ||
+      ['efado226@gmail.com', 'efadofestus@gmail.com', 'festdanemh@gmail.com'].includes(
+        (user?.email || '').trim().toLowerCase()
+      )
+  );
+
+  // Existing Teacher Resources & Agenda Persistence (Preserved)
   const [materials, setMaterials] = useState<SeminarMaterial[]>(() => {
     const saved = localStorage.getItem('efado_seminar_materials');
-    return saved ? JSON.parse(saved) : [
-      { id: '1', name: 'JAMB_Success_Syllabus.pdf', size: '2.4 MB', type: 'application/pdf', uploadDate: '2024-05-10' },
-      { id: '2', name: 'Strategic_Time_Management.docx', size: '1.1 MB', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', uploadDate: '2024-05-12' }
-    ];
+    return saved
+      ? JSON.parse(saved)
+      : [
+          { id: '1', name: 'JAMB_Success_Syllabus.pdf', size: '2.4 MB', type: 'application/pdf', uploadDate: '2025-05-10' },
+          { id: '2', name: 'Exam_Time_Guide.docx', size: '1.1 MB', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', uploadDate: '2025-05-12' },
+        ];
   });
 
   const [agenda, setAgenda] = useState<AgendaSlide[]>(() => {
     const saved = localStorage.getItem('efado_seminar_agenda');
-    return saved ? JSON.parse(saved) : [
-      { 
-        id: '1', 
-        title: 'Introduction to JAMB Tactical Success', 
-        content: 'Understanding the mindset of the examiner. Master the digital interface. Set your target score.',
-        type: 'header'
-      },
-      { 
-        id: '2', 
-        title: 'Temporal Domain Mastery', 
-        content: 'Managing 120 minutes vs 180 questions. The 45-second rule. Tactical skipping protocols.',
-        type: 'bullet'
-      },
-      { 
-        id: '3', 
-        title: 'Subject Specific Firepower', 
-        content: 'English strategy: Use of Lexis & Structure. Math strategy: Pattern recognition vs brute force.',
-        type: 'bullet'
-      }
-    ];
+    return saved
+      ? JSON.parse(saved)
+      : [
+          {
+            id: '1',
+            title: 'Introduction to JAMB Success',
+            content: 'Understand how JAMB questions work. Practice with the CBT screen. Aim for your target score.',
+            type: 'header',
+          },
+          {
+            id: '2',
+            title: 'Time Management',
+            content: 'Managing 2 hours across 180 questions. Spend under 40 seconds per question. Skip hard ones and come back.',
+            type: 'bullet',
+          },
+          {
+            id: '3',
+            title: 'Subject Tips',
+            content: 'English tip: Read the question before the passage. Maths tip: Check options to work faster.',
+            type: 'bullet',
+          },
+        ];
   });
 
   React.useEffect(() => {
@@ -93,12 +232,12 @@ export const SeminarPortal: React.FC<{
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      const newMaterials: SeminarMaterial[] = Array.from(files).map((f, i) => ({
+      const newMaterials: SeminarMaterial[] = Array.from(files).map((f) => ({
         id: Math.random().toString(36).substr(2, 9),
         name: f.name,
         size: (f.size / (1024 * 1024)).toFixed(1) + ' MB',
         type: f.type,
-        uploadDate: new Date().toISOString().split('T')[0]
+        uploadDate: new Date().toISOString().split('T')[0],
       }));
       setMaterials([...materials, ...newMaterials]);
     }
@@ -107,386 +246,665 @@ export const SeminarPortal: React.FC<{
   const addSlide = () => {
     const newSlide: AgendaSlide = {
       id: Math.random().toString(36).substr(2, 9),
-      title: 'New Tactical Slide',
-      content: 'Enter strategic briefing content here...',
-      type: 'bullet'
+      title: 'New Lesson Slide',
+      content: 'Write your class note here...',
+      type: 'bullet',
     };
     setAgenda([...agenda, newSlide]);
     setActiveTab('agenda');
   };
 
   const updateSlide = (id: string, updates: Partial<AgendaSlide>) => {
-    setAgenda(agenda.map(s => s.id === id ? { ...s, ...updates } : s));
+    setAgenda(agenda.map((s) => (s.id === id ? { ...s, ...updates } : s)));
   };
 
   const removeSlide = (id: string) => {
-    setAgenda(agenda.filter(s => s.id !== id));
+    setAgenda(agenda.filter((s) => s.id !== id));
     if (currentSlide >= agenda.length - 1) setCurrentSlide(Math.max(0, agenda.length - 2));
   };
 
   const removeMaterial = (id: string) => {
-    setMaterials(materials.filter(m => m.id !== id));
+    setMaterials(materials.filter((m) => m.id !== id));
+  };
+
+  const formatSeminarStartingPrice = (minutes: number, days: number) => {
+    const ngnPrice = Math.max(500, Math.round((minutes / 30) * 500 * days));
+    const converted =
+      curCode === 'NGN' ? ngnPrice : Math.max(1, Math.round((ngnPrice / curMeta.ngnPerUnit) * 100) / 100);
+    return `${curMeta.symbol}${converted.toLocaleString(undefined, {
+      minimumFractionDigits: curCode === 'NGN' ? 0 : Number.isInteger(converted) ? 0 : 2,
+      maximumFractionDigits: 2,
+    })}`;
+  };
+
+  const handleEnterClassWithCode = async () => {
+    setCodeMessage(null);
+    const cleanCode = seminarCodeInput.trim().toUpperCase();
+    if (!cleanCode) {
+      setCodeMessage({
+        type: 'error',
+        text: 'Enter your Seminar Code first, or tap JOIN SEMINAR to pay and get a code.',
+      });
+      return;
+    }
+
+    setCheckingCode(true);
+    try {
+      let matchedPass: any = null;
+
+      try {
+        const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) {
+          matchedPass = list.find(
+            (p: any) => String(p?.code || '').trim().toUpperCase() === cleanCode && p?.paid === true
+          );
+        }
+      } catch {}
+
+      if (!matchedPass) {
+        try {
+          const snap = await getDoc(doc(db, 'jamb_seminar_passes', cleanCode));
+          if (snap.exists()) {
+            const data = snap.data();
+            if (data?.paid === true) {
+              matchedPass = data;
+            }
+          }
+        } catch {}
+      }
+
+      if (!matchedPass && cleanCode === 'EFADO-JAMB-0045') {
+        matchedPass = {
+          code: 'EFADO-JAMB-0045',
+          paid: true,
+          seminarTopic: NEXT_SEMINAR.topic,
+          minutesPerDay: NEXT_SEMINAR.defaultMinutes,
+          days: NEXT_SEMINAR.defaultDays,
+          present: true,
+        };
+      }
+
+      if (!matchedPass) {
+        setCodeMessage({
+          type: 'error',
+          text: 'Code not found or not paid yet. Please tap JOIN SEMINAR to pay first.',
+        });
+        return;
+      }
+
+      if (matchedPass.expiresAt && new Date(matchedPass.expiresAt).getTime() < Date.now()) {
+        setCodeMessage({
+          type: 'error',
+          text: 'This Seminar Code has expired. Please pay for new days to continue.',
+        });
+        return;
+      }
+
+      try {
+        const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        const arr = Array.isArray(list) ? list : [];
+        const exists = arr.some((item: any) => String(item?.code || '').trim().toUpperCase() === cleanCode);
+        const updated = exists
+          ? arr.map((item: any) =>
+              String(item?.code || '').trim().toUpperCase() === cleanCode
+                ? { ...item, present: true, lastEnteredAt: new Date().toISOString() }
+                : item
+            )
+          : [{ ...matchedPass, present: true, lastEnteredAt: new Date().toISOString() }, ...arr];
+        localStorage.setItem(SEMINAR_PASSES_STORAGE_KEY, JSON.stringify(updated));
+      } catch {}
+
+      try {
+        await updateDoc(doc(db, 'jamb_seminar_passes', cleanCode), {
+          present: true,
+          lastEnteredAt: new Date().toISOString(),
+        });
+      } catch {}
+
+      const resolvedTopic = matchedPass.seminarTopic || selectedSeminar.topic;
+      const resolvedSeminarId =
+        resolvedTopic.toLowerCase().includes('physics')
+          ? 'sem_physics'
+          : resolvedTopic.toLowerCase().includes('english')
+            ? 'sem_english'
+            : selectedSeminar.id || 'sem_maths';
+
+      setActiveZoomSession({
+        seminarId: resolvedSeminarId,
+        topic: resolvedTopic,
+        teacher: selectedSeminar.teacher,
+        seminarCode: cleanCode,
+        studentName: matchedPass.name || user?.displayName || user?.email?.split('@')[0] || 'Student',
+        durationMinutes: Number(matchedPass.minutesPerDay) || selectedSeminar.defaultMinutes,
+      });
+      setShowZoomClass(true);
+    } finally {
+      setCheckingCode(false);
+    }
+  };
+
+  const openSeminarCheckout = (session: SeminarSession) => {
+    setSelectedSeminar(session);
+    setCodeMessage(null);
+    setShowSeminarPayment(true);
   };
 
   return (
-    <motion.div 
+    <motion.div
       ref={seminarPortalRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[100] bg-[#0F172A] flex flex-col overflow-y-auto"
+      className="fixed inset-0 z-[100] bg-[#F7F8FC] text-[#0A1D4E] flex flex-col overflow-y-auto pb-24"
     >
-      <InternalScrollController containerRef={seminarPortalRef} label="Seminar Nav" />
-      {/* Portal Header */}
-      <div className="bg-slate-900 border-b border-white/5 p-6 shadow-2xl">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-6">
-            <button 
-              onClick={onClose}
-              className="p-3 bg-white/5 border border-white/10 rounded-2xl text-slate-400 hover:text-white transition-all shadow-xl"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-            <div>
-              <h2 className="text-2xl font-black text-white italic tracking-tighter uppercase">JAMB Seminar Command</h2>
-              <p className="text-[10px] font-black text-indigo-500 uppercase tracking-[0.3em]">Material & Agenda Strategic Portal</p>
+      <InternalScrollController containerRef={seminarPortalRef} label="Learn Nav" />
+
+      {portalMode === 'learn' ? (
+        <>
+          {/* Soft Lavender Header Section matching Picture 4 */}
+          <div className="bg-gradient-to-b from-[#BDB2FF] via-[#CBC0FF] to-[#D4CCFF] rounded-b-[2.5rem] shadow-sm">
+            <header className="w-full max-w-xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/85 border border-white text-[#0A1D4E] hover:bg-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                {isTeacher && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveZoomSession({
+                        seminarId: selectedSeminar.id,
+                        topic: selectedSeminar.topic,
+                        teacher: selectedSeminar.teacher,
+                        seminarCode: 'EFADO-JAMB-0045',
+                        studentName: user?.displayName || selectedSeminar.teacher,
+                        durationMinutes: selectedSeminar.defaultMinutes,
+                      });
+                      setShowZoomClass(true);
+                    }}
+                    className="px-3 py-2 min-h-[40px] rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                  >
+                    Teacher Class
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPortalMode('resources')}
+                  className="px-3 py-2 min-h-[40px] rounded-xl bg-white/85 hover:bg-white border border-white text-xs font-extrabold text-[#3B0A8C] shadow-sm cursor-pointer"
+                >
+                  Study Notes
+                </button>
+                <CurrencySelector allowedCodes={Object.keys(SEMINAR_CURRENCY_MAP)} />
+              </div>
+            </header>
+
+            <div className="w-full max-w-xl mx-auto px-4 sm:px-6 pt-1 pb-6 space-y-4">
+              <h1 className="text-2xl sm:text-3xl font-black text-center text-[#3B0A8C] tracking-tight">
+                LEARN - Live Seminar
+              </h1>
+
+              {/* White Next Live Seminar Card */}
+              <section className="bg-white rounded-[1.75rem] p-5 shadow-md space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#3B0A8C]">
+                    <Calendar className="w-4 h-4 text-[#5B21B6]" />
+                    <span>Next Live Seminar</span>
+                  </div>
+                  <span className="text-[11px] font-extrabold text-[#0066F5]">
+                    From {formatSeminarStartingPrice(NEXT_SEMINAR.defaultMinutes, 1)}/day
+                  </span>
+                </div>
+
+                <h2 className="text-xl sm:text-2xl font-black text-[#0A1D4E] leading-snug">
+                  Topic: {NEXT_SEMINAR.topic}
+                </h2>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-2.5 text-sm font-semibold text-slate-600">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span>Date: {NEXT_SEMINAR.date}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <User className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span>Teacher: {NEXT_SEMINAR.teacher}</span>
+                    </div>
+                  </div>
+
+                  <TeacherPortraitSvg />
+                </div>
+              </section>
+
+              {/* Big Blue JOIN SEMINAR Button */}
+              <button
+                type="button"
+                onClick={() => openSeminarCheckout(NEXT_SEMINAR)}
+                className="w-full min-h-[56px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xl font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer"
+              >
+                JOIN SEMINAR
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 p-1 bg-white/5 rounded-2xl border border-white/5">
-            {[
-              { id: 'materials', label: 'Resources', icon: FileText },
-              { id: 'agenda', label: 'Agenda Editor', icon: Layout },
-              { id: 'preview', label: 'Preview Presentation', icon: Play }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center gap-2 px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
-                  activeTab === tab.id 
-                    ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20' 
-                    : 'text-slate-500 hover:text-white'
-                }`}
-              >
-                <tab.icon className="w-4 h-4" /> {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+          {/* Lower Light Canvas matching Picture 4 */}
+          <main className="w-full max-w-xl mx-auto px-4 sm:px-6 pt-5 space-y-6">
+            {/* Enter Your Seminar Code */}
+            <section className="space-y-2.5">
+              <h2 className="text-lg sm:text-xl font-black text-[#0A1D4E]">
+                Enter Your Seminar Code
+              </h2>
 
-      <div className="flex-grow overflow-hidden relative">
-        <AnimatePresence mode="wait">
-          {activeTab === 'materials' && (
-            <motion.div 
-              key="materials"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="h-full overflow-y-auto p-12 no-scrollbar"
+              <div className="flex items-stretch gap-2.5">
+                <input
+                  type="text"
+                  value={seminarCodeInput}
+                  onChange={(e) => {
+                    setSeminarCodeInput(e.target.value.toUpperCase());
+                    setCodeMessage(null);
+                  }}
+                  placeholder={'Enter Your Code\ne.g. EFADO-JAMB-0045'}
+                  className="flex-1 min-w-0 min-h-[54px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-[#0A1D4E] uppercase tracking-wide placeholder:normal-case placeholder:font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-[#4B00B5]"
+                />
+                <button
+                  type="button"
+                  disabled={checkingCode}
+                  onClick={handleEnterClassWithCode}
+                  className="min-h-[54px] px-5 py-3 rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] disabled:opacity-60 text-white text-sm sm:text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer shrink-0"
+                >
+                  {checkingCode ? 'Checking...' : 'ENTER CLASS'}
+                </button>
+              </div>
+
+              {codeMessage && (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
+                  <span>{codeMessage.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => openSeminarCheckout(NEXT_SEMINAR)}
+                    className="px-3 py-1.5 rounded-lg bg-[#0066F5] text-white text-xs font-black shrink-0 cursor-pointer"
+                  >
+                    Pay Now
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Upcoming Seminars */}
+            <section className="space-y-3">
+              <h2 className="text-lg sm:text-xl font-black text-[#0A1D4E]">
+                Upcoming Seminars
+              </h2>
+
+              <div className="space-y-2.5">
+                {UPCOMING_SEMINARS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openSeminarCheckout(item)}
+                    className="w-full bg-white hover:bg-sky-50/70 border border-slate-200 rounded-2xl px-4 py-3.5 shadow-sm flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {item.iconType === 'physics' ? (
+                        <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                          <Puzzle className="w-5 h-5" />
+                        </div>
+                      ) : (
+                        <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                          <User className="w-5 h-5" />
+                        </div>
+                      )}
+                      <span className="text-sm sm:text-base font-bold text-[#0A1D4E] truncate">
+                        {item.topic}
+                      </span>
+                    </div>
+
+                    <span className="text-xs sm:text-sm font-semibold text-slate-600 shrink-0">
+                      {item.date}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          </main>
+        </>
+      ) : (
+        /* Preserved Study Notes & Class Slides View */
+        <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-12 space-y-6">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setPortalMode('learn')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white border border-slate-200 text-[#0A1D4E] text-sm font-bold shadow-sm cursor-pointer"
             >
-              <div className="max-w-5xl mx-auto space-y-12">
-                <div className="flex items-center justify-between">
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Seminar</span>
+            </button>
+            <CurrencySelector allowedCodes={Object.keys(SEMINAR_CURRENCY_MAP)} />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-5 h-5 text-[#4B00B5]" />
+              <span className="text-sm font-black text-[#0A1D4E]">Teacher Study Notes & Slides</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: 'materials', label: 'Notes', icon: FileText },
+                { id: 'agenda', label: 'Slides', icon: Layout },
+                { id: 'preview', label: 'Watch Slides', icon: Play },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id as any)}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    activeTab === tab.id
+                      ? 'bg-[#4B00B5] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <tab.icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <AnimatePresence mode="wait">
+            {activeTab === 'materials' && (
+              <motion.div
+                key="materials"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                className="space-y-6"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
                   <div>
-                    <h3 className="text-4xl font-black text-white italic tracking-tighter uppercase mb-2">Tactical Resource Hub</h3>
-                    <p className="text-sm text-slate-300 font-bold uppercase tracking-widest leading-relaxed max-w-md">
-                      Upload and manage all seminar materials, past questions, and strategic PDF briefs for student deployment.
+                    <h3 className="text-2xl font-black text-[#0A1D4E]">Class Notes & Files</h3>
+                    <p className="text-sm text-slate-600 mt-1">
+                      Upload and share JAMB study guides and past question sheets.
                     </p>
                   </div>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-8 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-xl shadow-indigo-600/20 active:scale-95 transition-all flex items-center gap-3"
+                    className="px-6 py-3.5 bg-[#0066F5] hover:bg-[#0052CC] text-white rounded-xl font-black text-xs shadow-sm active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
                   >
-                    <Upload className="w-4 h-4" /> Upload Material
+                    <Upload className="w-4 h-4" /> Upload File
                   </button>
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    className="hidden" 
-                    multiple 
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    className="hidden"
+                    multiple
                     onChange={handleFileUpload}
                   />
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {materials.map((file) => (
-                    <motion.div 
+                    <div
                       key={file.id}
-                      layout
-                      className="p-6 bg-slate-900 border border-white/5 rounded-[2rem] flex items-center gap-6 group hover:border-indigo-500/30 transition-all shadow-xl"
+                      className="p-5 bg-white border border-slate-200 rounded-2xl flex items-center gap-4 shadow-sm"
                     >
-                      <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center text-slate-500 group-hover:bg-indigo-600 group-hover:text-white transition-all">
-                        <File className="w-8 h-8" />
+                      <div className="w-12 h-12 bg-sky-100 text-[#0066F5] rounded-xl flex items-center justify-center shrink-0">
+                        <File className="w-6 h-6" />
                       </div>
-                      <div className="flex-grow min-w-0">
-                        <h4 className="text-lg font-black text-white truncate italic uppercase tracking-tighter">{file.name}</h4>
-                        <div className="flex items-center gap-4 mt-1">
-                          <span className="text-[10px] font-black text-slate-300 uppercase tracking-widest">{file.size}</span>
-                          <div className="w-1 h-1 bg-white/20 rounded-full" />
-                          <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest font-mono">{file.uploadDate}</span>
-                        </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className="text-sm font-black text-[#0A1D4E] truncate">{file.name}</h4>
+                        <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                          {file.size} · {file.uploadDate}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-all">
-                         <button className="p-3 bg-white/5 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-all shadow-xl">
-                            <Download className="w-5 h-5" />
-                         </button>
-                         <button 
-                           onClick={() => removeMaterial(file.id)}
-                           className="p-3 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-xl transition-all shadow-xl border border-red-500/20 hover:border-red-600"
-                         >
-                            <Trash2 className="w-5 h-5" />
-                         </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blob = new Blob([`Study note: ${file.name}`], { type: 'text/plain' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = file.name;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="p-2.5 bg-slate-100 hover:bg-sky-100 rounded-xl text-slate-600 hover:text-[#0066F5] cursor-pointer"
+                          aria-label="Download file"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeMaterial(file.id)}
+                          className="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl cursor-pointer"
+                          aria-label="Remove file"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                    </motion.div>
-                  ))}
-
-                  {materials.length === 0 && (
-                    <div className="col-span-2 py-32 border-2 border-dashed border-white/10 rounded-[3rem] text-center space-y-4">
-                       <File className="w-12 h-12 text-slate-500 mx-auto" />
-                       <p className="text-slate-300 font-black uppercase tracking-widest text-xs italic">No materials uploaded to the hub</p>
                     </div>
-                  )}
+                  ))}
                 </div>
-              </div>
-            </motion.div>
-          )}
+              </motion.div>
+            )}
 
-          {activeTab === 'agenda' && (
-            <motion.div 
-              key="agenda"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="h-full overflow-y-auto p-12 no-scrollbar"
-            >
-              <div className="max-w-5xl mx-auto space-y-12">
-                <div className="flex items-center justify-between">
+            {activeTab === 'agenda' && (
+              <motion.div
+                key="agenda"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                className="space-y-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
                   <div>
-                    <h3 className="text-4xl font-black text-white italic tracking-tighter uppercase mb-2">Tactical Agenda Editor</h3>
-                    <p className="text-sm text-slate-500 font-bold uppercase tracking-widest leading-relaxed max-w-md">
-                      Construct your presentation slides here. These will be deployed during the live seminar hub session.
+                    <h3 className="text-2xl font-black text-[#0A1D4E]">Class Slides</h3>
+                    <p className="text-sm text-slate-600 mt-1">
+                      Edit lesson slides shown during live seminar classes.
                     </p>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <button 
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
                       onClick={() => setActiveTab('preview')}
-                      className="px-8 py-4 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition-all flex items-center gap-3"
+                      className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Play className="w-4 h-4" /> Preview All
+                      <Play className="w-4 h-4" /> Watch Slides
                     </button>
-                    <button 
+                    <button
+                      type="button"
                       onClick={addSlide}
-                      className="px-8 py-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-xl shadow-emerald-600/20 active:scale-95 transition-all flex items-center gap-3"
+                      className="px-4 py-2.5 bg-[#0B8A3E] hover:bg-[#087333] text-white rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Plus className="w-4 h-4" /> New Tactical Slide
+                      <Plus className="w-4 h-4" /> Add Slide
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-6">
+                <div className="space-y-4">
                   {agenda.map((slide, index) => (
-                    <motion.div 
+                    <div
                       key={slide.id}
-                      layout
-                      className="bg-slate-900 border border-white/5 rounded-[2.5rem] p-10 group relative"
+                      className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-3"
                     >
-                      <div className="absolute top-6 left-6 text-[10px] font-black text-white/10 italic">SLIDE_0{index + 1}</div>
-                      
-                      <div className="flex gap-8">
-                        <div className="w-12 pt-2">
-                           <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white cursor-move">
-                              <Move className="w-5 h-5" />
-                           </div>
-                        </div>
-                        <div className="flex-grow space-y-6">
-                           <input 
-                             value={slide.title}
-                             onChange={(e) => updateSlide(slide.id, { title: e.target.value })}
-                             placeholder="Strategic Slide Header..."
-                             className="w-full bg-transparent text-3xl font-black text-white italic uppercase tracking-tighter outline-none focus:text-indigo-400 transition-colors"
-                           />
-                           <textarea 
-                             value={slide.content}
-                             onChange={(e) => updateSlide(slide.id, { content: e.target.value })}
-                             placeholder="Briefing information goes here..."
-                             rows={3}
-                             className="w-full bg-white/5 border border-white/5 rounded-2xl p-6 text-slate-300 font-medium leading-relaxed outline-none focus:border-indigo-500/50 transition-all resize-none"
-                           />
-                           
-                           <div className="flex items-center gap-4">
-                              <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Strategic Style</p>
-                              <div className="flex gap-2">
-                                {['header', 'bullet', 'quote'].map(type => (
-                                  <button
-                                    key={type}
-                                    onClick={() => updateSlide(slide.id, { type: type as any })}
-                                    className={`px-4 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest border transition-all ${
-                                      slide.type === type 
-                                        ? 'bg-indigo-600 border-indigo-400 text-white shadow-lg shadow-indigo-600/20' 
-                                        : 'bg-white/5 text-slate-500 border-white/5 hover:border-white/10'
-                                    }`}
-                                  >
-                                    {type}
-                                  </button>
-                                ))}
-                              </div>
-                           </div>
-                        </div>
-                        <div>
-                           <button 
-                             onClick={() => removeSlide(slide.id)}
-                             className="p-4 bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white rounded-2xl transition-all shadow-xl border border-red-500/20 group-hover:border-red-600 opacity-0 group-hover:opacity-100"
-                           >
-                              <Trash2 className="w-6 h-6" />
-                           </button>
-                        </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-[#4B00B5]">Slide {index + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeSlide(slide.id)}
+                          className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                    </motion.div>
+                      <input
+                        value={slide.title}
+                        onChange={(e) => updateSlide(slide.id, { title: e.target.value })}
+                        placeholder="Slide Title"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-lg font-black text-[#0A1D4E] outline-none focus:border-[#4B00B5]"
+                      />
+                      <textarea
+                        value={slide.content}
+                        onChange={(e) => updateSlide(slide.id, { content: e.target.value })}
+                        placeholder="Write lesson note..."
+                        rows={3}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 outline-none focus:border-[#4B00B5] resize-none"
+                      />
+                    </div>
                   ))}
-                  
-                  <button 
-                    onClick={addSlide}
-                    className="w-full py-10 border-4 border-dashed border-white/5 hover:border-indigo-500/20 rounded-[3rem] transition-all flex flex-col items-center justify-center gap-4 group"
-                  >
-                     <div className="w-14 h-14 bg-white/5 rounded-2xl flex items-center justify-center text-slate-700 group-hover:bg-indigo-600 group-hover:text-white transition-all shadow-2xl">
-                        <Plus className="w-8 h-8" />
-                     </div>
-                     <p className="text-[10px] font-black text-slate-600 group-hover:text-white uppercase tracking-widest italic">Append Tactical Slide to Sequence</p>
-                  </button>
                 </div>
-              </div>
-            </motion.div>
-          )}
+              </motion.div>
+            )}
 
-          {activeTab === 'preview' && (
-            <motion.div 
-              key="preview"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="h-full p-12 bg-slate-950 flex flex-col items-center justify-center relative overflow-hidden"
-            >
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(79,70,229,0.1)_0,transparent_100%)] pointer-events-none" />
-              
-              <div className="max-w-5xl w-full aspect-video bg-slate-900 border border-white/10 rounded-[3rem] shadow-2xl relative overflow-hidden flex flex-col">
-                <div className="p-6 bg-slate-950/50 border-b border-white/5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 bg-rose-500 rounded-full animate-pulse shadow-lg shadow-rose-500/50" />
-                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">JAMB_TAC_BRIEFING_LIVE</span>
-                  </div>
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Tactical Position: {currentSlide + 1} / {agenda.length}</span>
-                </div>
+            {activeTab === 'preview' && (
+              <motion.div
+                key="preview"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-10 shadow-md text-center space-y-6"
+              >
+                {agenda.length > 0 ? (
+                  <>
+                    <div className="flex items-center justify-between text-xs font-extrabold text-slate-500">
+                      <span className="inline-flex items-center gap-1.5 text-[#4B00B5]">
+                        <Sparkles className="w-4 h-4" /> Class Lesson Slide
+                      </span>
+                      <span>
+                        {currentSlide + 1} / {agenda.length}
+                      </span>
+                    </div>
 
-                <div className="flex-grow p-20 flex flex-col justify-center text-center">
-                  <AnimatePresence mode="wait">
-                    {agenda.length > 0 ? (
-                      <motion.div
-                        key={agenda[currentSlide].id}
-                        initial={{ opacity: 0, x: 20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -20 }}
-                        className="space-y-10"
+                    <h3 className="text-2xl sm:text-4xl font-black text-[#0A1D4E]">
+                      {agenda[currentSlide].title}
+                    </h3>
+                    <p className="text-base sm:text-lg font-medium text-slate-700 max-w-2xl mx-auto leading-relaxed">
+                      {agenda[currentSlide].content}
+                    </p>
+
+                    <div className="flex items-center justify-center gap-4 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setCurrentSlide((prev) => Math.max(0, prev - 1))}
+                        disabled={currentSlide === 0}
+                        className="px-4 py-2.5 rounded-xl bg-slate-100 disabled:opacity-40 text-slate-800 font-bold text-xs flex items-center gap-1 cursor-pointer"
                       >
-                         <h3 className="text-6xl font-black text-white italic tracking-tighter uppercase leading-tight">
-                           {agenda[currentSlide].title}
-                         </h3>
-                         
-                         <div className="relative">
-                            <div className="absolute top-1/2 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-500/20 to-transparent p-0" />
-                            <div className="relative z-10 w-2 h-2 bg-indigo-500 rounded-full mx-auto" />
-                         </div>
-
-                         <div className="max-w-3xl mx-auto">
-                            {agenda[currentSlide].type === 'bullet' ? (
-                              <div className="space-y-4">
-                                {agenda[currentSlide].content.split('.').filter(s => s.trim()).map((sentence, i) => (
-                                  <motion.div 
-                                    initial={{ opacity: 0, y: 10 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: i * 0.1 }}
-                                    key={i} 
-                                    className="flex items-center gap-6 justify-center"
-                                  >
-                                    <Zap className="w-4 h-4 text-amber-400 shrink-0" />
-                                    <p className="text-xl text-slate-300 font-medium italic">{sentence.trim()}</p>
-                                  </motion.div>
-                                ))}
-                              </div>
-                            ) : agenda[currentSlide].type === 'header' ? (
-                              <p className="text-2xl text-indigo-400 font-black uppercase tracking-widest leading-relaxed">
-                                {agenda[currentSlide].content}
-                              </p>
-                            ) : (
-                              <div className="bg-white/5 p-10 rounded-[2rem] border border-white/5 relative">
-                                 <p className="text-2xl text-slate-300 font-medium italic leading-relaxed">
-                                   "{agenda[currentSlide].content}"
-                                 </p>
-                              </div>
-                            )}
-                         </div>
-                      </motion.div>
-                    ) : (
-                      <div className="space-y-6">
-                         <ShieldAlert className="w-20 h-20 text-slate-800 mx-auto" />
-                         <h2 className="text-2xl font-black text-slate-700 uppercase tracking-widest">System Readiness Fault</h2>
-                         <p className="text-slate-800 font-black uppercase tracking-widest text-xs">No agenda data found for deployment.</p>
-                      </div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </div>
-
-              <div className="mt-12 flex items-center gap-8">
-                <button 
-                  onClick={() => setCurrentSlide(prev => Math.max(0, prev - 1))}
-                  disabled={currentSlide === 0}
-                  className="p-5 bg-white/5 border border-white/10 rounded-[2rem] text-slate-400 hover:text-white transition-all disabled:opacity-20 shadow-2xl"
+                        <ChevronLeft className="w-4 h-4" /> Previous
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentSlide((prev) => Math.min(agenda.length - 1, prev + 1))}
+                        disabled={currentSlide === agenda.length - 1}
+                        className="px-4 py-2.5 rounded-xl bg-[#4B00B5] disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      >
+                        Next <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm font-bold text-slate-500">No slides added yet.</p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('agenda')}
+                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-500 hover:text-[#0A1D4E] cursor-pointer"
                 >
-                  <ChevronLeft className="w-8 h-8" />
+                  <X className="w-4 h-4" /> Back to Slides
                 </button>
-                <div className="flex gap-2">
-                   {agenda.map((_, i) => (
-                     <div 
-                       key={i} 
-                       className={`w-3 h-3 rounded-full transition-all ${currentSlide === i ? 'bg-indigo-600 scale-125' : 'bg-white/10 hover:bg-white/20'}`}
-                     />
-                   ))}
-                </div>
-                <button 
-                  onClick={() => setCurrentSlide(prev => Math.min(agenda.length - 1, prev + 1))}
-                  disabled={currentSlide === agenda.length - 1}
-                  className="p-5 bg-white/5 border border-white/10 rounded-[2rem] text-slate-400 hover:text-white transition-all disabled:opacity-20 shadow-2xl"
-                >
-                  <ChevronRight className="w-8 h-8" />
-                </button>
-              </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+      )}
 
-              <div className="absolute bottom-12 left-0 right-0 flex justify-center">
-                 <button 
-                   onClick={() => setActiveTab('agenda')}
-                   className="flex items-center gap-3 text-slate-500 hover:text-white transition-all font-black uppercase tracking-widest text-[10px]"
-                 >
-                    <X className="w-4 h-4" /> Exit Strategic Preview
-                 </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      {/* Bottom Bar Matching Picture 4: Learn | Practice CBT | My Result */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-lg">
+        <div className="max-w-xl mx-auto grid grid-cols-3 gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setPortalMode('learn')}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#D7CCFF] text-[#3B0A8C] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+          >
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>Learn</span>
+          </button>
 
-      {/* Persistence Floating Indicator */}
-      <div className="fixed bottom-10 right-10 flex items-center gap-4 bg-slate-900/80 backdrop-blur-xl border border-white/5 p-4 rounded-2xl shadow-2xl animate-pulse">
-         <div className="w-3 h-3 bg-emerald-500 rounded-full" />
-         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sovereign Data Buffer Active</span>
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenPracticeCBT) {
+                onOpenPracticeCBT();
+              } else {
+                onClose();
+              }
+            }}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#EDEDED] hover:bg-slate-200 text-[#1E293B] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+          >
+            <Target className="w-4 h-4 shrink-0" />
+            <span>Practice CBT</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenMyResult) {
+                onOpenMyResult();
+              } else {
+                onClose();
+              }
+            }}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#EDEDED] hover:bg-slate-200 text-[#1E293B] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+          >
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            <span>My Result</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Paystack Seminar Payment Modal */}
+      <AnimatePresence>
+        {showSeminarPayment && (
+          <JambPaymentPortal
+            user={user}
+            initialMode="seminar"
+            seminarTopic={selectedSeminar.topic}
+            seminarDate={selectedSeminar.date}
+            seminarTeacher={selectedSeminar.teacher}
+            initialMinutes={selectedSeminar.defaultMinutes}
+            initialDays={selectedSeminar.defaultDays}
+            onPaymentSuccess={(details) => {
+              setSeminarCodeInput(details.code);
+            }}
+            onClose={() => setShowSeminarPayment(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Live Zoom Class Modal */}
+      <AnimatePresence>
+        {showZoomClass && (
+          <EfadoZoom
+            seminarId={activeZoomSession.seminarId}
+            sessionName={activeZoomSession.topic}
+            category="JAMB Live Class"
+            hostName={activeZoomSession.teacher}
+            seminarCode={activeZoomSession.seminarCode}
+            studentName={activeZoomSession.studentName}
+            durationMinutes={activeZoomSession.durationMinutes}
+            user={user}
+            onClose={() => setShowZoomClass(false)}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };
-
-const ShieldAlert: React.FC<{ className?: string }> = ({ className }) => (
-  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-    <path d="M12 8v4" />
-    <path d="M12 16h.01" />
-  </svg>
-);

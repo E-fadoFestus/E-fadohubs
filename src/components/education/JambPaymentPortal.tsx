@@ -42,12 +42,35 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile } from '../../types';
-import { db, auth, collection, onSnapshot, query, where, addDoc, doc, updateDoc, deleteDoc } from '../../firebase';
+import { db, auth, collection, onSnapshot, query, where, addDoc, doc, updateDoc, deleteDoc, setDoc } from '../../firebase';
 import { ThankYouPage } from '../ThankYouPage';
+import { CurrencySelector } from '../CurrencySelector';
+import { useCurrency } from '../../lib/CurrencyContext';
+import { getBackendUrl } from '../../config/backend';
+import { extractErrorMessage, readResponseSafely } from '../../utils/errorFormat';
+
+export interface JambPaymentSuccessDetails {
+  code: string;
+  name: string;
+  phone: string;
+  amount: number;
+  currency: string;
+  minutesPerDay: number;
+  days: number;
+  reference: string;
+  mode: 'seminar' | 'master';
+}
 
 interface JambPaymentPortalProps {
   onClose: () => void;
   user: UserProfile;
+  initialMode?: 'seminar' | 'master' | 'agent';
+  seminarTopic?: string;
+  seminarDate?: string;
+  seminarTeacher?: string;
+  initialMinutes?: number;
+  initialDays?: number;
+  onPaymentSuccess?: (details: JambPaymentSuccessDetails) => void;
 }
 
 interface SavedEPin {
@@ -258,7 +281,552 @@ const DEFAULT_CANDIDATES = [
   }
 ];
 
-export const JambPaymentPortal: React.FC<JambPaymentPortalProps> = ({ onClose, user }) => {
+const JAMB_SUPPORTED_CURRENCIES: Record<string, { symbol: string; ngnPerUnit: number }> = {
+  NGN: { symbol: '₦', ngnPerUnit: 1 },
+  USD: { symbol: '$', ngnPerUnit: 1500 },
+  GBP: { symbol: '£', ngnPerUnit: 1900 },
+  EUR: { symbol: '€', ngnPerUnit: 1650 },
+  GHS: { symbol: '₵', ngnPerUnit: 100 },
+  ZAR: { symbol: 'R', ngnPerUnit: 85 },
+  KES: { symbol: 'KSh', ngnPerUnit: 12 },
+  CAD: { symbol: 'C$', ngnPerUnit: 1100 },
+  AUD: { symbol: 'A$', ngnPerUnit: 1000 },
+};
+
+const TIME_OPTIONS = [
+  { minutes: 30, label: '30 Mins' },
+  { minutes: 60, label: '1 Hour' },
+  { minutes: 90, label: '1.5 Hours' },
+  { minutes: 120, label: '2 Hours' },
+  { minutes: 180, label: '3 Hours' },
+];
+
+const DAY_PRESETS = [1, 3, 5, 7, 14, 30];
+
+export const SEMINAR_PASSES_STORAGE_KEY = 'efado_jamb_seminar_passes';
+
+function generateSeminarCode(): string {
+  try {
+    const existingRaw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
+    const existing = existingRaw ? JSON.parse(existingRaw) : [];
+    const nextNum = 45 + (Array.isArray(existing) ? existing.length : 0);
+    return `EFADO-JAMB-${String(nextNum).padStart(4, '0')}`;
+  } catch {
+    return `EFADO-JAMB-${Math.floor(1000 + Math.random() * 9000)}`;
+  }
+}
+
+export const JambPaymentPortal: React.FC<JambPaymentPortalProps> = (props) => {
+  if (props.initialMode === 'agent') {
+    return <JambAgentPortalInner onClose={props.onClose} user={props.user} />;
+  }
+  return <JambStudentPaymentInner {...props} />;
+};
+
+const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
+  onClose,
+  user,
+  initialMode = 'seminar',
+  seminarTopic = 'Maths Speed Tactics',
+  seminarDate = 'Saturday 10am',
+  seminarTeacher = 'Dr. Sarah',
+  initialMinutes = 30,
+  initialDays = 5,
+  onPaymentSuccess
+}) => {
+  const { selectedCurrency } = useCurrency();
+  const activeCurrencyCode = JAMB_SUPPORTED_CURRENCIES[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
+  const currencyMeta = JAMB_SUPPORTED_CURRENCIES[activeCurrencyCode];
+
+  const [minutesPerDay, setMinutesPerDay] = useState<number>(initialMinutes);
+  const [daysCount, setDaysCount] = useState<number>(initialDays);
+  const [studentName, setStudentName] = useState<string>(user?.displayName || '');
+  const [studentPhone, setStudentPhone] = useState<string>(user?.phoneNumber || '');
+  const [payStep, setPayStep] = useState<'form' | 'processing' | 'success'>('form');
+  const [payError, setPayError] = useState<string | null>(null);
+  const [issuedCode, setIssuedCode] = useState<string>('');
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
+  // Proportional pricing: ₦500 per 30 mins per day for Seminar; ₦4,000 for Master Exam
+  const baseNgnAmount =
+    initialMode === 'master'
+      ? 4000
+      : Math.max(500, Math.round((minutesPerDay / 30) * 500 * daysCount));
+
+  const displayAmount =
+    activeCurrencyCode === 'NGN'
+      ? baseNgnAmount
+      : Math.max(1, Math.round((baseNgnAmount / currencyMeta.ngnPerUnit) * 100) / 100);
+
+  const formattedDisplayAmount = `${currencyMeta.symbol}${displayAmount.toLocaleString(undefined, {
+    minimumFractionDigits: activeCurrencyCode === 'NGN' ? 0 : Number.isInteger(displayAmount) ? 0 : 2,
+    maximumFractionDigits: 2
+  })}`;
+
+  const loadPaystackInline = (): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if ((window as any).PaystackPop) {
+        resolve();
+        return;
+      }
+      const existingScript = document.querySelector('script[src="https://js.paystack.co/v1/inline.js"]');
+      if (existingScript) {
+        existingScript.addEventListener('load', () => resolve());
+        existingScript.addEventListener('error', () => reject(new Error('Paystack SDK failed to load.')));
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://js.paystack.co/v1/inline.js';
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('Could not load Paystack checkout. Check your internet connection.'));
+      document.body.appendChild(script);
+    });
+
+  const finalizeJambPaymentSuccess = async (reference: string) => {
+    const cleanName = studentName.trim() || user?.displayName || 'JAMB Student';
+    const cleanPhone = studentPhone.trim() || user?.phoneNumber || '';
+    const code = generateSeminarCode();
+    const expiresAt = new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000).toISOString();
+
+    const passRecord = {
+      code,
+      name: cleanName,
+      phone: cleanPhone,
+      email: user?.email || '',
+      userId: user?.uid || 'guest',
+      paid: true,
+      mode: initialMode === 'master' ? ('master' as const) : ('seminar' as const),
+      seminarTopic,
+      minutesPerDay,
+      days: daysCount,
+      amount: displayAmount,
+      amountNgn: baseNgnAmount,
+      currency: activeCurrencyCode,
+      reference,
+      createdAt: new Date().toISOString(),
+      expiresAt
+    };
+
+    try {
+      const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const updated = [passRecord, ...(Array.isArray(list) ? list : [])];
+      localStorage.setItem(SEMINAR_PASSES_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      // Ignore storage error
+    }
+
+    if (auth.currentUser) {
+      try {
+        await setDoc(doc(db, 'jamb_seminar_passes', code), passRecord);
+      } catch (err) {
+        console.warn('Firestore seminar pass save warning:', err);
+      }
+    }
+
+    setIssuedCode(code);
+    setPayStep('success');
+
+    if (onPaymentSuccess) {
+      onPaymentSuccess({
+        code,
+        name: cleanName,
+        phone: cleanPhone,
+        amount: displayAmount,
+        currency: activeCurrencyCode,
+        minutesPerDay,
+        days: daysCount,
+        reference,
+        mode: initialMode === 'master' ? 'master' : 'seminar'
+      });
+    }
+  };
+
+  const handlePaystackPayNow = async () => {
+    setPayError(null);
+    if (!studentName.trim()) {
+      setPayError('Please enter your full name.');
+      return;
+    }
+    if (!studentPhone.trim() || studentPhone.replace(/\D/g, '').length < 7) {
+      setPayError('Please enter your phone number.');
+      return;
+    }
+    if (!auth.currentUser) {
+      setPayError('Please sign in first to pay with Paystack.');
+      return;
+    }
+
+    setPayStep('processing');
+    const paymentRef = `EFD-JAMB-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+    const customerEmail = (user?.email || auth.currentUser.email || `${auth.currentUser.uid}@efado.com`).trim().toLowerCase();
+    const amountInMinorUnits = Math.round(displayAmount * 100);
+
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const rawKey = (
+        import.meta.env.VITE_PAYSTACK_PUBLIC_KEY ||
+        (typeof window !== 'undefined' ? (window as any).__PAYSTACK_PUBLIC_KEY__ : '') ||
+        ''
+      ).trim();
+      const pstKey = /^pk_(test|live)_[a-zA-Z0-9_-]+$/.test(rawKey) ? rawKey : '';
+
+      const startHostedPaystackRedirect = async () => {
+        const initRes = await fetch(getBackendUrl('/api/paystack/initialize'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            amount: displayAmount,
+            amount_in_kobo: amountInMinorUnits,
+            currency: activeCurrencyCode
+          })
+        });
+        const { data: initData, rawText } = await readResponseSafely(initRes);
+        const authUrl = initData?.authorization_url || initData?.data?.authorization_url;
+        if (!initRes.ok || !authUrl) {
+          throw new Error(
+            extractErrorMessage(
+              initData ?? rawText,
+              'Paystack could not initialize checkout. Please try again.'
+            )
+          );
+        }
+        try {
+          localStorage.setItem(
+            'efado_pending_jamb_payment',
+            JSON.stringify({
+              reference: initData.reference || paymentRef,
+              mode: initialMode,
+              seminarTopic,
+              minutesPerDay,
+              days: daysCount,
+              name: studentName.trim(),
+              phone: studentPhone.trim(),
+              amount: displayAmount,
+              currency: activeCurrencyCode
+            })
+          );
+        } catch {}
+        window.location.assign(authUrl);
+      };
+
+      if (!pstKey) {
+        await startHostedPaystackRedirect();
+        return;
+      }
+
+      try {
+        await loadPaystackInline();
+      } catch {
+        await startHostedPaystackRedirect();
+        return;
+      }
+
+      if (!(window as any).PaystackPop || typeof (window as any).PaystackPop.setup !== 'function') {
+        await startHostedPaystackRedirect();
+        return;
+      }
+
+      const handler = (window as any).PaystackPop.setup({
+        key: pstKey,
+        email: customerEmail,
+        amount: amountInMinorUnits,
+        currency: activeCurrencyCode,
+        ref: paymentRef,
+        metadata: {
+          userId: auth.currentUser.uid,
+          studentName: studentName.trim(),
+          studentPhone: studentPhone.trim(),
+          mode: initialMode,
+          minutesPerDay,
+          days: daysCount,
+          purpose: initialMode === 'master' ? 'JAMB Master Exam' : `JAMB Seminar (${seminarTopic})`
+        },
+        callback: (response: any) => {
+          void (async () => {
+            try {
+              const returnedRef = response?.reference || response?.trxref || paymentRef;
+              const verifyRes = await fetch(
+                getBackendUrl(`/api/paystack/verify?reference=${encodeURIComponent(returnedRef)}`),
+                { headers: { Authorization: `Bearer ${token}` } }
+              );
+              const { data: verifyData, rawText: verifyRaw } = await readResponseSafely(verifyRes);
+              if (!verifyRes.ok || !verifyData?.success) {
+                throw new Error(extractErrorMessage(verifyData ?? verifyRaw, 'Payment check did not pass.'));
+              }
+              await finalizeJambPaymentSuccess(returnedRef);
+            } catch (cbErr: any) {
+              setPayError(extractErrorMessage(cbErr, 'Payment check failed. Please try again.'));
+              setPayStep('form');
+            }
+          })();
+        },
+        onClose: () => {
+          setPayStep('form');
+          setPayError('Payment window was closed before finishing.');
+        }
+      });
+      handler.openIframe();
+    } catch (err: any) {
+      setPayError(extractErrorMessage(err, 'Could not start Paystack payment.'));
+      setPayStep('form');
+    }
+  };
+
+  const durationLabel = TIME_OPTIONS.find((t) => t.minutes === minutesPerDay)?.label || `${minutesPerDay} Mins`;
+
+  if (payStep === 'success') {
+      return (
+        <div className="fixed inset-0 z-[130] bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col overflow-y-auto">
+          <div className="flex-1 w-full max-w-md mx-auto px-5 py-8 flex flex-col items-center justify-center text-center">
+            <div className="w-full bg-white rounded-[2rem] border border-sky-100 p-6 sm:p-8 shadow-lg space-y-5">
+              <div className="w-20 h-20 rounded-full border-4 border-[#10B981] bg-emerald-50 flex items-center justify-center mx-auto">
+                <Check className="w-10 h-10 text-[#10B981] stroke-[3]" />
+              </div>
+
+              <div>
+                <h1 className="text-3xl font-black text-[#0F9D58] leading-tight">
+                  Payment
+                  <br />
+                  Successful!
+                </h1>
+                <p className="text-sm font-medium text-slate-600 mt-2">
+                  Your payment is complete
+                </p>
+              </div>
+
+              {initialMode === 'seminar' ? (
+                <>
+                  <div className="rounded-2xl border-2 border-dashed border-[#D6B15E] bg-[#FFF8E6] px-4 py-5 space-y-1.5">
+                    <p className="text-xs font-extrabold tracking-wider text-[#6B5B35] uppercase">
+                      YOUR SEMINAR CODE:
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-[#0A1D4E] tracking-wide">
+                      {issuedCode}
+                    </p>
+                  </div>
+
+                  <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                    Save this code to enter class ({durationLabel} · {daysCount} {daysCount === 1 ? 'Day' : 'Days'})
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(issuedCode);
+                      setCopiedCode(true);
+                      setTimeout(() => setCopiedCode(false), 2500);
+                    }}
+                    className="w-full min-h-[50px] py-3 px-5 rounded-2xl border-2 border-[#0066F5] bg-white hover:bg-sky-50 text-[#0066F5] text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    {copiedCode ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                    <span>{copiedCode ? 'Copied!' : 'Copy Code'}</span>
+                  </button>
+                </>
+              ) : (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4">
+                  <p className="text-sm font-bold text-emerald-900">
+                    Master Exam is now unlocked for you!
+                  </p>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-base font-black shadow-md transition-all cursor-pointer"
+              >
+                Go Back Home
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="fixed inset-0 z-[130] bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col overflow-y-auto">
+        <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-1 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+
+          <CurrencySelector allowedCodes={Object.keys(JAMB_SUPPORTED_CURRENCIES)} />
+        </header>
+
+        <main className="flex-1 w-full max-w-md mx-auto px-5 py-4 flex flex-col justify-center">
+          <div className="bg-white rounded-[2rem] border border-sky-100 p-5 sm:p-7 shadow-lg space-y-5">
+            <div className="text-center">
+              <h1 className="text-2xl sm:text-3xl font-black text-[#0A1D4E] leading-tight">
+                {initialMode === 'master' ? 'Pay For JAMB Master Exam' : 'Pay For JAMB Seminar'}
+              </h1>
+              {initialMode === 'seminar' && (
+                <p className="text-xs sm:text-sm font-semibold text-slate-500 mt-1">
+                  {seminarTopic} · {seminarDate} · {seminarTeacher}
+                </p>
+              )}
+            </div>
+
+            {/* Dynamic Time & Days Selection for Seminar */}
+            {initialMode === 'seminar' && (
+              <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-200">
+                <div>
+                  <label className="block text-xs font-extrabold text-[#0A1D4E] mb-1.5">
+                    Pick Class Time (Per Day)
+                  </label>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                    {TIME_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.minutes}
+                        type="button"
+                        onClick={() => setMinutesPerDay(opt.minutes)}
+                        className={`py-2 px-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                          minutesPerDay === opt.minutes
+                            ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-extrabold text-[#0A1D4E]">
+                      Pick Number of Days
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDaysCount((d) => Math.max(1, d - 1))}
+                        className="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-sm flex items-center justify-center cursor-pointer"
+                        aria-label="Less days"
+                      >
+                        -
+                      </button>
+                      <span className="text-xs font-black text-[#0066F5] min-w-[54px] text-center tabular-nums">
+                        {daysCount} {daysCount === 1 ? 'Day' : 'Days'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDaysCount((d) => Math.min(30, d + 1))}
+                        className="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-sm flex items-center justify-center cursor-pointer"
+                        aria-label="More days"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {DAY_PRESETS.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setDaysCount(d)}
+                        className={`py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                          daysCount === d
+                            ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                        }`}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Total Amount Box matching Picture 3 Left Phone */}
+            <div className="rounded-2xl bg-[#DCEBFF] px-5 py-5 text-center space-y-1">
+              <p className="text-xs font-extrabold tracking-wider text-[#26467A] uppercase">
+                TOTAL AMOUNT TO PAY
+              </p>
+              <p className="text-4xl sm:text-5xl font-black text-[#0A1D4E] tabular-nums">
+                {formattedDisplayAmount}
+              </p>
+              {initialMode === 'seminar' && (
+                <p className="text-xs font-bold text-[#26467A]">
+                  {durationLabel} × {daysCount} {daysCount === 1 ? 'Day' : 'Days'}
+                </p>
+              )}
+            </div>
+
+            {/* Student Name & Phone */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Your Name</label>
+                <input
+                  type="text"
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  placeholder="Full Name"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0A1D4E] focus:outline-none focus:border-[#0066F5]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number</label>
+                <input
+                  type="tel"
+                  value={studentPhone}
+                  onChange={(e) => setStudentPhone(e.target.value)}
+                  placeholder="080..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0A1D4E] focus:outline-none focus:border-[#0066F5]"
+                />
+              </div>
+            </div>
+
+            {/* Payment Method: Paystack Only */}
+            <div>
+              <p className="text-sm font-black text-[#0A1D4E] text-center mb-2">Payment Method</p>
+              <div className="rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3.5 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-sky-100 text-[#0066F5] flex items-center justify-center shrink-0">
+                  <CreditCard className="w-6 h-6" />
+                </div>
+                <div>
+                  <p className="text-sm font-black text-[#0A1D4E] leading-tight">
+                    Paystack Card / Transfer
+                  </p>
+                  <p className="text-xs font-medium text-slate-500 mt-0.5">
+                    Secure payment via Paystack
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {payError && (
+              <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                {payError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={payStep === 'processing'}
+              onClick={handlePaystackPayNow}
+              className="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] disabled:opacity-60 text-white text-lg font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer"
+            >
+              {payStep === 'processing' ? 'Opening Paystack...' : 'PAY NOW'}
+            </button>
+          </div>
+        </main>
+      </div>
+  );
+};
+
+const JambAgentPortalInner: React.FC<{ onClose: () => void; user: UserProfile }> = ({ onClose, user }) => {
   const portalContainerRef = useRef<HTMLDivElement>(null);
   // Operator / Agent states
   const [isAgentConsole, setIsAgentConsole] = useState(true);

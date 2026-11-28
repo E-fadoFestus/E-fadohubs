@@ -27,12 +27,19 @@ import {
   Layers,
   ChevronDown,
   ArrowLeft,
-  CreditCard
+  CreditCard,
+  BarChart3,
+  Play
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { CurrencySelector } from '../CurrencySelector';
 
 interface JambDetailedGuideProps {
   onClose: () => void;
+  onOpenLearn?: () => void;
+  onOpenPractice?: () => void;
+  onOpenResult?: () => void;
+  initialMode?: 'dashboard' | 'guide';
 }
 
 const sections = [
@@ -73,8 +80,15 @@ const courseCombinations = [
   { course: 'ENGLISH AND LITERARY STUDIES', subjects: ['Government', 'Economics', 'Any other Art subjects'], icon: BookMarked },
 ];
 
-export const JambDetailedGuide: React.FC<JambDetailedGuideProps> = ({ onClose }) => {
+export const JambDetailedGuide: React.FC<JambDetailedGuideProps> = ({
+  onClose,
+  onOpenLearn,
+  onOpenPractice,
+  onOpenResult,
+  initialMode = 'dashboard'
+}) => {
   const guideRef = useRef<HTMLDivElement>(null);
+  const [viewMode] = useState<'dashboard' | 'guide'>(initialMode);
   const [activeSection, setActiveSection] = useState('site_guide');
   const [subjectSearch, setSubjectSearch] = useState('');
 
@@ -826,6 +840,132 @@ export const JambDetailedGuide: React.FC<JambDetailedGuideProps> = ({ onClose })
         return null;
     }
   };
+
+  if (viewMode === 'dashboard') {
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-[110] bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col overflow-y-auto"
+      >
+        {/* Subtle decorative light-blue wave background */}
+        <div
+          className="pointer-events-none fixed inset-0 opacity-40"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 20% 25%, rgba(255,255,255,0.85) 0%, transparent 45%), radial-gradient(circle at 85% 75%, rgba(186,230,253,0.75) 0%, transparent 50%)'
+          }}
+        />
+
+        {/* Top Bar */}
+        <header className="relative z-10 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+
+          <CurrencySelector allowedCodes={['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD']} />
+        </header>
+
+        {/* Main Content: Hello, Welcome to JAMB + ONLY 3 Buttons */}
+        <main className="relative z-10 flex-1 w-full max-w-md mx-auto px-5 pt-4 pb-10 flex flex-col justify-center">
+          <div className="text-center mb-8 sm:mb-10 space-y-2">
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#0A1D4E] leading-tight">
+              Hello,
+              <br />
+              Welcome to JAMB
+            </h1>
+            <p className="text-sm sm:text-base font-medium text-slate-600">
+              What would you like to do today?
+            </p>
+          </div>
+
+          <div className="space-y-4 sm:space-y-5">
+            {/* 1. LEARN */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenLearn) {
+                  onOpenLearn();
+                } else {
+                  onClose();
+                }
+              }}
+              className="w-full min-h-[84px] px-6 py-4 rounded-full bg-gradient-to-r from-[#4597FB] to-[#2F80ED] hover:from-[#3689EE] hover:to-[#2472DB] text-white shadow-lg shadow-sky-500/20 flex items-center gap-5 text-left active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="relative w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                <BookOpen className="w-7 h-7 stroke-[2]" />
+                <Play className="w-3.5 h-3.5 fill-current absolute" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-xl sm:text-2xl font-black tracking-tight leading-none">
+                  LEARN
+                </span>
+                <span className="block text-xs sm:text-sm font-semibold text-white/95 mt-1">
+                  Join Live Class / Watch Teacher
+                </span>
+              </div>
+            </button>
+
+            {/* 2. PRACTICE CBT */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenPractice) {
+                  onOpenPractice();
+                } else {
+                  onClose();
+                }
+              }}
+              className="w-full min-h-[84px] px-6 py-4 rounded-full bg-gradient-to-r from-[#8BE6AF] to-[#68D695] hover:from-[#7ADC9F] hover:to-[#56C984] text-[#0D2E24] shadow-lg shadow-emerald-500/15 flex items-center gap-5 text-left active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#0D2E24]/10 flex items-center justify-center shrink-0">
+                <Target className="w-7 h-7 stroke-[2.2]" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-xl sm:text-2xl font-black tracking-tight leading-none">
+                  PRACTICE CBT
+                </span>
+                <span className="block text-xs sm:text-sm font-semibold text-[#134234] mt-1">
+                  Answer JAMB Questions
+                </span>
+              </div>
+            </button>
+
+            {/* 3. MY RESULT */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenResult) {
+                  onOpenResult();
+                } else {
+                  onClose();
+                }
+              }}
+              className="w-full min-h-[84px] px-6 py-4 rounded-full bg-gradient-to-r from-[#CFA5FB] to-[#BA83F6] hover:from-[#C496F9] hover:to-[#AC6FF2] text-[#280E4A] shadow-lg shadow-purple-500/15 flex items-center gap-5 text-left active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#280E4A]/10 flex items-center justify-center shrink-0">
+                <BarChart3 className="w-7 h-7 stroke-[2.2]" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-xl sm:text-2xl font-black tracking-tight leading-none">
+                  MY RESULT
+                </span>
+                <span className="block text-xs sm:text-sm font-semibold text-[#3C1869] mt-1">
+                  See My Scores
+                </span>
+              </div>
+            </button>
+          </div>
+        </main>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div 

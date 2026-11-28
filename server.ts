@@ -32,6 +32,7 @@ import { registerWalletRoutes } from './src/lib/wallet-routes';
 import { registerMarketplaceRoutes } from './src/lib/marketplace-routes';
 import { registerFairlyUsedRoutes } from './src/lib/fairly-used-routes';
 import { registerServiceCorpsRoutes } from './src/lib/service-corps-routes';
+import { registerLiveClassRoutes } from './src/lib/live-class-routes';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
   try {
@@ -441,6 +442,11 @@ registerServiceCorpsRoutes(app);
 // UNIFIED WALLET ENDPOINTS
 // ============================================================================
 registerWalletRoutes(app);
+
+// ============================================================================
+// LIVE CLASS ROOM, YOUTUBE LINK, ATTENDANCE & CHAT ENDPOINTS
+// ============================================================================
+registerLiveClassRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {

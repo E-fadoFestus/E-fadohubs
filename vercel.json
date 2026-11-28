@@ -93,6 +93,10 @@
       "destination": "/api/service-corps-router?__route=/api/service-corps/:path*"
     },
     {
+      "source": "/api/live-class/:action",
+      "destination": "/api/live-class-router?action=:action"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

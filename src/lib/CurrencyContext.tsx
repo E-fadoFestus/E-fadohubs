@@ -12,7 +12,7 @@ const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined
 export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [selectedCurrency, setSelectedCurrency] = useState<Currency>(() => {
     const saved = localStorage.getItem('efado_currency');
-    return saved ? getCurrencyByCode(saved) : CURRENCIES[0];
+    return saved ? getCurrencyByCode(saved) : getCurrencyByCode('NGN');
   });
 
   const setCurrency = (code: string) => {
@@ -21,16 +21,18 @@ export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     localStorage.setItem('efado_currency', code);
   };
 
-  // Mock exchange rates: amount of [Selected Currency] per 1 USD
-  // In a real app, this would be fetched from an API
   const MOCK_RATES: Record<string, number> = {
     USD: 1,
-    EUR: 0.92,
+    EUR: 0.91,
     GBP: 0.79,
     JPY: 151,
-    NGN: 1450,
+    NGN: 1500,
+    GHS: 15,
+    ZAR: 17.65,
+    KES: 125,
+    CAD: 1.36,
+    AUD: 1.5,
     INR: 83,
-    // Add others as needed or use a default
   };
 
   const formatPrice = (amount: number, isMarketplace = false) => {
