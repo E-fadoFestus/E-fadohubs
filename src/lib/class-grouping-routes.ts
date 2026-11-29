@@ -9,7 +9,7 @@ import {
   toMinorUnits,
   verifyBearerUser,
 } from './wallet-security.js';
-import { verifyPaystackPayment } from './paystack.js';
+import { initializePaystackPayment, verifyPaystackPayment } from './paystack.js';
 import {
   ALL_CLASS_GROUPS,
   buildClassGroupMeta,
@@ -488,10 +488,11 @@ async function verifyExternalGatewayReference(params: {
   gateway: string;
   reference: string;
   expectedAmount: number;
+  expectedAmountNgn?: number;
   expectedCurrency: string;
   userId: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  const { gateway, reference, expectedAmount, expectedCurrency, userId } = params;
+  const { gateway, reference, expectedAmount, expectedAmountNgn, expectedCurrency, userId } = params;
   const cleanGw = String(gateway || '').trim().toLowerCase();
 
   // Check if reference already created an enrollment (idempotent)
@@ -509,6 +510,9 @@ async function verifyExternalGatewayReference(params: {
       const paidCur = String(psVerify.data.currency || expectedCurrency).toUpperCase();
       if (paidCur === expectedCurrency && toMinorUnits(paidMajor) + 5 < toMinorUnits(expectedAmount)) {
         return { ok: false, error: 'Paid Paystack amount is below the required class amount.' };
+      }
+      if (paidCur === 'NGN' && expectedAmountNgn && toMinorUnits(paidMajor) + 5 < toMinorUnits(expectedAmountNgn)) {
+        return { ok: false, error: 'Paid Paystack NGN amount is below the required class amount.' };
       }
       return { ok: true };
     } catch (err: any) {
@@ -739,46 +743,95 @@ export function registerClassGroupingRoutes(app: express.Express) {
       const reference = `EFD-WALLET-JAMB-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
       const walletPocketRef = db.doc(`wallets/${authUser.uid}/${pricing.currency}/depositWallet`);
+      const ngnPocketRef = db.doc(`wallets/${authUser.uid}/NGN/depositWallet`);
       const userDocRef = db.doc(`users/${authUser.uid}`);
       const globalTxRef = db.doc(`transactions/${reference}`);
       const userTxRef = db.doc(`wallets/${authUser.uid}/transactions/${reference}`);
 
       let newBalance = 0;
+      let debitedCurrency = pricing.currency;
+      let debitedAmount = pricing.amount;
+      let debitedSymbol = pricing.symbol;
 
       await db.runTransaction(async (tx: any) => {
-        const pocketSnap = await tx.get(walletPocketRef);
-        const userSnap = await tx.get(userDocRef);
-        const pocketBal = pocketSnap.exists
+        const [pocketSnap, ngnPocketSnap, userSnap] = await Promise.all([
+          tx.get(walletPocketRef),
+          pricing.currency === 'NGN' ? Promise.resolve(null) : tx.get(ngnPocketRef),
+          tx.get(userDocRef),
+        ]);
+
+        const pocketBalRaw = pocketSnap.exists
           ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0)
           : null;
-        const legacyNgnBal =
-          pricing.currency === 'NGN' && userSnap.exists ? Number(userSnap.data()?.depositWallet ?? 0) : 0;
-        const currentBal = pocketBal !== null ? pocketBal : legacyNgnBal;
+        const userDocData = userSnap.exists ? (userSnap.data() || {}) : {};
+        const userDepositBal = Number(userDocData.depositWallet ?? 0) || 0;
+        const ngnPocketBalRaw =
+          pricing.currency === 'NGN'
+            ? pocketBalRaw
+            : ngnPocketSnap?.exists
+              ? Number(ngnPocketSnap.data()?.balance ?? ngnPocketSnap.data()?.depositWallet ?? 0)
+              : null;
 
-        const currentMinor = toMinorUnits(currentBal);
-        const requiredMinor = toMinorUnits(pricing.amount);
-        if (currentMinor < requiredMinor) {
-          throw new Error(
-            `INSUFFICIENT_BALANCE::${pricing.currency}::${currentBal}::${pricing.amount}`
+        const effectiveActiveBal =
+          pricing.currency === 'NGN'
+            ? (pocketBalRaw !== null && pocketBalRaw > 0 ? pocketBalRaw : Math.max(pocketBalRaw ?? 0, userDepositBal))
+            : (pocketBalRaw ?? 0);
+        const effectiveNgnBal =
+          ngnPocketBalRaw !== null && ngnPocketBalRaw > 0
+            ? ngnPocketBalRaw
+            : Math.max(ngnPocketBalRaw ?? 0, userDepositBal);
+
+        const activeMinor = toMinorUnits(effectiveActiveBal);
+        const requiredActiveMinor = toMinorUnits(pricing.amount);
+        const ngnMinor = toMinorUnits(effectiveNgnBal);
+        const requiredNgnMinor = toMinorUnits(pricing.amountNgn);
+
+        if (activeMinor >= requiredActiveMinor) {
+          newBalance = fromMinorUnits(activeMinor - requiredActiveMinor);
+          debitedCurrency = pricing.currency;
+          debitedAmount = pricing.amount;
+          debitedSymbol = pricing.symbol;
+
+          tx.set(
+            walletPocketRef,
+            {
+              balance: newBalance,
+              depositWallet: newBalance,
+              currency: pricing.currency,
+              userId: authUser.uid,
+              lastDebitRef: reference,
+              updatedAt: serverTime,
+            },
+            { merge: true }
           );
-        }
 
-        newBalance = fromMinorUnits(currentMinor - requiredMinor);
-        tx.set(
-          walletPocketRef,
-          {
-            balance: newBalance,
-            depositWallet: newBalance,
-            currency: pricing.currency,
-            userId: authUser.uid,
-            lastDebitRef: reference,
-            updatedAt: serverTime,
-          },
-          { merge: true }
-        );
+          if (pricing.currency === 'NGN') {
+            tx.set(userDocRef, { depositWallet: newBalance, updatedAt: serverTime }, { merge: true });
+          }
+        } else if (pricing.currency !== 'NGN' && ngnMinor >= requiredNgnMinor) {
+          // Seamless NGN main wallet fallback when student selects foreign display currency
+          newBalance = fromMinorUnits(ngnMinor - requiredNgnMinor);
+          debitedCurrency = 'NGN';
+          debitedAmount = pricing.amountNgn;
+          debitedSymbol = '₦';
 
-        if (pricing.currency === 'NGN') {
+          tx.set(
+            ngnPocketRef,
+            {
+              balance: newBalance,
+              depositWallet: newBalance,
+              currency: 'NGN',
+              userId: authUser.uid,
+              lastDebitRef: reference,
+              updatedAt: serverTime,
+            },
+            { merge: true }
+          );
           tx.set(userDocRef, { depositWallet: newBalance, updatedAt: serverTime }, { merge: true });
+        } else {
+          throw new Error(
+            `INSUFFICIENT_BALANCE::${pricing.currency}::${effectiveActiveBal}::${pricing.amount}::${effectiveNgnBal}::${pricing.amountNgn}`
+          );
         }
 
         const txRecord = {
@@ -786,14 +839,14 @@ export function registerClassGroupingRoutes(app: express.Express) {
           type: 'payment',
           status: 'completed',
           credited: false,
-          amount: pricing.amount,
-          currency: pricing.currency,
+          amount: debitedAmount,
+          currency: debitedCurrency,
           balanceAfter: newBalance,
           sourceWallet: 'depositWallet',
           hub: 'EDUCATION',
           method: 'Wallet Balance',
           purpose: `JAMB Class Group (${meta.groupId})`,
-          description: `Paid ${pricing.symbol}${pricing.amount.toLocaleString()} from Wallet for ${meta.classLabel} (${daysCount} days)`,
+          description: `Paid ${debitedSymbol}${debitedAmount.toLocaleString()} from Wallet for ${meta.classLabel} (${daysCount} days)`,
           reference,
           createdAtIso: new Date().toISOString(),
           timestamp: serverTime,
@@ -807,7 +860,7 @@ export function registerClassGroupingRoutes(app: express.Express) {
         authUser.uid,
         'withdrawal',
         'JAMB Seminar Paid via Wallet',
-        `Deducted ${pricing.symbol}${pricing.amount.toLocaleString()} for ${meta.classLabel}.`,
+        `Deducted ${debitedSymbol}${debitedAmount.toLocaleString()} for ${meta.classLabel}.`,
         { reference, groupId: meta.groupId }
       );
 
@@ -818,9 +871,9 @@ export function registerClassGroupingRoutes(app: express.Express) {
         phone: studentPhone,
         email: authUser.email,
         days: daysCount,
-        amount: pricing.amount,
+        amount: debitedAmount,
         amountNgn: pricing.amountNgn,
-        currency: pricing.currency,
+        currency: debitedCurrency,
         paymentMethod: 'wallet',
         gateway: 'wallet',
         reference,
@@ -831,7 +884,7 @@ export function registerClassGroupingRoutes(app: express.Express) {
         success: true,
         reference,
         newBalance,
-        currency: pricing.currency,
+        currency: debitedCurrency,
         code: member.code,
         groupId: member.groupId,
         classLabel: member.classLabel,
@@ -841,11 +894,12 @@ export function registerClassGroupingRoutes(app: express.Express) {
     } catch (err: any) {
       const msg = String(err?.message || '');
       if (msg.startsWith('INSUFFICIENT_BALANCE::')) {
-        const [, cur, avail, reqAmt] = msg.split('::');
+        const [, cur, avail, reqAmt, ngnAvail, ngnReq] = msg.split('::');
+        const extraNgn = cur !== 'NGN' ? ` (NGN Wallet: ₦${Number(ngnAvail || 0).toLocaleString()} / Need ₦${Number(ngnReq || 0).toLocaleString()})` : '';
         return res.status(400).json({
           success: false,
           code: 'INSUFFICIENT_WALLET_BALANCE',
-          message: `Wallet balance is not enough. Available: ${cur} ${Number(avail).toLocaleString()}, Required: ${cur} ${Number(reqAmt).toLocaleString()}.`,
+          message: `Wallet balance is not enough. Available: ${cur} ${Number(avail).toLocaleString()}, Required: ${cur} ${Number(reqAmt).toLocaleString()}${extraNgn}.`,
         });
       }
       return res.status(500).json({
@@ -854,6 +908,128 @@ export function registerClassGroupingRoutes(app: express.Express) {
       });
     } finally {
       if (lockKey) releaseInFlightLock(lockKey);
+    }
+  });
+
+  // 4B. Education Hub Dedicated Paystack Initializer (Live keys, never misclassified as wallet top-up)
+  app.post('/api/class-groups/paystack-initialize', async (req, res) => {
+    try {
+      const authUser = await verifyBearerUser(req);
+      if (!authUser) {
+        return res.status(401).json({
+          success: false,
+          message: 'Please sign in first to pay with Paystack.',
+        });
+      }
+
+      const body = req.body || {};
+      const minutesPerDay = Number(body.minutesPerDay);
+      const daysCount = Number(body.daysCount ?? body.days);
+      const classTime = String(body.classTime || '').trim().toUpperCase();
+      const currency = String(body.currency || 'NGN').trim().toUpperCase();
+      const mode: 'seminar' | 'master' = body.mode === 'master' ? 'master' : 'seminar';
+      const studentName = String(body.studentName || authUser.name || 'JAMB Student').trim().slice(0, 120);
+      const studentPhone = String(body.studentPhone || '').trim().slice(0, 40);
+
+      const meta = buildClassGroupMeta(minutesPerDay, classTime);
+      if (!meta) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select Hours Per Day and Class Time before continuing.',
+        });
+      }
+      if (!Number.isFinite(daysCount) || daysCount < 1 || daysCount > 365) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select Number of Days before continuing.',
+        });
+      }
+
+      const pricing = calculateSeminarCurrencyAmount(minutesPerDay, daysCount, currency, mode);
+      const reference =
+        String(body.reference || '').trim() ||
+        `EFD-JAMB-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const customerEmail = (
+        authUser.email ||
+        String(body.email || '').trim() ||
+        `${authUser.uid}@efado.com`
+      )
+        .trim()
+        .toLowerCase();
+
+      const originHeader = req.get('origin') || 'https://www.e-fado.com';
+      const callbackUrl = `${originHeader.replace(/\/+$/, '')}/payment/callback`;
+      const metadata = {
+        userId: authUser.uid,
+        purpose: 'jamb_class_enrollment',
+        hub: 'EDUCATION',
+        groupId: meta.groupId,
+        mode,
+        minutesPerDay,
+        days: daysCount,
+        classTime,
+        studentName,
+        studentPhone,
+        displayCurrency: pricing.currency,
+        displayAmount: pricing.amount,
+      };
+
+      let psInit: any;
+      let chargedCurrency = pricing.currency;
+      let chargedAmount = pricing.amount;
+
+      try {
+        psInit = await initializePaystackPayment(
+          customerEmail,
+          pricing.amount,
+          reference,
+          metadata,
+          callbackUrl,
+          pricing.currency
+        );
+      } catch (psErr: any) {
+        const errMsg = String(psErr?.message || '').toLowerCase();
+        // If merchant account restricts a foreign currency (e.g. CAD/AUD/EUR), fall back cleanly to NGN
+        if (
+          pricing.currency !== 'NGN' &&
+          (errMsg.includes('currency') || errMsg.includes('supported') || errMsg.includes('merchant'))
+        ) {
+          chargedCurrency = 'NGN';
+          chargedAmount = pricing.amountNgn;
+          psInit = await initializePaystackPayment(
+            customerEmail,
+            pricing.amountNgn,
+            `${reference}-NGN`,
+            { ...metadata, fallbackToNgn: true },
+            callbackUrl,
+            'NGN'
+          );
+        } else {
+          throw psErr;
+        }
+      }
+
+      const authUrl = psInit?.data?.authorization_url || psInit?.authorization_url;
+      const finalRef = psInit?.data?.reference || psInit?.reference || (chargedCurrency === 'NGN' && pricing.currency !== 'NGN' ? `${reference}-NGN` : reference);
+      if (!authUrl) {
+        return res.status(502).json({
+          success: false,
+          message: psInit?.message || 'Paystack did not return a checkout URL.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        authorization_url: authUrl,
+        reference: finalRef,
+        chargedCurrency,
+        chargedAmount,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Failed to initialize Paystack checkout.',
+      });
     }
   });
 
@@ -905,6 +1081,7 @@ export function registerClassGroupingRoutes(app: express.Express) {
         gateway,
         reference,
         expectedAmount: pricing.amount,
+        expectedAmountNgn: pricing.amountNgn,
         expectedCurrency: pricing.currency,
         userId: authUser.uid,
       });

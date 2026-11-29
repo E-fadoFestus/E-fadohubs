@@ -60,7 +60,7 @@ import { useCurrency } from '../../lib/CurrencyContext';
 import { UserProfile } from '../../types';
 import { db, auth, collection, doc, setDoc, getDocs, query, where } from '../../firebase';
 
-import { EXAM_DATA, ExamCategory, Subject } from '../../data/examData';
+import { EXAM_DATA, ExamCategory, Subject, LIKELY_REPEATED_TAG } from '../../data/examData';
 
 // --- Types ---
 interface UserAnswers {
@@ -72,7 +72,7 @@ interface UserAnswers {
 interface SavedExamResult {
   id: string;
   examType: string;
-  mode: Mode;
+  mode: Mode | 'beginner';
   totalScore: number;
   correctCount: number;
   totalQuestions: number;
@@ -80,7 +80,7 @@ interface SavedExamResult {
   subjectScores: { [name: string]: { correct: number; total: number; score: number } };
 }
 
-type Mode = 'beginner' | 'master';
+type Mode = 'practice' | 'master' | 'likely_repeated';
 
 const JAMB_CURRENCY_RATES: Record<string, { symbol: string; ngnPerUnit: number }> = {
   NGN: { symbol: '₦', ngnPerUnit: 1 },
@@ -352,7 +352,7 @@ export const ExamSimulator: React.FC<{
     setSelectedTier(tier);
     setShowPayment(true);
   };
-  const [mode, setMode] = useState<Mode>('beginner');
+  const [mode, setMode] = useState<Mode>('practice');
   const [isMasterPaid, setIsMasterPaid] = useState<boolean>(() => {
     try {
       return localStorage.getItem(`efado_jamb_master_paid_${user?.uid || 'guest'}`) === 'true';
@@ -362,7 +362,11 @@ export const ExamSimulator: React.FC<{
   });
   const [showMasterPayment, setShowMasterPayment] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
-  const [lastAnswerStatus, setLastAnswerStatus] = useState<{ isCorrect: boolean; explanation: string } | null>(null);
+  const [lastAnswerStatus, setLastAnswerStatus] = useState<{
+    isCorrect: boolean;
+    explanation: string;
+    speedTactic?: string;
+  } | null>(null);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>(['english']); // English is compulsory
   const [currentExamSubjects, setCurrentExamSubjects] = useState<Subject[]>([]);
   const [currentSubjectIndex, setCurrentSubjectIndex] = useState(0);
@@ -440,13 +444,29 @@ export const ExamSimulator: React.FC<{
 
   const handleStartExam = () => {
     const subjects = subjectsPool.filter(s => selectedSubjectIds.includes(s.id)).map(s => {
-      // Beginner: 5 per 4 subjects = 20 questions total (30 mins)
-      // Master: Real JAMB structure (60 for English, 40 for others = 180 total, 2 hours)
-      const targetCount = mode === 'beginner' ? 5 : (s.id === 'english' ? 60 : 40);
-      
-      const shuffledQuestions = [...s.questions].sort(() => Math.random() - 0.5);
-      const selectedQuestions = shuffledQuestions.slice(0, Math.min(targetCount, shuffledQuestions.length));
-      
+      // Practice: 5 per 4 subjects = 20 questions total (No timer, instant explanation + speed tactic)
+      // Likely Repeated: 10 per 4 subjects = 40 questions total (30 mins, prioritizes likelyRepeated topics)
+      // CBT Mock (master): Real JAMB structure (60 for English, 40 for others = 180 total, 2 hours)
+      const targetCount =
+        mode === 'practice'
+          ? 5
+          : mode === 'likely_repeated'
+          ? 10
+          : s.id === 'english'
+          ? 60
+          : 40;
+
+      let pool = [...s.questions];
+      if (mode === 'likely_repeated') {
+        const tagged = pool.filter(q => q.likelyRepeated).sort(() => Math.random() - 0.5);
+        const others = pool.filter(q => !q.likelyRepeated).sort(() => Math.random() - 0.5);
+        pool = [...tagged, ...others];
+      } else {
+        pool = pool.sort(() => Math.random() - 0.5);
+      }
+
+      const selectedQuestions = pool.slice(0, Math.min(targetCount, pool.length));
+
       return {
         ...s,
         questions: selectedQuestions
@@ -459,11 +479,11 @@ export const ExamSimulator: React.FC<{
     setResultSavedForCurrentRun(false);
     setView('exam');
     setStartTime(Date.now());
-    setTimeLeft(mode === 'beginner' ? 1800 : 7200); 
+    setTimeLeft(mode === 'practice' ? 0 : mode === 'likely_repeated' ? 1800 : 7200);
     setIsAutoSubmitting(false);
     setShowFeedback(false);
     setLastAnswerStatus(null);
-    
+
     const initialAnswers: UserAnswers = {};
     subjects.forEach(s => {
       initialAnswers[s.id] = {};
@@ -509,10 +529,11 @@ export const ExamSimulator: React.FC<{
       }
     }));
 
-    if (mode === 'beginner') {
+    if (mode === 'practice') {
       setLastAnswerStatus({
         isCorrect: optionIdx === activeQuestion.correctAnswer,
-        explanation: activeQuestion.explanation || "Detailed analysis not available for this unit."
+        explanation: activeQuestion.explanation || "Detailed analysis not available for this unit.",
+        speedTactic: activeQuestion.speedTactic
       });
       setShowFeedback(true);
     }
@@ -540,7 +561,7 @@ export const ExamSimulator: React.FC<{
 
   // --- Timer Effect ---
   useEffect(() => {
-    if (view === 'exam' && timeLeft > 0) {
+    if (view === 'exam' && mode !== 'practice' && timeLeft > 0) {
       timerRef.current = setInterval(() => {
         setTimeLeft(prev => {
           if (prev <= 1) {
@@ -558,7 +579,7 @@ export const ExamSimulator: React.FC<{
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [view, timeLeft]);
+  }, [view, mode, timeLeft]);
 
   // --- Keyboard Shortcuts ---
   useEffect(() => {
@@ -729,14 +750,23 @@ export const ExamSimulator: React.FC<{
           )}
 
           <div className="space-y-4 sm:space-y-5">
-            {/* Box 1: BEGINNER - FREE */}
+            {/* Mode 1: PRACTICE MODE - FREE */}
             <div className="rounded-[1.75rem] bg-[#BEF4B8] border border-[#9CEB94] p-5 sm:p-6 shadow-sm">
-              <h2 className="text-xl sm:text-2xl font-black text-[#0D3B26] tracking-tight mb-3">
-                BEGINNER - FREE
-              </h2>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="text-xl sm:text-2xl font-black text-[#0D3B26] tracking-tight">
+                  PRACTICE MODE - FREE
+                </h2>
+                <span className="px-2.5 py-1 rounded-full bg-white/80 text-[#0D3B26] text-[11px] font-black shrink-0">
+                  NO TIMER
+                </span>
+              </div>
 
               <ul className="space-y-2 mb-5">
-                {['20 Questions', '30 Minutes', 'For Learning'].map((item) => (
+                {[
+                  '20 Questions (5 per subject)',
+                  'No Timer — learn at your own pace',
+                  'Full Explanation & Speed Tactic after every answer'
+                ].map((item) => (
                   <li key={item} className="flex items-center gap-2.5 text-sm sm:text-base font-semibold text-[#11422C]">
                     <CheckCircle2 className="w-5 h-5 text-[#175B3A] shrink-0" />
                     <span>{item}</span>
@@ -746,21 +776,63 @@ export const ExamSimulator: React.FC<{
 
               <button
                 type="button"
-                onClick={() => handleModeSelect('beginner')}
+                onClick={() => handleModeSelect('practice')}
                 className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#0B8A3E] hover:bg-[#087333] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
               >
-                START FREE
+                START PRACTICE (FREE)
               </button>
             </div>
 
-            {/* Box 2: MASTER - ₦4,000 */}
-            <div className="rounded-[1.75rem] bg-[#AFCBFF] border border-[#8EB4FB] p-5 sm:p-6 shadow-sm">
-              <h2 className="text-xl sm:text-2xl font-black text-[#0A1D4E] tracking-tight mb-3">
-                MASTER - {masterPriceDisplay}
-              </h2>
+            {/* Mode 2: LIKELY REPEATED MODE - FREE */}
+            <div className="rounded-[1.75rem] bg-[#FDE68A] border border-[#F59E0B]/50 p-5 sm:p-6 shadow-sm">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="text-xl sm:text-2xl font-black text-[#78350F] tracking-tight">
+                  🔥 LIKELY REPEATED - FREE
+                </h2>
+                <span className="px-2.5 py-1 rounded-full bg-[#B45309] text-white text-[10px] font-black shrink-0">
+                  HIGH CHANCE
+                </span>
+              </div>
 
               <ul className="space-y-2 mb-5">
-                {['180 Questions', '2 Hours', 'Real JAMB Experience'].map((item) => (
+                {[
+                  '40 Questions (10 per subject)',
+                  '30 Minutes Timed',
+                  'Only high-repeat topics JAMB asks every year'
+                ].map((item) => (
+                  <li key={item} className="flex items-center gap-2.5 text-sm sm:text-base font-semibold text-[#78350F]">
+                    <CheckCircle2 className="w-5 h-5 text-[#B45309] shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <button
+                type="button"
+                onClick={() => handleModeSelect('likely_repeated')}
+                className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#B45309] hover:bg-[#92400E] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+              >
+                START LIKELY REPEATED
+              </button>
+            </div>
+
+            {/* Mode 3: CBT MOCK MODE - MASTER */}
+            <div className="rounded-[1.75rem] bg-[#AFCBFF] border border-[#8EB4FB] p-5 sm:p-6 shadow-sm">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="text-xl sm:text-2xl font-black text-[#0A1D4E] tracking-tight">
+                  CBT MOCK - {masterPriceDisplay}
+                </h2>
+                <span className="px-2.5 py-1 rounded-full bg-white/80 text-[#0A1D4E] text-[11px] font-black shrink-0">
+                  REAL JAMB
+                </span>
+              </div>
+
+              <ul className="space-y-2 mb-5">
+                {[
+                  '180 Questions (English 60, Others 40 each)',
+                  '2 Hours Timed',
+                  'Result & full review at the end'
+                ].map((item) => (
                   <li key={item} className="flex items-center gap-2.5 text-sm sm:text-base font-semibold text-[#13295E]">
                     <CheckCircle2 className="w-5 h-5 text-[#223E80] shrink-0" />
                     <span>{item}</span>
@@ -773,7 +845,7 @@ export const ExamSimulator: React.FC<{
                 onClick={() => handleModeSelect('master')}
                 className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#0A49C6] hover:bg-[#083BA3] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
               >
-                {isMasterPaid ? 'START EXAM' : `PAY ${masterPriceDisplay} TO START`}
+                {isMasterPaid ? 'START CBT MOCK' : `PAY ${masterPriceDisplay} TO START`}
               </button>
             </div>
           </div>
@@ -1760,9 +1832,15 @@ export const ExamSimulator: React.FC<{
   }
 
   if (view === 'instructions') {
-    const totalQuestionsCount = mode === 'beginner' ? 20 : 180;
-    const englishQuestionsCount = mode === 'beginner' ? 5 : 60;
-    const othersQuestionsCount = mode === 'beginner' ? 5 : 40;
+    const totalQuestionsCount = mode === 'practice' ? 20 : mode === 'likely_repeated' ? 40 : 180;
+    const englishQuestionsCount = mode === 'practice' ? 5 : mode === 'likely_repeated' ? 10 : 60;
+    const othersQuestionsCount = mode === 'practice' ? 5 : mode === 'likely_repeated' ? 10 : 40;
+    const timeSummary =
+      mode === 'practice'
+        ? 'No Timer — instant Explanation & Speed Tactic per answer'
+        : mode === 'likely_repeated'
+        ? '30 Minutes — 🔥 Likely Repeated High-Chance Topics'
+        : '2 Hours (CBT Mock) — Result shown after Submit';
 
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
@@ -1807,9 +1885,7 @@ export const ExamSimulator: React.FC<{
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>
-                    Time • 2 Hours (Master) or 30 Minutes (Beginner)
-                  </span>
+                  <span>Time • {timeSummary}</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
@@ -1924,11 +2000,28 @@ export const ExamSimulator: React.FC<{
 
                 <div className="text-right">
                   <p className="text-xs font-extrabold text-[#1A1363] leading-none">
-                    Time Remaining
+                    {mode === 'practice' ? 'Practice Pace' : 'Time Remaining'}
                   </p>
-                  <div className={`inline-flex items-center gap-1.5 mt-1 text-lg sm:text-xl font-black tabular-nums ${timeLeft < 300 ? 'text-rose-600' : 'text-[#5B21B6]'}`}>
-                    <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
-                    <span>{formatTime(timeLeft)}</span>
+                  <div
+                    className={`inline-flex items-center gap-1.5 mt-1 text-lg sm:text-xl font-black tabular-nums ${
+                      mode === 'practice'
+                        ? 'text-emerald-700'
+                        : timeLeft < 300
+                        ? 'text-rose-600'
+                        : 'text-[#5B21B6]'
+                    }`}
+                  >
+                    {mode === 'practice' ? (
+                      <>
+                        <InfinityIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+                        <span>No Timer</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+                        <span>{formatTime(timeLeft)}</span>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1940,6 +2033,27 @@ export const ExamSimulator: React.FC<{
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
+
+              {/* Topic, Difficulty & Likely Repeated Tags */}
+              {(activeQuestion.likelyRepeated || activeQuestion.topic || activeQuestion.difficulty) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {activeQuestion.likelyRepeated && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-black">
+                      {activeQuestion.likelyRepeatedTag || LIKELY_REPEATED_TAG}
+                    </span>
+                  )}
+                  {activeQuestion.topic && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-purple-100 border border-purple-200 text-[#4C1D95] text-[11px] font-extrabold">
+                      Topic: {activeQuestion.topic}
+                    </span>
+                  )}
+                  {activeQuestion.difficulty && (
+                    <span className="inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">
+                      {activeQuestion.difficulty}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Question Text */}
               <h3 className="text-lg sm:text-2xl font-black text-slate-950 leading-snug pt-1">
@@ -1993,17 +2107,17 @@ export const ExamSimulator: React.FC<{
                 })}
               </div>
 
-              {/* Instant Explanation in Beginner Mode */}
+              {/* Instant Explanation + Speed Tactic in Practice Mode */}
               <AnimatePresence>
                 {showFeedback && lastAnswerStatus && (
                   <motion.div
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`p-4 sm:p-5 rounded-2xl border ${
+                    className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${
                       lastAnswerStatus.isCorrect ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-1.5">
+                    <div className="flex items-center gap-2">
                       {lastAnswerStatus.isCorrect ? (
                         <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                       ) : (
@@ -2017,9 +2131,17 @@ export const ExamSimulator: React.FC<{
                         {lastAnswerStatus.isCorrect ? 'Correct!' : 'Not quite right'}
                       </h4>
                     </div>
-                    <p className="text-sm text-slate-700 leading-relaxed mb-3">
+                    <p className="text-sm text-slate-700 leading-relaxed">
                       {lastAnswerStatus.explanation}
                     </p>
+                    {lastAnswerStatus.speedTactic && (
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2">
+                        <Zap className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <p className="text-xs sm:text-sm font-bold text-amber-950 leading-snug">
+                          Speed Tactic: {lastAnswerStatus.speedTactic}
+                        </p>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -2314,7 +2436,11 @@ export const ExamSimulator: React.FC<{
                           </span>
                         ) : (
                           <span className="px-2.5 py-1 rounded-full text-xs font-extrabold bg-slate-100 text-slate-600">
-                            {item.mode === 'master' ? 'Master' : 'Beginner'}
+                            {item.mode === 'master'
+                              ? 'CBT Mock'
+                              : item.mode === 'likely_repeated'
+                              ? 'Likely Repeated'
+                              : 'Practice'}
                           </span>
                         )}
                       </div>
@@ -2434,6 +2560,28 @@ export const ExamSimulator: React.FC<{
                   : 'Good! Practice again to reach 300+ 💪'}
               </p>
             </div>
+
+            {/* Likely Repeated Topics Banner */}
+            {(mode === 'likely_repeated' || currentExamSubjects.some(s => s.questions.some(q => q.likelyRepeated))) && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 flex items-center justify-between gap-2">
+                <p className="text-xs sm:text-sm font-black text-amber-950 leading-snug">
+                  🔥 {mode === 'likely_repeated'
+                    ? 'You practiced 20 Likely Repeated Topics that JAMB asks every year'
+                    : `Includes ${new Set(currentExamSubjects.flatMap(s => s.questions.filter(q => q.likelyRepeated && q.topic).map(q => q.topic))).size} Likely Repeated JAMB Topics`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentSubjectIndex(0);
+                    setCurrentQuestionIndex(0);
+                    setView('corrections');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                >
+                  Review Answers
+                </button>
+              </div>
+            )}
 
             {/* Exact 3 Requested Action Buttons */}
             <div className="space-y-2.5 pt-1">
@@ -2563,14 +2711,22 @@ export const ExamSimulator: React.FC<{
                 })}
               </div>
 
-              <div className="p-6 bg-sky-50 border border-sky-200 rounded-2xl">
-                <div className="flex items-center gap-2 mb-2">
+              <div className="p-6 bg-sky-50 border border-sky-200 rounded-2xl space-y-3">
+                <div className="flex items-center gap-2">
                   <HelpCircle className="w-5 h-5 text-sky-700" />
                   <h4 className="text-sm font-black text-[#0A1D4E]">Explanation</h4>
                 </div>
                 <p className="text-sm text-slate-700 leading-relaxed">
                   {activeQuestion.explanation}
                 </p>
+                {activeQuestion.speedTactic && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2">
+                    <Zap className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="text-xs sm:text-sm font-bold text-amber-950 leading-snug">
+                      Speed Tactic: {activeQuestion.speedTactic}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 

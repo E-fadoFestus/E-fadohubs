@@ -313,7 +313,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   initialMode = 'seminar',
   seminarTopic = 'Maths Speed Tactics',
   seminarDate = 'Saturday 10am',
-  seminarTeacher = 'Dr. Sarah',
+  seminarTeacher = 'EFADO - Facilitator',
   onPaymentSuccess
 }) => {
   const { selectedCurrency } = useCurrency();
@@ -331,6 +331,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   const [otherGateway, setOtherGateway] = useState<'flutterwave' | 'opay'>('flutterwave');
 
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [ngnWalletBalance, setNgnWalletBalance] = useState<number | null>(null);
   const [loadingWallet, setLoadingWallet] = useState<boolean>(false);
 
   const [payStep, setPayStep] = useState<'form' | 'processing' | 'success'>('form');
@@ -341,7 +342,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
   const [hostedCheckout, setHostedCheckout] = useState<{
-    gateway: 'flutterwave' | 'opay';
+    gateway: 'paystack' | 'flutterwave' | 'opay';
     reference: string;
     url: string;
   } | null>(null);
@@ -375,12 +376,15 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       })}`
     : `${currencyMeta.symbol}---`;
 
-  // Load live Wallet Balance in active currency before paying
+  // Load live Wallet Balance in active currency + NGN fallback before paying
   useEffect(() => {
     let active = true;
     const fetchWalletBalance = async () => {
       if (!auth.currentUser && !user?.uid) {
-        if (active) setWalletBalance(0);
+        if (active) {
+          setWalletBalance(0);
+          setNgnWalletBalance(0);
+        }
         return;
       }
       setLoadingWallet(true);
@@ -395,13 +399,24 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
           });
           const json = await res.json().catch(() => null);
           if (active && json?.success) {
+            const serverNgnBal = Number(
+              json.walletPockets?.NGN ?? json.depositWallet ?? json.mainWallet ?? user?.depositWallet ?? 0
+            );
+            const safeNgn = Number.isFinite(serverNgnBal) ? serverNgnBal : 0;
             const pocketVal =
               json.walletPockets && typeof json.walletPockets[activeCurrencyCode] === 'number'
                 ? json.walletPockets[activeCurrencyCode]
                 : activeCurrencyCode === 'NGN'
-                  ? Number(json.depositWallet ?? json.mainWallet ?? 0)
+                  ? safeNgn
                   : 0;
-            setWalletBalance(Number.isFinite(pocketVal) ? pocketVal : 0);
+            const resolvedActive =
+              activeCurrencyCode === 'NGN' && pocketVal === 0 && (user?.depositWallet ?? 0) > 0
+                ? Number(user?.depositWallet ?? 0)
+                : pocketVal;
+            setWalletBalance(Number.isFinite(resolvedActive) ? resolvedActive : 0);
+            setNgnWalletBalance(
+              safeNgn === 0 && (user?.depositWallet ?? 0) > 0 ? Number(user?.depositWallet ?? 0) : safeNgn
+            );
             setLoadingWallet(false);
             return;
           }
@@ -413,20 +428,38 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       try {
         const uid = auth.currentUser?.uid || user?.uid;
         if (uid) {
-          const pocketSnap = await getDoc(doc(db, 'wallets', uid, activeCurrencyCode, 'depositWallet'));
-          if (pocketSnap.exists()) {
-            const bal = Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0);
-            if (active) setWalletBalance(Number.isFinite(bal) ? bal : 0);
-          } else if (activeCurrencyCode === 'NGN') {
-            const userSnap = await getDoc(doc(db, 'users', uid));
-            const bal = userSnap.exists() ? Number(userSnap.data()?.depositWallet ?? 0) : 0;
-            if (active) setWalletBalance(Number.isFinite(bal) ? bal : 0);
-          } else if (active) {
-            setWalletBalance(0);
+          const [pocketSnap, ngnSnap, userSnap] = await Promise.all([
+            getDoc(doc(db, 'wallets', uid, activeCurrencyCode, 'depositWallet')),
+            activeCurrencyCode === 'NGN'
+              ? Promise.resolve(null)
+              : getDoc(doc(db, 'wallets', uid, 'NGN', 'depositWallet')),
+            getDoc(doc(db, 'users', uid)),
+          ]);
+          const userDocBal = userSnap.exists() ? Number(userSnap.data()?.depositWallet ?? 0) : Number(user?.depositWallet ?? 0);
+          const ngnPocketBal = ngnSnap && ngnSnap.exists()
+            ? Number(ngnSnap.data()?.balance ?? ngnSnap.data()?.depositWallet ?? 0)
+            : 0;
+          const activePocketBal = pocketSnap.exists()
+            ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0)
+            : 0;
+
+          const resolvedNgn = ngnPocketBal > 0 ? ngnPocketBal : userDocBal;
+          const resolvedActive =
+            activeCurrencyCode === 'NGN'
+              ? (activePocketBal > 0 ? activePocketBal : userDocBal)
+              : activePocketBal;
+
+          if (active) {
+            setWalletBalance(Number.isFinite(resolvedActive) ? resolvedActive : 0);
+            setNgnWalletBalance(Number.isFinite(resolvedNgn) ? resolvedNgn : 0);
           }
         }
       } catch {
-        if (active) setWalletBalance(0);
+        const fallbackNgn = Number(user?.depositWallet ?? 0) || 0;
+        if (active) {
+          setWalletBalance(activeCurrencyCode === 'NGN' ? fallbackNgn : 0);
+          setNgnWalletBalance(fallbackNgn);
+        }
       } finally {
         if (active) setLoadingWallet(false);
       }
@@ -436,7 +469,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     return () => {
       active = false;
     };
-  }, [activeCurrencyCode, user?.uid]);
+  }, [activeCurrencyCode, user?.uid, user?.depositWallet]);
 
   const loadPaystackInline = (): Promise<void> =>
     new Promise((resolve, reject) => {
@@ -612,9 +645,12 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
 
   const handleWalletPayNow = async () => {
     if (!validateBeforePay() || !auth.currentUser) return;
-    if (walletBalance !== null && walletBalance < displayAmount) {
+    const canCoverInActive = walletBalance !== null && walletBalance >= displayAmount;
+    const canCoverInNgn = activeCurrencyCode !== 'NGN' && ngnWalletBalance !== null && ngnWalletBalance >= baseNgnAmount;
+
+    if (walletBalance !== null && !canCoverInActive && !canCoverInNgn) {
       setPayError(
-        `Wallet balance (${currencyMeta.symbol}${walletBalance.toLocaleString()}) is less than ${formattedDisplayAmount}. Please fund your wallet or use Paystack.`
+        `Wallet balance (${currencyMeta.symbol}${walletBalance.toLocaleString()}) is less than ${formattedDisplayAmount}. Tap "Pay with Paystack Instead" below or fund your wallet.`
       );
       return;
     }
@@ -644,7 +680,12 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
         throw new Error(extractErrorMessage(data ?? rawText, 'Wallet payment failed.'));
       }
       if (typeof data.newBalance === 'number') {
-        setWalletBalance(data.newBalance);
+        if (data.currency === 'NGN') {
+          setNgnWalletBalance(data.newBalance);
+        }
+        if (data.currency === activeCurrencyCode) {
+          setWalletBalance(data.newBalance);
+        }
       }
       await finalizeJambPaymentSuccess({
         reference: data.reference,
@@ -662,10 +703,26 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   const handlePaystackPayNow = async () => {
     if (!validateBeforePay() || !auth.currentUser) return;
 
+    // If user already opened hosted Paystack checkout tab, verify it and assign their class code
+    if (hostedCheckout && hostedCheckout.gateway === 'paystack') {
+      setPayError(null);
+      setPayStep('processing');
+      try {
+        const token = await auth.currentUser.getIdToken();
+        await enrollAfterGatewayVerification(token, 'paystack', hostedCheckout.reference);
+      } catch (err: any) {
+        setPayError(extractErrorMessage(err, 'Paystack payment is not confirmed yet. Complete payment in the checkout tab first, then tap Verify.'));
+        setPayStep('form');
+      }
+      return;
+    }
+
     setPayStep('processing');
     const paymentRef = `EFD-JAMB-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
     const customerEmail = (user?.email || auth.currentUser.email || `${auth.currentUser.uid}@efado.com`).trim().toLowerCase();
-    const amountInMinorUnits = Math.round(displayAmount * 100);
+    const paystackInlineSupportedCurrencies = new Set(['NGN', 'USD', 'GHS', 'ZAR', 'KES']);
+    const inlineCurrency = paystackInlineSupportedCurrencies.has(activeCurrencyCode) ? activeCurrencyCode : 'NGN';
+    const inlineAmountMinor = Math.round((inlineCurrency === 'NGN' ? baseNgnAmount : displayAmount) * 100);
 
     try {
       const token = await auth.currentUser.getIdToken();
@@ -676,8 +733,8 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       ).trim();
       const pstKey = /^pk_(test|live)_[a-zA-Z0-9_-]+$/.test(rawKey) ? rawKey : '';
 
-      const startHostedPaystackRedirect = async () => {
-        const initRes = await fetch(getBackendUrl('/api/paystack/initialize'), {
+      const startHostedPaystackCheckout = async () => {
+        const initRes = await fetch(getBackendUrl('/api/class-groups/paystack-initialize'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -685,13 +742,20 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
             Authorization: `Bearer ${token}`
           },
           body: JSON.stringify({
-            amount: displayAmount,
-            amount_in_kobo: amountInMinorUnits,
-            currency: activeCurrencyCode
+            minutesPerDay,
+            daysCount,
+            classTime,
+            currency: activeCurrencyCode,
+            mode: initialMode === 'master' ? 'master' : 'seminar',
+            reference: paymentRef,
+            email: customerEmail,
+            studentName: studentName.trim(),
+            studentPhone: studentPhone.trim(),
           })
         });
         const { data: initData, rawText } = await readResponseSafely(initRes);
         const authUrl = initData?.authorization_url || initData?.data?.authorization_url;
+        const initRef = initData?.reference || paymentRef;
         if (!initRes.ok || !authUrl) {
           throw new Error(
             extractErrorMessage(
@@ -704,7 +768,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
           localStorage.setItem(
             'efado_pending_jamb_payment',
             JSON.stringify({
-              reference: initData.reference || paymentRef,
+              reference: initRef,
               mode: initialMode,
               seminarTopic,
               minutesPerDay,
@@ -718,68 +782,69 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
             })
           );
         } catch {}
-        window.location.assign(authUrl);
+        setHostedCheckout({
+          gateway: 'paystack',
+          reference: initRef,
+          url: authUrl,
+        });
+        setPayStep('form');
       };
 
       if (!pstKey) {
-        await startHostedPaystackRedirect();
+        await startHostedPaystackCheckout();
         return;
       }
 
       try {
         await loadPaystackInline();
       } catch {
-        await startHostedPaystackRedirect();
+        await startHostedPaystackCheckout();
         return;
       }
 
       if (!(window as any).PaystackPop || typeof (window as any).PaystackPop.setup !== 'function') {
-        await startHostedPaystackRedirect();
+        await startHostedPaystackCheckout();
         return;
       }
 
-      const handler = (window as any).PaystackPop.setup({
-        key: pstKey,
-        email: customerEmail,
-        amount: amountInMinorUnits,
-        currency: activeCurrencyCode,
-        ref: paymentRef,
-        metadata: {
-          userId: auth.currentUser.uid,
-          studentName: studentName.trim(),
-          studentPhone: studentPhone.trim(),
-          mode: initialMode,
-          minutesPerDay,
-          days: daysCount,
-          classTime,
-          groupId: selectedGroupMeta?.groupId,
-          purpose: initialMode === 'master' ? 'JAMB Master Exam' : `JAMB Seminar (${selectedGroupMeta?.groupId})`
-        },
-        callback: (response: any) => {
-          void (async () => {
-            try {
-              const returnedRef = response?.reference || response?.trxref || paymentRef;
-              const verifyRes = await fetch(
-                getBackendUrl(`/api/paystack/verify?reference=${encodeURIComponent(returnedRef)}`),
-                { headers: { Authorization: `Bearer ${token}` } }
-              );
-              const { data: verifyData, rawText: verifyRaw } = await readResponseSafely(verifyRes);
-              if (!verifyRes.ok || !verifyData?.success) {
-                throw new Error(extractErrorMessage(verifyData ?? verifyRaw, 'Payment check did not pass.'));
+      try {
+        const handler = (window as any).PaystackPop.setup({
+          key: pstKey,
+          email: customerEmail,
+          amount: inlineAmountMinor,
+          currency: inlineCurrency,
+          ref: paymentRef,
+          metadata: {
+            userId: auth.currentUser.uid,
+            studentName: studentName.trim(),
+            studentPhone: studentPhone.trim(),
+            mode: initialMode,
+            minutesPerDay,
+            days: daysCount,
+            classTime,
+            groupId: selectedGroupMeta?.groupId,
+            purpose: initialMode === 'master' ? 'jamb_class_enrollment' : `JAMB Seminar (${selectedGroupMeta?.groupId})`
+          },
+          callback: (response: any) => {
+            void (async () => {
+              try {
+                const returnedRef = response?.reference || response?.trxref || paymentRef;
+                await enrollAfterGatewayVerification(token, 'paystack', returnedRef);
+              } catch (cbErr: any) {
+                setPayError(extractErrorMessage(cbErr, 'Payment check failed. Please try again.'));
+                setPayStep('form');
               }
-              await enrollAfterGatewayVerification(token, 'paystack', returnedRef);
-            } catch (cbErr: any) {
-              setPayError(extractErrorMessage(cbErr, 'Payment check failed. Please try again.'));
-              setPayStep('form');
-            }
-          })();
-        },
-        onClose: () => {
-          setPayStep('form');
-          setPayError('Payment window was closed before finishing.');
-        }
-      });
-      handler.openIframe();
+            })();
+          },
+          onClose: () => {
+            setPayStep('form');
+            setPayError('Payment window was closed before finishing.');
+          }
+        });
+        handler.openIframe();
+      } catch {
+        await startHostedPaystackCheckout();
+      }
     } catch (err: any) {
       setPayError(extractErrorMessage(err, 'Could not start Paystack payment.'));
       setPayStep('form');
@@ -852,7 +917,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   };
 
   const handleVerifyOtherCheckout = async () => {
-    if (!hostedCheckout || !auth.currentUser || !allThreeSelected) return;
+    if (!hostedCheckout || !auth.currentUser || !allThreeSelected || hostedCheckout.gateway === 'paystack') return;
     setPayError(null);
     setPayStep('processing');
     try {
@@ -986,7 +1051,11 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       );
     }
 
-    const walletHasEnough = walletBalance !== null && pricingInfo !== null && walletBalance >= displayAmount;
+    const walletHasEnough =
+      walletBalance !== null &&
+      pricingInfo !== null &&
+      (walletBalance >= displayAmount ||
+        (activeCurrencyCode !== 'NGN' && ngnWalletBalance !== null && ngnWalletBalance >= baseNgnAmount));
 
     return (
       <div className="fixed inset-0 z-[130] bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col overflow-y-auto">
@@ -1284,8 +1353,42 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               </div>
 
               {paymentMethod === 'wallet' && pricingInfo && walletBalance !== null && !walletHasEnough && (
-                <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-                  Your {activeCurrencyCode} Wallet Balance ({currencyMeta.symbol}{walletBalance.toLocaleString()}) is below {formattedDisplayAmount}. Choose Paystack or fund your Wallet.
+                <div className="px-3.5 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold space-y-2">
+                  <p>
+                    Your {activeCurrencyCode} Wallet Balance ({currencyMeta.symbol}{walletBalance.toLocaleString()}) is below {formattedDisplayAmount}.
+                    {activeCurrencyCode !== 'NGN' && ngnWalletBalance !== null && (
+                      <span> (Main NGN Wallet: ₦{ngnWalletBalance.toLocaleString()} / Needed: ₦{baseNgnAmount.toLocaleString()})</span>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod('paystack');
+                      setHostedCheckout(null);
+                      setPayError(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs font-black cursor-pointer"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Pay with Paystack Instead</span>
+                  </button>
+                </div>
+              )}
+
+              {paymentMethod === 'paystack' && hostedCheckout && hostedCheckout.gateway === 'paystack' && (
+                <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-3.5 space-y-2.5">
+                  <p className="text-xs font-bold text-[#0A1D4E]">
+                    Step 1: Open Paystack checkout in a new tab and complete payment. Step 2: Tap Verify Payment &amp; Get Class Code below.
+                  </p>
+                  <a
+                    href={hostedCheckout.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs font-black flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Open PAYSTACK Checkout</span>
+                  </a>
                 </div>
               )}
 
@@ -1361,7 +1464,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                   ? 'SELECT HOURS, DAYS & TIME TO PAY'
                   : paymentMethod === 'wallet'
                     ? `PAY ${formattedDisplayAmount} FROM WALLET`
-                    : paymentMethod === 'other' && hostedCheckout
+                    : hostedCheckout && hostedCheckout.gateway === (paymentMethod === 'paystack' ? 'paystack' : otherGateway)
                       ? 'VERIFY PAYMENT & GET CLASS CODE'
                       : `PAY ${formattedDisplayAmount} NOW`}
             </button>

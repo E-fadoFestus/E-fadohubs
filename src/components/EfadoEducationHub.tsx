@@ -543,7 +543,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   ];
 
   return (
-    <div className="min-h-screen bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
+    <div className="fixed inset-0 z-[55] overflow-y-auto bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
       {/* Minimal Clean Top Bar */}
       <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-1 flex flex-wrap items-center justify-between gap-2">
         <button

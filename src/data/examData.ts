@@ -21,14 +21,11 @@ import { musicQuestions } from './questions/music';
 import { yorubaQuestions } from './questions/yoruba';
 import { economicsQuestions } from './questions/economics';
 
+import { LIKELY_REPEATED_TAG, Question } from './questionTypes';
+
 // --- Types ---
-export interface Question {
-  id: number;
-  text: string;
-  options: string[];
-  correctAnswer: number;
-  explanation: string;
-}
+export { LIKELY_REPEATED_TAG };
+export type { Question };
 
 export interface Subject {
   id: string;

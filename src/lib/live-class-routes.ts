@@ -8,7 +8,7 @@ const TEACHER_ADMIN_EMAILS = new Set([
 ]);
 
 const DEFAULT_SEMINARS: Record<string, { topic: string; teacherName: string }> = {
-  sem_maths: { topic: 'Maths Speed Tactics', teacherName: 'Dr. Sarah' },
+  sem_maths: { topic: 'Maths Speed Tactics', teacherName: 'EFADO - Facilitator' },
   sem_physics: { topic: 'Physics Motion Basics', teacherName: 'Engr. Musa' },
   sem_english: { topic: 'English Comprehension Tips', teacherName: 'Prof. Ade' },
 };
