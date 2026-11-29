@@ -20,6 +20,7 @@ import { literatureQuestions } from './questions/literature';
 import { musicQuestions } from './questions/music';
 import { yorubaQuestions } from './questions/yoruba';
 import { economicsQuestions } from './questions/economics';
+import { governmentQuestions } from './questions/government';
 
 import { LIKELY_REPEATED_TAG, Question } from './questionTypes';
 
@@ -44,6 +45,7 @@ const BASE_SUBJECTS: Subject[] = [
   { id: 'physics', name: 'Physics', questions: physicsQuestions },
   { id: 'mathematics', name: 'Mathematics', questions: mathematicsQuestions },
   { id: 'economics', name: 'Economics', questions: economicsQuestions },
+  { id: 'government', name: 'Government', questions: governmentQuestions },
   { id: 'geography', name: 'Geography', questions: geographyQuestions },
   { id: 'history', name: 'History', questions: historyQuestions },
   { id: 'computer', name: 'Computer Studies', questions: computerQuestions },
