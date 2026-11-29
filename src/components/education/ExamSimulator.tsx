@@ -47,7 +47,10 @@ import {
   BarChart3,
   Check,
   Lightbulb,
-  ClipboardList
+  ClipboardList,
+  Tag,
+  CornerUpLeft,
+  CornerUpRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { JambPaymentPortal } from './JambPaymentPortal';
@@ -1845,93 +1848,129 @@ export const ExamSimulator: React.FC<{
       .slice(0, currentSubjectIndex)
       .reduce((sum, s) => sum + s.questions.length, 0);
     const globalQuestionNumber = questionsBeforeActiveSubject + currentQuestionIndex + 1;
+    const progressPct = totalQuestionsInExam > 0 ? Math.min(100, Math.round((globalQuestionNumber / totalQuestionsInExam) * 100)) : 0;
+    const totalAnsweredCount = currentExamSubjects.reduce(
+      (sum, s) => sum + Object.keys(userAnswers[s.id] || {}).length,
+      0
+    );
 
     const getShortSubjectLabel = (name: string) => {
       const lower = name.toLowerCase();
       if (lower.includes('english')) return 'English';
-      if (lower.includes('mathematics')) return 'Maths';
+      if (lower.includes('mathematics') && !lower.includes('further')) return 'Maths';
       return name;
     };
 
+    let activeClassLabel = '1HR-8AM';
+    let activeClassCode = 'EFADO-1HR-8AM-4821';
+    try {
+      const rawPasses = localStorage.getItem('efado_jamb_seminar_passes_v1');
+      const parsedPasses = rawPasses ? JSON.parse(rawPasses) : [];
+      if (Array.isArray(parsedPasses) && parsedPasses.length > 0 && parsedPasses[0]?.code) {
+        activeClassCode = String(parsedPasses[0].code).trim().toUpperCase();
+        const rawLabel = String(parsedPasses[0].classLabel || parsedPasses[0].groupId || '').trim();
+        if (rawLabel) {
+          activeClassLabel = rawLabel.replace(/^Class\s+/i, '').replace(/^CLASS-/i, '');
+        }
+      }
+    } catch {}
+
     return (
-      <div className="min-h-screen bg-[#F5F9FF] text-[#0A1D4E] flex flex-col overflow-y-auto">
-        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-4">
-          {renderSimulatorHeader('exam')}
-        </div>
+      <div className="min-h-screen bg-gradient-to-b from-[#DCE2F2] via-[#E4E9F6] to-[#D6DDF0] text-[#0A1D4E] flex flex-col overflow-y-auto">
+        {/* Top Deep-Purple Header Matching Phase 3 CBT Exam Design */}
+        <header className="w-full max-w-6xl mx-auto px-2 sm:px-6">
+          <div className="bg-gradient-to-r from-[#521ACE] via-[#4615B9] to-[#340E92] text-white rounded-b-[1.75rem] px-4 sm:px-7 py-3.5 sm:py-4 shadow-lg flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setIsSubmitModalOpen(true)}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-white/90 hover:text-white transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
 
-        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 pb-8 grid grid-cols-1 lg:grid-cols-4 gap-6 flex-grow">
-          {/* Main Question Area — LIGHT white card matching Picture 3 Right Screen */}
-          <div className="lg:col-span-3">
-            <div className="bg-white border border-slate-200 rounded-[2rem] p-5 sm:p-8 shadow-md space-y-5">
-              {/* Top Row: Time Left & Question X of Total */}
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-[#0A1D4E] leading-none">Time Left</p>
-                    <div className="flex items-center gap-1.5 mt-1">
-                      <Timer className="w-5 h-5 text-[#0A1D4E]" />
-                      <span className={`text-xl font-black tabular-nums ${timeLeft < 300 ? 'text-rose-600' : 'text-[#0A1D4E]'}`}>
-                        {formatTime(timeLeft)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white">
+              EFADO CBT Exam
+            </h1>
 
-                <span className="text-sm sm:text-base font-extrabold text-[#0A1D4E] tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm font-bold text-white/95">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="w-4 h-4 text-purple-200 shrink-0" />
+                <span>Class: {activeClassLabel}</span>
+              </span>
+              <span className="hidden sm:inline text-purple-200/60">—</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Tag className="w-4 h-4 text-purple-200 shrink-0" />
+                <span>Code: {activeClassCode}</span>
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* Main 2-Column Content Grid */}
+        <main className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start flex-grow">
+          {/* Left Column: CBT Question Card */}
+          <div className="lg:col-span-8">
+            <div className="bg-white border border-white/80 rounded-[1.75rem] p-5 sm:p-8 shadow-xl space-y-5">
+              <h2 className="text-2xl sm:text-3xl font-black text-[#1A1363] tracking-tight leading-tight">
+                {activeSubject.name} — CBT Exam
+              </h2>
+
+              {/* Question X of Y + Time Remaining */}
+              <div className="flex items-end justify-between gap-3">
+                <span className="text-base sm:text-lg font-black text-[#1A1363] tabular-nums">
                   Question {globalQuestionNumber} of {totalQuestionsInExam}
                 </span>
+
+                <div className="text-right">
+                  <p className="text-xs font-extrabold text-[#1A1363] leading-none">
+                    Time Remaining
+                  </p>
+                  <div className={`inline-flex items-center gap-1.5 mt-1 text-lg sm:text-xl font-black tabular-nums ${timeLeft < 300 ? 'text-rose-600' : 'text-[#5B21B6]'}`}>
+                    <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <span>{formatTime(timeLeft)}</span>
+                  </div>
+                </div>
               </div>
 
-              {/* Subject Tabs Row: English | Maths | Physics | Chemistry */}
-              <div className="flex flex-wrap items-center gap-2">
-                {currentExamSubjects.map((s, idx) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      setCurrentSubjectIndex(idx);
-                      setCurrentQuestionIndex(0);
-                    }}
-                    className={`px-4 py-2 rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
-                      currentSubjectIndex === idx
-                        ? 'bg-[#0066F5] text-white shadow-sm'
-                        : 'bg-[#E5E7EB] text-slate-700 hover:bg-slate-300'
-                    }`}
-                  >
-                    {getShortSubjectLabel(s.name)}
-                  </button>
-                ))}
+              {/* Purple Gradient Progress Bar */}
+              <div className="w-full h-3 rounded-full bg-[#C6CBE0] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] transition-all duration-300"
+                  style={{ width: `${progressPct}%` }}
+                />
               </div>
 
-              {/* Light Blue Question Box */}
-              <div className="bg-[#DCEBFF] rounded-2xl p-5 sm:p-6">
-                <h2 className="text-lg sm:text-2xl font-black text-[#0A1D4E] leading-snug text-center">
-                  {activeQuestion.text}
-                </h2>
-              </div>
+              {/* Question Text */}
+              <h3 className="text-lg sm:text-2xl font-black text-slate-950 leading-snug pt-1">
+                {activeQuestion.text}
+              </h3>
 
-              {/* Options A, B, C, D Big Boxes */}
+              {/* Options A, B, C, D */}
               <div className="grid grid-cols-1 gap-3">
                 {activeQuestion.options.map((opt, idx) => {
+                  const letter = String.fromCharCode(65 + idx);
+                  const cleanOptionText = opt.replace(new RegExp(`^${letter}[.)]\\s*`, 'i'), '');
                   const isCorrectAnswer = activeQuestion.correctAnswer === idx;
                   const isSelected = currentAnswer === idx;
-                  let rowStyle = 'bg-white border-slate-300 text-slate-700 hover:border-sky-400 hover:bg-sky-50/40';
-                  let badgeStyle = 'bg-white border-2 border-slate-300 text-slate-600';
+
+                  let rowStyle = 'bg-white border border-slate-300 text-slate-800 hover:border-[#7C3AED] hover:bg-purple-50/30';
+                  let badgeStyle = 'bg-white border border-slate-400 text-slate-500';
 
                   if (isSelected) {
                     if (showFeedback) {
                       rowStyle = isCorrectAnswer
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
-                        : 'bg-rose-50 border-rose-500 text-rose-950 font-bold';
+                        ? 'bg-emerald-50 border-2 border-emerald-500 text-emerald-950 font-bold'
+                        : 'bg-rose-50 border-2 border-rose-500 text-rose-950 font-bold';
                       badgeStyle = isCorrectAnswer
                         ? 'bg-emerald-600 border-emerald-600 text-white'
                         : 'bg-rose-600 border-rose-600 text-white';
                     } else {
-                      rowStyle = 'bg-[#98C1FF]/45 border-[#0066F5] text-[#0A1D4E] font-bold shadow-sm';
-                      badgeStyle = 'bg-[#DCEBFF] border-2 border-[#0066F5] text-[#0A1D4E]';
+                      rowStyle = 'bg-[#EFE9FC] border border-[#8B5CF6] text-[#1A1363] font-bold shadow-sm';
+                      badgeStyle = 'bg-[#6D28D9] border-[#6D28D9] text-white';
                     }
                   } else if (showFeedback && isCorrectAnswer) {
-                    rowStyle = 'bg-emerald-50 border-emerald-400 text-emerald-950 font-bold';
+                    rowStyle = 'bg-emerald-50 border-2 border-emerald-400 text-emerald-950 font-bold';
                     badgeStyle = 'bg-emerald-600 border-emerald-600 text-white';
                   }
 
@@ -1941,18 +1980,14 @@ export const ExamSimulator: React.FC<{
                       type="button"
                       onClick={() => handleAnswer(idx)}
                       disabled={showFeedback}
-                      className={`flex items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${rowStyle}`}
+                      className={`w-full flex items-center gap-3.5 px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer ${rowStyle}`}
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className={`w-10 h-10 rounded-full flex items-center justify-center font-black text-base shrink-0 ${badgeStyle}`}>
-                          {String.fromCharCode(65 + idx)}
-                        </div>
-                        <span className="text-base sm:text-lg leading-snug">{opt}</span>
-                      </div>
-
-                      {isSelected && !showFeedback && (
-                        <span className="w-3 h-3 rounded-full bg-[#0066F5] shrink-0 mr-1" />
-                      )}
+                      <span className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-black text-xs sm:text-sm shrink-0 ${badgeStyle}`}>
+                        {letter}
+                      </span>
+                      <span className="text-sm sm:text-base font-semibold leading-snug">
+                        {letter}. {cleanOptionText}
+                      </span>
                     </button>
                   );
                 })}
@@ -1964,11 +1999,11 @@ export const ExamSimulator: React.FC<{
                   <motion.div
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`p-5 rounded-2xl border ${
+                    className={`p-4 sm:p-5 rounded-2xl border ${
                       lastAnswerStatus.isCorrect ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 mb-2">
+                    <div className="flex items-center gap-2 mb-1.5">
                       {lastAnswerStatus.isCorrect ? (
                         <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                       ) : (
@@ -1991,110 +2026,116 @@ export const ExamSimulator: React.FC<{
                         setShowFeedback(false);
                         nextQuestion();
                       }}
-                      className="px-6 py-2.5 bg-[#0066F5] text-white rounded-xl font-bold text-sm hover:bg-[#0052CC] transition-all cursor-pointer"
+                      className="px-5 py-2 bg-[#6D28D9] text-white rounded-xl font-bold text-sm hover:bg-[#5B21B6] transition-all cursor-pointer"
                     >
-                      Next
+                      Continue
                     </button>
                   </motion.div>
                 )}
               </AnimatePresence>
 
-              {/* PREVIOUS | NEXT Row */}
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              {/* Bottom 3 Action Buttons: Previous, Next, Submit Exam */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pt-2">
                 <button
                   type="button"
                   onClick={prevQuestion}
-                  className="min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-white hover:bg-slate-50 border-2 border-slate-300 rounded-xl text-sm font-black text-[#0A1D4E] transition-all cursor-pointer"
+                  className="flex-1 min-w-[110px] min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white hover:bg-purple-50 border border-[#6D28D9]/70 text-[#4C1D95] text-sm font-extrabold transition-all cursor-pointer"
                 >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>PREVIOUS</span>
+                  <CornerUpLeft className="w-4 h-4" />
+                  <span>Previous</span>
                 </button>
+
                 <button
                   type="button"
                   onClick={nextQuestion}
-                  className="min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-white hover:bg-slate-50 border-2 border-slate-300 rounded-xl text-sm font-black text-[#0A1D4E] transition-all cursor-pointer"
+                  className="flex-1 min-w-[110px] min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-extrabold shadow-sm transition-all cursor-pointer"
                 >
-                  <span>NEXT</span>
-                  <ChevronRight className="w-4 h-4" />
+                  <CornerUpRight className="w-4 h-4" />
+                  <span>Next</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsSubmitModalOpen(true)}
+                  className="flex-[1.2] min-w-[140px] min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#3B0A8C] hover:bg-[#2E076E] text-white text-sm font-extrabold shadow-md transition-all cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Submit Exam</span>
                 </button>
               </div>
-
-              {/* Full-Width SUBMIT EXAM Button */}
-              <button
-                type="button"
-                onClick={() => setIsSubmitModalOpen(true)}
-                className="w-full min-h-[54px] py-3.5 px-6 bg-[#0066F5] hover:bg-[#0052CC] text-white rounded-2xl font-black text-base sm:text-lg tracking-wide shadow-md active:scale-[0.99] transition-all cursor-pointer"
-              >
-                SUBMIT EXAM
-              </button>
             </div>
           </div>
 
-          {/* Question Numbers Map — Green = Answered, White = Not Answered */}
-          <div className="border border-slate-200 rounded-[2rem] bg-white p-5 shadow-sm overflow-y-auto lg:max-h-[calc(100vh-140px)]">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-black text-[#0A1D4E]">Questions</h3>
-              <button
-                type="button"
-                onClick={() => setShowShortcuts(true)}
-                className="p-2 bg-slate-100 rounded-lg text-slate-600 hover:text-[#0A1D4E] cursor-pointer"
-                aria-label="Keyboard shortcuts"
-              >
-                <Keyboard className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex items-center gap-3 text-[11px] font-bold text-slate-600 mb-4">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-3 h-3 rounded bg-[#0B8A3E] inline-block" /> Answered
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-3 h-3 rounded bg-white border border-slate-300 inline-block" /> Not Answered
-              </span>
-            </div>
-            <div className="space-y-5">
-              {currentExamSubjects.map((s, sIdx) => (
-                <div key={s.id}>
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-xs font-extrabold text-[#0A1D4E]">{getShortSubjectLabel(s.name)}</h4>
-                    <span className="text-xs font-bold text-slate-500">
-                      {Object.keys(userAnswers[s.id] || {}).length}/{s.questions.length}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {s.questions.map((_, qIdx) => {
-                      const isAnswered = userAnswers[s.id]?.[qIdx] !== undefined;
-                      const isActive = currentSubjectIndex === sIdx && currentQuestionIndex === qIdx;
-                      return (
-                        <button
-                          key={qIdx}
-                          type="button"
-                          onClick={() => {
-                            setCurrentSubjectIndex(sIdx);
-                            setCurrentQuestionIndex(qIdx);
-                          }}
-                          className={`h-8 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
-                            isActive
-                              ? 'ring-2 ring-[#0066F5] border-[#0066F5] bg-[#DCEBFF] text-[#0A1D4E]'
-                              : isAnswered
-                              ? 'bg-[#0B8A3E] border-[#0B8A3E] text-white'
-                              : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          {qIdx + 1}
-                        </button>
-                      );
-                    })}
-                  </div>
+          {/* Right Column: Facilitator Card & Instructions */}
+          <aside className="lg:col-span-4 space-y-4">
+            <div className="bg-white border border-white/80 rounded-[1.75rem] p-6 shadow-xl space-y-5">
+              {/* CEO Facilitator Circular Portrait */}
+              <div className="flex flex-col items-center text-center space-y-2.5">
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden border-4 border-[#EDE9FE] shadow-md bg-slate-100">
+                  <img
+                    src="/assets/efado-facilitator.png"
+                    alt="EFADO - Facilitator"
+                    className="w-full h-full object-cover object-top select-none"
+                  />
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
+                <h3 className="text-lg sm:text-xl font-black text-[#4C1D95] leading-tight">
+                  EFADO - Facilitator
+                </h3>
+              </div>
 
-        {/* Submit Modal */}
+              {/* Instructions Box */}
+              <div className="rounded-2xl bg-gradient-to-br from-[#EFE9FC] to-[#E2D6FA] border border-[#DDD6FE] p-4 sm:p-5 space-y-2.5">
+                <div className="flex items-center gap-2 text-[#3B0A8C]">
+                  <ShieldCheck className="w-5 h-5 shrink-0" />
+                  <h4 className="text-sm sm:text-base font-black">Instructions:</h4>
+                </div>
+                <ul className="space-y-1.5 text-xs sm:text-sm font-semibold text-[#1E1B4B] pl-1">
+                  <li>• Answer all questions</li>
+                  <li>• No cheating</li>
+                </ul>
+              </div>
+
+              {/* Subject Switcher & Answered Progress */}
+              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                  <span>Subjects ({totalAnsweredCount}/{totalQuestionsInExam} answered)</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowShortcuts(true)}
+                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                    aria-label="Keyboard shortcuts"
+                  >
+                    <Keyboard className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {currentExamSubjects.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setCurrentSubjectIndex(idx);
+                        setCurrentQuestionIndex(0);
+                      }}
+                      className={`px-2.5 py-2 rounded-xl text-xs font-extrabold truncate transition-all cursor-pointer ${
+                        currentSubjectIndex === idx
+                          ? 'bg-[#6D28D9] text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {getShortSubjectLabel(s.name)} ({Object.keys(userAnswers[s.id] || {}).length}/{s.questions.length})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </aside>
+        </main>
+
+        {/* Submit / Time Up Modals */}
         <AnimatePresence>
           {isAutoSubmitting && (
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -2102,49 +2143,49 @@ export const ExamSimulator: React.FC<{
             >
               <div className="bg-white rounded-3xl p-8 max-w-sm w-full text-center space-y-4 shadow-2xl">
                 <AlertCircle className="w-12 h-12 text-rose-600 mx-auto" />
-                <h2 className="text-2xl font-black text-[#0A1D4E]">Time Is Up</h2>
+                <h2 className="text-2xl font-black text-[#1A1363]">Time Is Up</h2>
                 <p className="text-sm font-medium text-slate-600">Submitting your answers now...</p>
               </div>
             </motion.div>
           )}
 
           {isSubmitModalOpen && (
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="fixed inset-0 z-[120] flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm"
             >
-              <motion.div 
+              <motion.div
                 initial={{ scale: 0.95, y: 12 }}
                 animate={{ scale: 1, y: 0 }}
                 className="bg-white border border-slate-200 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl"
               >
-                <div className="w-16 h-16 bg-rose-50 rounded-2xl flex items-center justify-center mx-auto mb-5 border border-rose-200">
-                  <AlertCircle className="w-8 h-8 text-rose-600" />
+                <div className="w-16 h-16 bg-purple-50 rounded-2xl flex items-center justify-center mx-auto mb-5 border border-purple-200">
+                  <AlertCircle className="w-8 h-8 text-[#6D28D9]" />
                 </div>
-                <h2 className="text-2xl font-black text-[#0A1D4E] mb-2">Submit Exam?</h2>
+                <h2 className="text-2xl font-black text-[#1A1363] mb-2">Submit Exam?</h2>
                 <p className="text-slate-600 text-sm mb-7 leading-relaxed">
                   Are you ready to submit your answers and see your Result?
                 </p>
-                
+
                 <div className="flex gap-3">
-                  <button 
+                  <button
                     type="button"
                     onClick={() => setIsSubmitModalOpen(false)}
                     className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-sm transition-all cursor-pointer"
                   >
                     Keep Going
                   </button>
-                  <button 
+                  <button
                     type="button"
                     onClick={() => {
                       setView('results');
                       setIsSubmitModalOpen(false);
                     }}
-                    className="flex-1 py-3.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer"
+                    className="flex-1 py-3.5 bg-[#3B0A8C] hover:bg-[#2E076E] text-white rounded-xl font-bold text-sm transition-all shadow-sm cursor-pointer"
                   >
-                    Submit
+                    Submit Exam
                   </button>
                 </div>
               </motion.div>

@@ -912,6 +912,10 @@
       "type": "object",
       "properties": {
         "code": { "type": "string", "maxLength": 64 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "hoursToken": { "type": "string", "maxLength": 16 },
+        "timeToken": { "type": "string", "maxLength": 16 },
         "name": { "type": "string", "maxLength": 120 },
         "phone": { "type": "string", "maxLength": 40 },
         "email": { "type": "string", "maxLength": 160 },
@@ -921,9 +925,86 @@
         "seminarTopic": { "type": "string", "maxLength": 200 },
         "minutesPerDay": { "type": "number" },
         "days": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 32 },
         "lastEnteredAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "paid"]
+    },
+    "ClassGroup": {
+      "title": "Class Group",
+      "description": "Automatically isolated JAMB Seminar Class Group keyed strictly by Hours + Class Time.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "hoursToken": { "type": "string", "maxLength": 16 },
+        "hoursLabel": { "type": "string", "maxLength": 32 },
+        "minutesPerDay": { "type": "number" },
+        "timeToken": { "type": "string", "enum": ["8AM", "2PM", "6PM"] },
+        "timeLabel": { "type": "string", "maxLength": 32 },
+        "memberCount": { "type": "number" },
+        "scheduleCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "classLabel"]
+    },
+    "ClassGroupMember": {
+      "title": "Class Group Member",
+      "description": "Paid student enrollment strictly bound to one Hours+Time Class Group.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "hoursToken": { "type": "string", "maxLength": 16 },
+        "minutesPerDay": { "type": "number" },
+        "timeToken": { "type": "string", "enum": ["8AM", "2PM", "6PM"] },
+        "code": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "days": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack", "other"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "groupId", "code", "userId"]
+    },
+    "ClassGroupSchedule": {
+      "title": "Class Group Schedule",
+      "description": "REACH Facilitation schedule strictly targeting one Class Group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "startTime": { "type": "string", "maxLength": 32 },
+        "endTime": { "type": "string", "maxLength": 32 },
+        "topic": { "type": "string", "maxLength": 200 },
+        "meetingLink": { "type": "string", "maxLength": 500 },
+        "facilitatorName": { "type": "string", "maxLength": 120 },
+        "facilitatorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "groupId", "date", "startTime", "endTime", "topic"]
+    },
+    "ClassGroupMessage": {
+      "title": "Class Group Chat Message",
+      "description": "In-app group chat message isolated per Class Group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["student", "teacher", "system"] },
+        "type": { "type": "string", "enum": ["text", "schedule"] },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "groupId", "senderName", "text", "createdAtMs"]
     }
   },
   "firestore": {
@@ -1146,6 +1227,26 @@
     "/jamb_seminar_passes/{code}": {
       "schema": "JambSeminarPass",
       "description": "Verified seminar entry codes and attendance status."
+    },
+    "/class_groups/{groupId}": {
+      "schema": "ClassGroup",
+      "description": "Automatic JAMB seminar class groups keyed by Hours+Time."
+    },
+    "/class_groups/{groupId}/members/{memberId}": {
+      "schema": "ClassGroupMember",
+      "description": "Students enrolled in a specific Class Group."
+    },
+    "/class_groups/{groupId}/schedules/{scheduleId}": {
+      "schema": "ClassGroupSchedule",
+      "description": "Facilitator schedules belonging exclusively to one Class Group."
+    },
+    "/class_groups/{groupId}/messages/{messageId}": {
+      "schema": "ClassGroupMessage",
+      "description": "In-app Group Chat messages belonging exclusively to one Class Group."
+    },
+    "/student_schedules/{userId}/items/{scheduleId}": {
+      "schema": "ClassGroupSchedule",
+      "description": "Per-student My Schedule items delivered from their enrolled Class Group."
     }
   }
 }

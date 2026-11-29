@@ -59,17 +59,23 @@ import {
   BarChart3,
   FileCheck2,
   Pencil,
-  Cog
+  Cog,
+  Bell,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SUPPORT_EMAILS } from '../constants/businessProfile';
 import { useAI } from '../hooks/useAI';
+import { useClassGroupNotifications } from '../hooks/useClassGroupNotifications';
 import { ExamSimulator } from './education/ExamSimulator';
 import { VendorMarketplace } from './VendorMarketplace';
 import { EfadoMining, AdvertisingMiniCard, MiningMiniCard } from './EfadoMining';
 import { SeminarPortal } from './education/SeminarPortal';
 import { JambDetailedGuide } from './education/JambDetailedGuide';
 import { JambPaymentPortal } from './education/JambPaymentPortal';
+import { FacilitatorDashboard } from './education/FacilitatorDashboard';
+import { StudentClassScheduleView } from './education/StudentClassScheduleView';
+import { isReachFacilitator } from '../constants/classGrouping';
 import { EfadoIntelligenceFeed } from './EfadoIntelligenceFeed';
 import { CurrencySelector } from './CurrencySelector';
 import { ExamCategory } from '../data/examData';
@@ -453,6 +459,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   }, [searchQuery]);
 
   const [comingSoonNotice, setComingSoonNotice] = useState<string | null>(null);
+  const [showStudentScheduleModal, setShowStudentScheduleModal] = useState(false);
+  const [showFacilitatorModal, setShowFacilitatorModal] = useState(false);
+  const { latestAlert, dismissAlert } = useClassGroupNotifications(user?.uid, user?.email);
+  const isFacilitator = isReachFacilitator(user);
 
   const stageOneCards = [
     {
@@ -535,19 +545,77 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   return (
     <div className="min-h-screen bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
       {/* Minimal Clean Top Bar */}
-      <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-1 flex items-center justify-between gap-3">
+      <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-1 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold shadow-sm transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold shadow-sm transition-colors cursor-pointer"
           aria-label="Go Back"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back</span>
         </button>
 
-        <CurrencySelector allowedCodes={['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD']} />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowStudentScheduleModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-sky-200 text-[#0066F5] hover:bg-sky-50 text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>My Schedule</span>
+          </button>
+
+          {isFacilitator && (
+            <button
+              type="button"
+              onClick={() => setShowFacilitatorModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Facilitator</span>
+            </button>
+          )}
+
+          <CurrencySelector allowedCodes={['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD']} />
+        </div>
       </header>
+
+      {/* Group-Scoped Real-Time Phone Alert Banner */}
+      {latestAlert && (
+        <div className="w-full max-w-2xl mx-auto px-4 pt-2">
+          <div className="rounded-2xl bg-[#0066F5] text-white px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Bell className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-black">
+                  {latestAlert.groupId}: {latestAlert.topic}
+                </div>
+                <div className="text-[11px] text-sky-100 font-semibold truncate">
+                  {latestAlert.date} · {latestAlert.startTime} - {latestAlert.endTime}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowStudentScheduleModal(true)}
+                className="px-3 py-1.5 rounded-xl bg-white text-[#0066F5] text-xs font-black cursor-pointer"
+              >
+                Open Schedule
+              </button>
+              <button
+                type="button"
+                onClick={dismissAlert}
+                className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer"
+                aria-label="Dismiss schedule alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* STAGE 1 - HUB PAGE */}
       <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-2 pb-6 flex flex-col items-center">
@@ -1062,6 +1130,36 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               </div>
             </motion.div>
           </div>
+        )}
+
+        {/* Student My Schedule & Group Chat Modal */}
+        {showStudentScheduleModal && (
+          <div className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
+            <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden relative">
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-sky-50">
+                <span className="text-sm font-black text-[#0A1D4E]">Student My Schedule &amp; Group Chat</span>
+                <button
+                  type="button"
+                  onClick={() => setShowStudentScheduleModal(false)}
+                  className="p-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  aria-label="Close My Schedule"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 max-h-[82vh] overflow-y-auto">
+                <StudentClassScheduleView user={user} initialSection="schedule" compact />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* REACH Facilitator Dashboard Modal */}
+        {showFacilitatorModal && (
+          <FacilitatorDashboard
+            user={user}
+            onClose={() => setShowFacilitatorModal(false)}
+          />
         )}
       </AnimatePresence>
     </div>

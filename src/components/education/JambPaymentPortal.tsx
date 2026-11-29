@@ -38,16 +38,29 @@ import {
   Trash,
   Sliders,
   TrendingUp,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Calendar,
+  Clock,
+  ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile } from '../../types';
-import { db, auth, collection, onSnapshot, query, where, addDoc, doc, updateDoc, deleteDoc, setDoc } from '../../firebase';
+import { db, auth, collection, onSnapshot, query, where, addDoc, doc, updateDoc, deleteDoc, setDoc, getDoc } from '../../firebase';
 import { ThankYouPage } from '../ThankYouPage';
 import { CurrencySelector } from '../CurrencySelector';
 import { useCurrency } from '../../lib/CurrencyContext';
 import { getBackendUrl } from '../../config/backend';
 import { extractErrorMessage, readResponseSafely } from '../../utils/errorFormat';
+import {
+  CLASS_HOURS_OPTIONS,
+  CLASS_DAYS_OPTIONS,
+  CLASS_TIME_OPTIONS,
+  JAMB_SUPPORTED_CURRENCIES,
+  buildClassGroupMeta,
+  calculateSeminarCurrencyAmount,
+  generateClassCode,
+  type ClassTimeValue,
+} from '../../constants/classGrouping';
 
 export interface JambPaymentSuccessDetails {
   code: string;
@@ -57,6 +70,10 @@ export interface JambPaymentSuccessDetails {
   currency: string;
   minutesPerDay: number;
   days: number;
+  classTime?: ClassTimeValue;
+  groupId?: string;
+  classLabel?: string;
+  paymentMethod?: 'wallet' | 'paystack' | 'other';
   reference: string;
   mode: 'seminar' | 'master';
 }
@@ -281,40 +298,7 @@ const DEFAULT_CANDIDATES = [
   }
 ];
 
-const JAMB_SUPPORTED_CURRENCIES: Record<string, { symbol: string; ngnPerUnit: number }> = {
-  NGN: { symbol: '₦', ngnPerUnit: 1 },
-  USD: { symbol: '$', ngnPerUnit: 1500 },
-  GBP: { symbol: '£', ngnPerUnit: 1900 },
-  EUR: { symbol: '€', ngnPerUnit: 1650 },
-  GHS: { symbol: '₵', ngnPerUnit: 100 },
-  ZAR: { symbol: 'R', ngnPerUnit: 85 },
-  KES: { symbol: 'KSh', ngnPerUnit: 12 },
-  CAD: { symbol: 'C$', ngnPerUnit: 1100 },
-  AUD: { symbol: 'A$', ngnPerUnit: 1000 },
-};
-
-const TIME_OPTIONS = [
-  { minutes: 30, label: '30 Mins' },
-  { minutes: 60, label: '1 Hour' },
-  { minutes: 90, label: '1.5 Hours' },
-  { minutes: 120, label: '2 Hours' },
-  { minutes: 180, label: '3 Hours' },
-];
-
-const DAY_PRESETS = [1, 3, 5, 7, 14, 30];
-
 export const SEMINAR_PASSES_STORAGE_KEY = 'efado_jamb_seminar_passes';
-
-function generateSeminarCode(): string {
-  try {
-    const existingRaw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
-    const existing = existingRaw ? JSON.parse(existingRaw) : [];
-    const nextNum = 45 + (Array.isArray(existing) ? existing.length : 0);
-    return `EFADO-JAMB-${String(nextNum).padStart(4, '0')}`;
-  } catch {
-    return `EFADO-JAMB-${Math.floor(1000 + Math.random() * 9000)}`;
-  }
-}
 
 export const JambPaymentPortal: React.FC<JambPaymentPortalProps> = (props) => {
   if (props.initialMode === 'agent') {
@@ -330,38 +314,129 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   seminarTopic = 'Maths Speed Tactics',
   seminarDate = 'Saturday 10am',
   seminarTeacher = 'Dr. Sarah',
-  initialMinutes = 30,
-  initialDays = 5,
   onPaymentSuccess
 }) => {
   const { selectedCurrency } = useCurrency();
   const activeCurrencyCode = JAMB_SUPPORTED_CURRENCIES[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
   const currencyMeta = JAMB_SUPPORTED_CURRENCIES[activeCurrencyCode];
 
-  const [minutesPerDay, setMinutesPerDay] = useState<number>(initialMinutes);
-  const [daysCount, setDaysCount] = useState<number>(initialDays);
+  // Mandatory 3 selectors start unselected so the user must explicitly choose all 3 before paying
+  const [minutesPerDay, setMinutesPerDay] = useState<number | null>(null);
+  const [daysCount, setDaysCount] = useState<number | null>(null);
+  const [classTime, setClassTime] = useState<ClassTimeValue | null>(null);
+
   const [studentName, setStudentName] = useState<string>(user?.displayName || '');
   const [studentPhone, setStudentPhone] = useState<string>(user?.phoneNumber || '');
+  const [paymentMethod, setPaymentMethod] = useState<'wallet' | 'paystack' | 'other'>('paystack');
+  const [otherGateway, setOtherGateway] = useState<'flutterwave' | 'opay'>('flutterwave');
+
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [loadingWallet, setLoadingWallet] = useState<boolean>(false);
+
   const [payStep, setPayStep] = useState<'form' | 'processing' | 'success'>('form');
   const [payError, setPayError] = useState<string | null>(null);
   const [issuedCode, setIssuedCode] = useState<string>('');
+  const [issuedGroupId, setIssuedGroupId] = useState<string>('');
+  const [issuedClassLabel, setIssuedClassLabel] = useState<string>('');
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
-  // Proportional pricing: ₦500 per 30 mins per day for Seminar; ₦4,000 for Master Exam
-  const baseNgnAmount =
-    initialMode === 'master'
-      ? 4000
-      : Math.max(500, Math.round((minutesPerDay / 30) * 500 * daysCount));
+  const [hostedCheckout, setHostedCheckout] = useState<{
+    gateway: 'flutterwave' | 'opay';
+    reference: string;
+    url: string;
+  } | null>(null);
 
-  const displayAmount =
-    activeCurrencyCode === 'NGN'
-      ? baseNgnAmount
-      : Math.max(1, Math.round((baseNgnAmount / currencyMeta.ngnPerUnit) * 100) / 100);
+  const selectedGroupMeta = buildClassGroupMeta(minutesPerDay, classTime);
+  const allThreeSelected = Boolean(
+    minutesPerDay !== null && daysCount !== null && classTime !== null && selectedGroupMeta
+  );
 
-  const formattedDisplayAmount = `${currencyMeta.symbol}${displayAmount.toLocaleString(undefined, {
-    minimumFractionDigits: activeCurrencyCode === 'NGN' ? 0 : Number.isInteger(displayAmount) ? 0 : 2,
-    maximumFractionDigits: 2
-  })}`;
+  // Preserve exact proportional pricing formula:
+  // ₦500 per 30 mins per day for Seminar; ₦4,000 flat for Master Exam
+  const pricingInfo =
+    minutesPerDay !== null && daysCount !== null
+      ? calculateSeminarCurrencyAmount(
+          minutesPerDay,
+          daysCount,
+          activeCurrencyCode,
+          initialMode === 'master' ? 'master' : 'seminar'
+        )
+      : initialMode === 'master'
+        ? calculateSeminarCurrencyAmount(60, 1, activeCurrencyCode, 'master')
+        : null;
+
+  const displayAmount = pricingInfo?.amount ?? 0;
+  const baseNgnAmount = pricingInfo?.amountNgn ?? 0;
+
+  const formattedDisplayAmount = pricingInfo
+    ? `${currencyMeta.symbol}${displayAmount.toLocaleString(undefined, {
+        minimumFractionDigits: activeCurrencyCode === 'NGN' ? 0 : Number.isInteger(displayAmount) ? 0 : 2,
+        maximumFractionDigits: 2
+      })}`
+    : `${currencyMeta.symbol}---`;
+
+  // Load live Wallet Balance in active currency before paying
+  useEffect(() => {
+    let active = true;
+    const fetchWalletBalance = async () => {
+      if (!auth.currentUser && !user?.uid) {
+        if (active) setWalletBalance(0);
+        return;
+      }
+      setLoadingWallet(true);
+      try {
+        if (auth.currentUser) {
+          const token = await auth.currentUser.getIdToken();
+          const res = await fetch(getBackendUrl('/api/wallet/balance'), {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${token}`
+            }
+          });
+          const json = await res.json().catch(() => null);
+          if (active && json?.success) {
+            const pocketVal =
+              json.walletPockets && typeof json.walletPockets[activeCurrencyCode] === 'number'
+                ? json.walletPockets[activeCurrencyCode]
+                : activeCurrencyCode === 'NGN'
+                  ? Number(json.depositWallet ?? json.mainWallet ?? 0)
+                  : 0;
+            setWalletBalance(Number.isFinite(pocketVal) ? pocketVal : 0);
+            setLoadingWallet(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to Firestore below
+      }
+
+      try {
+        const uid = auth.currentUser?.uid || user?.uid;
+        if (uid) {
+          const pocketSnap = await getDoc(doc(db, 'wallets', uid, activeCurrencyCode, 'depositWallet'));
+          if (pocketSnap.exists()) {
+            const bal = Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0);
+            if (active) setWalletBalance(Number.isFinite(bal) ? bal : 0);
+          } else if (activeCurrencyCode === 'NGN') {
+            const userSnap = await getDoc(doc(db, 'users', uid));
+            const bal = userSnap.exists() ? Number(userSnap.data()?.depositWallet ?? 0) : 0;
+            if (active) setWalletBalance(Number.isFinite(bal) ? bal : 0);
+          } else if (active) {
+            setWalletBalance(0);
+          }
+        }
+      } catch {
+        if (active) setWalletBalance(0);
+      } finally {
+        if (active) setLoadingWallet(false);
+      }
+    };
+
+    fetchWalletBalance();
+    return () => {
+      active = false;
+    };
+  }, [activeCurrencyCode, user?.uid]);
 
   const loadPaystackInline = (): Promise<void> =>
     new Promise((resolve, reject) => {
@@ -383,27 +458,44 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       document.body.appendChild(script);
     });
 
-  const finalizeJambPaymentSuccess = async (reference: string) => {
+  const finalizeJambPaymentSuccess = async (params: {
+    reference: string;
+    code?: string;
+    groupId?: string;
+    classLabel?: string;
+    usedMethod: 'wallet' | 'paystack' | 'other';
+  }) => {
+    if (!selectedGroupMeta || minutesPerDay === null || daysCount === null || !classTime) return;
+
     const cleanName = studentName.trim() || user?.displayName || 'JAMB Student';
     const cleanPhone = studentPhone.trim() || user?.phoneNumber || '';
-    const code = generateSeminarCode();
+    const code =
+      params.code || generateClassCode(selectedGroupMeta.hoursToken, selectedGroupMeta.timeToken);
+    const groupId = params.groupId || selectedGroupMeta.groupId;
+    const classLabel = params.classLabel || selectedGroupMeta.classLabel;
     const expiresAt = new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000).toISOString();
 
     const passRecord = {
       code,
+      groupId,
+      classLabel,
+      hoursToken: selectedGroupMeta.hoursToken,
+      timeToken: selectedGroupMeta.timeToken,
+      classTime,
       name: cleanName,
       phone: cleanPhone,
       email: user?.email || '',
       userId: user?.uid || 'guest',
       paid: true,
       mode: initialMode === 'master' ? ('master' as const) : ('seminar' as const),
-      seminarTopic,
+      seminarTopic: `${classLabel} (${seminarTopic})`,
       minutesPerDay,
       days: daysCount,
       amount: displayAmount,
       amountNgn: baseNgnAmount,
       currency: activeCurrencyCode,
-      reference,
+      paymentMethod: params.usedMethod,
+      reference: params.reference,
       createdAt: new Date().toISOString(),
       expiresAt
     };
@@ -411,21 +503,24 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     try {
       const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
       const list = raw ? JSON.parse(raw) : [];
-      const updated = [passRecord, ...(Array.isArray(list) ? list : [])];
-      localStorage.setItem(SEMINAR_PASSES_STORAGE_KEY, JSON.stringify(updated));
+      const existingArr = Array.isArray(list) ? list.filter((x: any) => x?.code !== code) : [];
+      localStorage.setItem(SEMINAR_PASSES_STORAGE_KEY, JSON.stringify([passRecord, ...existingArr]));
     } catch {
       // Ignore storage error
     }
 
     if (auth.currentUser) {
       try {
-        await setDoc(doc(db, 'jamb_seminar_passes', code), passRecord);
+        await setDoc(doc(db, 'jamb_seminar_passes', code), passRecord, { merge: true });
       } catch (err) {
         console.warn('Firestore seminar pass save warning:', err);
       }
     }
 
     setIssuedCode(code);
+    setIssuedGroupId(groupId);
+    setIssuedClassLabel(classLabel);
+    setHostedCheckout(null);
     setPayStep('success');
 
     if (onPaymentSuccess) {
@@ -437,26 +532,135 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
         currency: activeCurrencyCode,
         minutesPerDay,
         days: daysCount,
-        reference,
+        classTime,
+        groupId,
+        classLabel,
+        paymentMethod: params.usedMethod,
+        reference: params.reference,
         mode: initialMode === 'master' ? 'master' : 'seminar'
       });
     }
   };
 
-  const handlePaystackPayNow = async () => {
+  const enrollAfterGatewayVerification = async (
+    token: string,
+    gateway: 'paystack' | 'flutterwave' | 'opay',
+    reference: string
+  ) => {
+    const enrollRes = await fetch(getBackendUrl('/api/class-groups/enroll'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        minutesPerDay,
+        daysCount,
+        classTime,
+        currency: activeCurrencyCode,
+        mode: initialMode === 'master' ? 'master' : 'seminar',
+        gateway,
+        reference,
+        studentName: studentName.trim() || user?.displayName || 'JAMB Student',
+        studentPhone: studentPhone.trim()
+      })
+    });
+    const { data: enrollData, rawText: enrollRaw } = await readResponseSafely(enrollRes);
+    if (!enrollRes.ok || !enrollData?.success || !enrollData?.code) {
+      throw new Error(
+        extractErrorMessage(
+          enrollData ?? enrollRaw,
+          'Payment was verified, but class grouping failed. Please contact support with your reference.'
+        )
+      );
+    }
+
+    await finalizeJambPaymentSuccess({
+      reference,
+      code: enrollData.code,
+      groupId: enrollData.groupId,
+      classLabel: enrollData.classLabel,
+      usedMethod: gateway === 'paystack' ? 'paystack' : 'other'
+    });
+  };
+
+  const validateBeforePay = (): boolean => {
     setPayError(null);
+    if (minutesPerDay === null || daysCount === null || classTime === null || !selectedGroupMeta) {
+      const missing: string[] = [];
+      if (minutesPerDay === null) missing.push('Hours Per Day');
+      if (daysCount === null) missing.push('Number of Days');
+      if (classTime === null) missing.push('Class Time');
+      setPayError(`Please select ${missing.join(', ')} before you pay.`);
+      return false;
+    }
     if (!studentName.trim()) {
       setPayError('Please enter your full name.');
-      return;
+      return false;
     }
     if (!studentPhone.trim() || studentPhone.replace(/\D/g, '').length < 7) {
       setPayError('Please enter your phone number.');
-      return;
+      return false;
     }
     if (!auth.currentUser) {
-      setPayError('Please sign in first to pay with Paystack.');
+      setPayError('Please sign in first to complete your payment.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleWalletPayNow = async () => {
+    if (!validateBeforePay() || !auth.currentUser) return;
+    if (walletBalance !== null && walletBalance < displayAmount) {
+      setPayError(
+        `Wallet balance (${currencyMeta.symbol}${walletBalance.toLocaleString()}) is less than ${formattedDisplayAmount}. Please fund your wallet or use Paystack.`
+      );
       return;
     }
+
+    setPayStep('processing');
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(getBackendUrl('/api/class-groups/pay-wallet'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          minutesPerDay,
+          daysCount,
+          classTime,
+          currency: activeCurrencyCode,
+          mode: initialMode === 'master' ? 'master' : 'seminar',
+          studentName: studentName.trim(),
+          studentPhone: studentPhone.trim()
+        })
+      });
+      const { data, rawText } = await readResponseSafely(res);
+      if (!res.ok || !data?.success) {
+        throw new Error(extractErrorMessage(data ?? rawText, 'Wallet payment failed.'));
+      }
+      if (typeof data.newBalance === 'number') {
+        setWalletBalance(data.newBalance);
+      }
+      await finalizeJambPaymentSuccess({
+        reference: data.reference,
+        code: data.code,
+        groupId: data.groupId,
+        classLabel: data.classLabel,
+        usedMethod: 'wallet'
+      });
+    } catch (err: any) {
+      setPayError(extractErrorMessage(err, 'Could not complete Wallet payment.'));
+      setPayStep('form');
+    }
+  };
+
+  const handlePaystackPayNow = async () => {
+    if (!validateBeforePay() || !auth.currentUser) return;
 
     setPayStep('processing');
     const paymentRef = `EFD-JAMB-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
@@ -505,6 +709,8 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               seminarTopic,
               minutesPerDay,
               days: daysCount,
+              classTime,
+              groupId: selectedGroupMeta?.groupId,
               name: studentName.trim(),
               phone: studentPhone.trim(),
               amount: displayAmount,
@@ -545,7 +751,9 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
           mode: initialMode,
           minutesPerDay,
           days: daysCount,
-          purpose: initialMode === 'master' ? 'JAMB Master Exam' : `JAMB Seminar (${seminarTopic})`
+          classTime,
+          groupId: selectedGroupMeta?.groupId,
+          purpose: initialMode === 'master' ? 'JAMB Master Exam' : `JAMB Seminar (${selectedGroupMeta?.groupId})`
         },
         callback: (response: any) => {
           void (async () => {
@@ -559,7 +767,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               if (!verifyRes.ok || !verifyData?.success) {
                 throw new Error(extractErrorMessage(verifyData ?? verifyRaw, 'Payment check did not pass.'));
               }
-              await finalizeJambPaymentSuccess(returnedRef);
+              await enrollAfterGatewayVerification(token, 'paystack', returnedRef);
             } catch (cbErr: any) {
               setPayError(extractErrorMessage(cbErr, 'Payment check failed. Please try again.'));
               setPayStep('form');
@@ -578,7 +786,135 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     }
   };
 
-  const durationLabel = TIME_OPTIONS.find((t) => t.minutes === minutesPerDay)?.label || `${minutesPerDay} Mins`;
+  const handleOtherGatewayInitialize = async () => {
+    if (!validateBeforePay() || !auth.currentUser) return;
+    setPayStep('processing');
+    try {
+      const token = await auth.currentUser.getIdToken();
+      if (otherGateway === 'flutterwave') {
+        const res = await fetch(getBackendUrl('/api/payments/initialize'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            amount: displayAmount,
+            currency: activeCurrencyCode,
+            email: user?.email || auth.currentUser.email || `${auth.currentUser.uid}@efado.com`,
+            userId: auth.currentUser.uid,
+            channel: 'ALL',
+            name: studentName.trim(),
+            phone: studentPhone.trim()
+          })
+        });
+        const { data, rawText } = await readResponseSafely(res);
+        if (!res.ok || !data?.success || !data?.link) {
+          throw new Error(extractErrorMessage(data ?? rawText, 'Could not start Flutterwave checkout.'));
+        }
+        setHostedCheckout({
+          gateway: 'flutterwave',
+          reference: data.tx_ref || data.reference,
+          url: data.link
+        });
+        setPayStep('form');
+      } else {
+        const domain = typeof window !== 'undefined' ? window.location.origin : 'https://e-fado.com';
+        const res = await fetch(getBackendUrl('/api/opay/initialize'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            amount: baseNgnAmount,
+            userId: auth.currentUser.uid,
+            phone: studentPhone.trim(),
+            domain
+          })
+        });
+        const { data, rawText } = await readResponseSafely(res);
+        if (!res.ok || !data?.status || !data?.cashierUrl) {
+          throw new Error(extractErrorMessage(data ?? rawText, 'Could not start OPay checkout.'));
+        }
+        setHostedCheckout({
+          gateway: 'opay',
+          reference: data.reference,
+          url: data.cashierUrl
+        });
+        setPayStep('form');
+      }
+    } catch (err: any) {
+      setPayError(extractErrorMessage(err, 'Could not initialize payment method.'));
+      setPayStep('form');
+    }
+  };
+
+  const handleVerifyOtherCheckout = async () => {
+    if (!hostedCheckout || !auth.currentUser || !allThreeSelected) return;
+    setPayError(null);
+    setPayStep('processing');
+    try {
+      const token = await auth.currentUser.getIdToken();
+      if (hostedCheckout.gateway === 'flutterwave') {
+        const res = await fetch(getBackendUrl('/api/payments/verify'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            tx_ref: hostedCheckout.reference,
+            amount: displayAmount,
+            currency: activeCurrencyCode,
+            userId: auth.currentUser.uid
+          })
+        });
+        const { data, rawText } = await readResponseSafely(res);
+        if (!res.ok || !data?.success) {
+          throw new Error(extractErrorMessage(data ?? rawText, 'Flutterwave payment is not confirmed yet.'));
+        }
+      } else {
+        const params = new URLSearchParams({
+          userId: auth.currentUser.uid,
+          amount: String(baseNgnAmount)
+        });
+        const res = await fetch(
+          getBackendUrl(`/api/opay/status/${encodeURIComponent(hostedCheckout.reference)}?${params.toString()}`),
+          {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${token}`
+            }
+          }
+        );
+        const { data, rawText } = await readResponseSafely(res);
+        if (!res.ok || !data?.status) {
+          throw new Error(extractErrorMessage(data ?? rawText, 'OPay payment is not confirmed yet.'));
+        }
+      }
+      await enrollAfterGatewayVerification(token, hostedCheckout.gateway, hostedCheckout.reference);
+    } catch (err: any) {
+      setPayError(extractErrorMessage(err, 'Could not verify payment yet.'));
+      setPayStep('form');
+    }
+  };
+
+  const handlePayNowClick = () => {
+    if (paymentMethod === 'wallet') {
+      void handleWalletPayNow();
+    } else if (paymentMethod === 'paystack') {
+      void handlePaystackPayNow();
+    } else if (hostedCheckout) {
+      void handleVerifyOtherCheckout();
+    } else {
+      void handleOtherGatewayInitialize();
+    }
+  };
+
+  const durationLabel = selectedGroupMeta?.hoursLabel || (minutesPerDay ? `${minutesPerDay} Mins` : 'Pick Hours');
+  const timeSlotLabel = selectedGroupMeta?.timeLabel || 'Pick Time';
 
   if (payStep === 'success') {
       return (
@@ -595,46 +931,47 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                   <br />
                   Successful!
                 </h1>
-                <p className="text-sm font-medium text-slate-600 mt-2">
-                  Your payment is complete
+                <p className="text-sm font-bold text-[#0A1D4E] mt-2">
+                  Payment Successful. Your Class Code is {issuedCode}. You are in {issuedClassLabel}.
                 </p>
               </div>
 
-              {initialMode === 'seminar' ? (
-                <>
-                  <div className="rounded-2xl border-2 border-dashed border-[#D6B15E] bg-[#FFF8E6] px-4 py-5 space-y-1.5">
-                    <p className="text-xs font-extrabold tracking-wider text-[#6B5B35] uppercase">
-                      YOUR SEMINAR CODE:
-                    </p>
-                    <p className="text-2xl sm:text-3xl font-black text-[#0A1D4E] tracking-wide">
-                      {issuedCode}
-                    </p>
-                  </div>
+              <div className="rounded-2xl border-2 border-dashed border-[#D6B15E] bg-[#FFF8E6] px-4 py-5 space-y-2">
+                <p className="text-xs font-extrabold tracking-wider text-[#6B5B35] uppercase">
+                  YOUR CLASS CODE:
+                </p>
+                <p className="text-2xl sm:text-3xl font-black text-[#0A1D4E] tracking-wide">
+                  {issuedCode}
+                </p>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DCEBFF] text-[#0066F5] text-xs font-black">
+                  <span>Group ID: {issuedGroupId}</span>
+                </div>
+              </div>
 
-                  <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                    Save this code to enter class ({durationLabel} · {daysCount} {daysCount === 1 ? 'Day' : 'Days'})
-                  </p>
+              <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                Save this code to enter class ({durationLabel} · {timeSlotLabel} · {daysCount} {daysCount === 1 ? 'Day' : 'Days'})
+              </p>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(issuedCode);
-                      setCopiedCode(true);
-                      setTimeout(() => setCopiedCode(false), 2500);
-                    }}
-                    className="w-full min-h-[50px] py-3 px-5 rounded-2xl border-2 border-[#0066F5] bg-white hover:bg-sky-50 text-[#0066F5] text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
-                  >
-                    {copiedCode ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
-                    <span>{copiedCode ? 'Copied!' : 'Copy Code'}</span>
-                  </button>
-                </>
-              ) : (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4">
-                  <p className="text-sm font-bold text-emerald-900">
+              {initialMode === 'master' && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                  <p className="text-xs sm:text-sm font-bold text-emerald-900">
                     Master Exam is now unlocked for you!
                   </p>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(issuedCode);
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 2500);
+                }}
+                className="w-full min-h-[50px] py-3 px-5 rounded-2xl border-2 border-[#0066F5] bg-white hover:bg-sky-50 text-[#0066F5] text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                {copiedCode ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                <span>{copiedCode ? 'Copied!' : 'Copy Code'}</span>
+              </button>
 
               <button
                 type="button"
@@ -648,6 +985,8 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
         </div>
       );
     }
+
+    const walletHasEnough = walletBalance !== null && pricingInfo !== null && walletBalance >= displayAmount;
 
     return (
       <div className="fixed inset-0 z-[130] bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col overflow-y-auto">
@@ -664,7 +1003,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
           <CurrencySelector allowedCodes={Object.keys(JAMB_SUPPORTED_CURRENCIES)} />
         </header>
 
-        <main className="flex-1 w-full max-w-md mx-auto px-5 py-4 flex flex-col justify-center">
+        <main className="flex-1 w-full max-w-lg mx-auto px-4 sm:px-5 py-4 flex flex-col justify-center">
           <div className="bg-white rounded-[2rem] border border-sky-100 p-5 sm:p-7 shadow-lg space-y-5">
             <div className="text-center">
               <h1 className="text-2xl sm:text-3xl font-black text-[#0A1D4E] leading-tight">
@@ -677,89 +1016,131 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               )}
             </div>
 
-            {/* Dynamic Time & Days Selection for Seminar */}
-            {initialMode === 'seminar' && (
-              <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-200">
-                <div>
-                  <label className="block text-xs font-extrabold text-[#0A1D4E] mb-1.5">
-                    Pick Class Time (Per Day)
+            {/* MANDATORY 3 PRE-PAYMENT SELECTORS */}
+            <div className="space-y-4 bg-slate-50 rounded-2xl p-4 border border-slate-200">
+              {/* (A) Hours Per Day */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-extrabold text-[#0A1D4E]">
+                    (A) Hours Per Day <span className="text-rose-600">*</span>
                   </label>
-                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                    {TIME_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.minutes}
-                        type="button"
-                        onClick={() => setMinutesPerDay(opt.minutes)}
-                        className={`py-2 px-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                          minutesPerDay === opt.minutes
-                            ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
-                            : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  <span className="text-[11px] font-bold text-[#0066F5]">
+                    {minutesPerDay !== null ? durationLabel : 'Required'}
+                  </span>
                 </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-extrabold text-[#0A1D4E]">
-                      Pick Number of Days
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDaysCount((d) => Math.max(1, d - 1))}
-                        className="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-sm flex items-center justify-center cursor-pointer"
-                        aria-label="Less days"
-                      >
-                        -
-                      </button>
-                      <span className="text-xs font-black text-[#0066F5] min-w-[54px] text-center tabular-nums">
-                        {daysCount} {daysCount === 1 ? 'Day' : 'Days'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setDaysCount((d) => Math.min(30, d + 1))}
-                        className="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-sm flex items-center justify-center cursor-pointer"
-                        aria-label="More days"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {DAY_PRESETS.map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setDaysCount(d)}
-                        className={`py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                          daysCount === d
-                            ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
-                            : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
-                        }`}
-                      >
-                        {d}d
-                      </button>
-                    ))}
-                  </div>
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                  {CLASS_HOURS_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.minutes}
+                      type="button"
+                      onClick={() => {
+                        setMinutesPerDay(opt.minutes);
+                        setPayError(null);
+                      }}
+                      className={`py-2 px-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                        minutesPerDay === opt.minutes
+                          ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
 
-            {/* Total Amount Box matching Picture 3 Left Phone */}
-            <div className="rounded-2xl bg-[#DCEBFF] px-5 py-5 text-center space-y-1">
+              {/* (B) Number of Days */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-extrabold text-[#0A1D4E]">
+                    (B) Number of Days <span className="text-rose-600">*</span>
+                  </label>
+                  <span className="text-[11px] font-bold text-[#0066F5]">
+                    {daysCount !== null ? `${daysCount} ${daysCount === 1 ? 'Day' : 'Days'}` : 'Required'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {CLASS_DAYS_OPTIONS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => {
+                        setDaysCount(d);
+                        setPayError(null);
+                      }}
+                      className={`py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                        daysCount === d
+                          ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                      }`}
+                    >
+                      {d} {d === 1 ? 'Day' : 'Days'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* (C) Class Time */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-extrabold text-[#0A1D4E]">
+                    (C) Class Time <span className="text-rose-600">*</span>
+                  </label>
+                  <span className="text-[11px] font-bold text-[#0066F5]">
+                    {classTime !== null ? timeSlotLabel : 'Required'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CLASS_TIME_OPTIONS.map((slot) => (
+                    <button
+                      key={slot.value}
+                      type="button"
+                      onClick={() => {
+                        setClassTime(slot.value);
+                        setPayError(null);
+                      }}
+                      className={`py-2.5 px-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                        classTime === slot.value
+                          ? 'bg-[#0066F5] border-[#0066F5] text-white shadow-sm'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                      }`}
+                    >
+                      {slot.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live Automatic Group Preview */}
+              <div className="rounded-xl bg-white border border-sky-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-600">Automatic Class Group:</span>
+                {selectedGroupMeta ? (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-[#DCEBFF] text-[#0066F5] text-xs font-black">
+                    {selectedGroupMeta.groupId}
+                  </span>
+                ) : (
+                  <span className="text-xs font-bold text-amber-700">
+                    Pick Hours &amp; Time above
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Total Amount Box */}
+            <div className="rounded-2xl bg-[#DCEBFF] px-5 py-4 text-center space-y-1">
               <p className="text-xs font-extrabold tracking-wider text-[#26467A] uppercase">
                 TOTAL AMOUNT TO PAY
               </p>
-              <p className="text-4xl sm:text-5xl font-black text-[#0A1D4E] tabular-nums">
+              <p className="text-3xl sm:text-4xl font-black text-[#0A1D4E] tabular-nums">
                 {formattedDisplayAmount}
               </p>
-              {initialMode === 'seminar' && (
+              {allThreeSelected && selectedGroupMeta ? (
                 <p className="text-xs font-bold text-[#26467A]">
-                  {durationLabel} × {daysCount} {daysCount === 1 ? 'Day' : 'Days'}
+                  {selectedGroupMeta.hoursLabel} × {daysCount} {daysCount === 1 ? 'Day' : 'Days'} · {selectedGroupMeta.timeLabel}
+                </p>
+              ) : (
+                <p className="text-xs font-bold text-[#26467A]">
+                  Select (A) Hours, (B) Days &amp; (C) Class Time to unlock Pay
                 </p>
               )}
             </div>
@@ -788,22 +1169,178 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               </div>
             </div>
 
-            {/* Payment Method: Paystack Only */}
-            <div>
-              <p className="text-sm font-black text-[#0A1D4E] text-center mb-2">Payment Method</p>
-              <div className="rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3.5 flex items-center gap-3.5">
-                <div className="w-11 h-11 rounded-xl bg-sky-100 text-[#0066F5] flex items-center justify-center shrink-0">
-                  <CreditCard className="w-6 h-6" />
-                </div>
-                <div>
-                  <p className="text-sm font-black text-[#0A1D4E] leading-tight">
-                    Paystack Card / Transfer
-                  </p>
-                  <p className="text-xs font-medium text-slate-500 mt-0.5">
-                    Secure payment via Paystack
-                  </p>
-                </div>
+            {/* 3 Payment Methods: Wallet Balance, Paystack, Other Methods */}
+            <div className="space-y-2.5">
+              <p className="text-sm font-black text-[#0A1D4E] text-center">Choose Payment Method</p>
+
+              <div className="grid grid-cols-1 gap-2">
+                {/* (A) Wallet Balance */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('wallet');
+                    setHostedCheckout(null);
+                    setPayError(null);
+                  }}
+                  className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${
+                    paymentMethod === 'wallet'
+                      ? 'border-[#0066F5] bg-sky-50 shadow-sm'
+                      : 'border-slate-300 bg-slate-50 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Wallet className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-black text-[#0A1D4E] leading-tight">
+                        Wallet Balance
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                        Available:{' '}
+                        <span className="font-black text-emerald-700">
+                          {loadingWallet
+                            ? 'Loading...'
+                            : `${currencyMeta.symbol}${(walletBalance ?? 0).toLocaleString(undefined, {
+                                maximumFractionDigits: 2
+                              })}`}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  {paymentMethod === 'wallet' && (
+                    <span className="px-2 py-0.5 rounded-md bg-[#0066F5] text-white text-[10px] font-black">
+                      Selected
+                    </span>
+                  )}
+                </button>
+
+                {/* (B) Paystack */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('paystack');
+                    setHostedCheckout(null);
+                    setPayError(null);
+                  }}
+                  className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${
+                    paymentMethod === 'paystack'
+                      ? 'border-[#0066F5] bg-sky-50 shadow-sm'
+                      : 'border-slate-300 bg-slate-50 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-sky-100 text-[#0066F5] flex items-center justify-center shrink-0">
+                      <CreditCard className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-black text-[#0A1D4E] leading-tight">
+                        Paystack (Card / Transfer / Bank)
+                      </p>
+                      <p className="text-xs font-medium text-slate-500 mt-0.5">
+                        Instant verification via Paystack
+                      </p>
+                    </div>
+                  </div>
+                  {paymentMethod === 'paystack' && (
+                    <span className="px-2 py-0.5 rounded-md bg-[#0066F5] text-white text-[10px] font-black">
+                      Selected
+                    </span>
+                  )}
+                </button>
+
+                {/* (C) Other Methods */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('other');
+                    setPayError(null);
+                  }}
+                  className={`rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${
+                    paymentMethod === 'other'
+                      ? 'border-[#0066F5] bg-sky-50 shadow-sm'
+                      : 'border-slate-300 bg-slate-50 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-purple-100 text-[#4B00B5] flex items-center justify-center shrink-0">
+                      <Globe className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-black text-[#0A1D4E] leading-tight">
+                        Other Methods (Flutterwave / OPay)
+                      </p>
+                      <p className="text-xs font-medium text-slate-500 mt-0.5">
+                        Global cards, USSD, or OPay transfer
+                      </p>
+                    </div>
+                  </div>
+                  {paymentMethod === 'other' && (
+                    <span className="px-2 py-0.5 rounded-md bg-[#0066F5] text-white text-[10px] font-black">
+                      Selected
+                    </span>
+                  )}
+                </button>
               </div>
+
+              {paymentMethod === 'wallet' && pricingInfo && walletBalance !== null && !walletHasEnough && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                  Your {activeCurrencyCode} Wallet Balance ({currencyMeta.symbol}{walletBalance.toLocaleString()}) is below {formattedDisplayAmount}. Choose Paystack or fund your Wallet.
+                </div>
+              )}
+
+              {paymentMethod === 'other' && (
+                <div className="rounded-2xl border border-purple-200 bg-purple-50/60 p-3 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtherGateway('flutterwave');
+                        setHostedCheckout(null);
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        otherGateway === 'flutterwave'
+                          ? 'bg-[#4B00B5] text-white border-[#4B00B5]'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      Flutterwave
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtherGateway('opay');
+                        setHostedCheckout(null);
+                      }}
+                      className={`py-2 px-3 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        otherGateway === 'opay'
+                          ? 'bg-[#10B981] text-white border-[#10B981]'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      OPay
+                    </button>
+                  </div>
+
+                  {hostedCheckout && (
+                    <div className="rounded-xl bg-white border border-purple-200 p-3 space-y-2">
+                      <p className="text-xs font-bold text-[#0A1D4E]">
+                        Step 1: Open {hostedCheckout.gateway.toUpperCase()} checkout and complete payment.
+                        Step 2: Tap Verify &amp; Get Class Code below.
+                      </p>
+                      <a
+                        href={hostedCheckout.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] text-white text-xs font-black flex items-center justify-center gap-1.5"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                        <span>Open {hostedCheckout.gateway.toUpperCase()} Checkout</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {payError && (
@@ -814,11 +1351,19 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
 
             <button
               type="button"
-              disabled={payStep === 'processing'}
-              onClick={handlePaystackPayNow}
-              className="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] disabled:opacity-60 text-white text-lg font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer"
+              disabled={payStep === 'processing' || !allThreeSelected}
+              onClick={handlePayNowClick}
+              className="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] disabled:bg-slate-300 disabled:text-slate-600 text-white text-base sm:text-lg font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed"
             >
-              {payStep === 'processing' ? 'Opening Paystack...' : 'PAY NOW'}
+              {payStep === 'processing'
+                ? 'Processing Payment...'
+                : !allThreeSelected
+                  ? 'SELECT HOURS, DAYS & TIME TO PAY'
+                  : paymentMethod === 'wallet'
+                    ? `PAY ${formattedDisplayAmount} FROM WALLET`
+                    : paymentMethod === 'other' && hostedCheckout
+                      ? 'VERIFY PAYMENT & GET CLASS CODE'
+                      : `PAY ${formattedDisplayAmount} NOW`}
             </button>
           </div>
         </main>

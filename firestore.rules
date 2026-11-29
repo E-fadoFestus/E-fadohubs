@@ -281,7 +281,7 @@ service cloud.firestore {
     match /email_accounts/{id} { allow read, write: if isAuthenticated(); }
     match /incubator_ideas/{id} { allow read: if true; allow write: if isAuthenticated(); }
     function isValidLiveClassId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
     }
 
     function isValidLiveClassRoom(data) {
@@ -317,6 +317,16 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
+    function isValidClassGroupSchedule(data) {
+      return data.keys().hasAll(['id', 'groupId', 'date', 'startTime', 'endTime', 'topic'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.groupId is string && data.groupId.size() >= 3 && data.groupId.size() <= 64
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 32
+        && data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 32
+        && data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 32
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200;
+    }
+
     match /live_classes/{seminarId} {
       allow read: if true;
       allow create: if isAdmin() && isValidLiveClassId(seminarId) && isValidLiveClassRoom(request.resource.data);
@@ -345,6 +355,51 @@ service cloud.firestore {
           && (request.resource.data.userId == request.auth.uid || isAdmin());
         allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
       }
+    }
+
+    match /class_groups/{groupId} {
+      allow read: if true;
+      allow create, update: if isAuthenticated() && isValidLiveClassId(groupId);
+      allow delete: if isAdmin();
+
+      match /members/{memberId} {
+        allow read: if isAuthenticated();
+        allow create, update: if isAuthenticated()
+          && isValidLiveClassId(groupId)
+          && isValidLiveClassId(memberId)
+          && request.resource.data.groupId == groupId
+          && (request.resource.data.userId == request.auth.uid || isAdmin());
+        allow delete: if isAdmin();
+      }
+
+      match /schedules/{scheduleId} {
+        allow read: if isAuthenticated();
+        allow create, update: if isAdmin()
+          && isValidLiveClassId(groupId)
+          && isValidLiveClassId(scheduleId)
+          && isValidClassGroupSchedule(request.resource.data)
+          && request.resource.data.groupId == groupId;
+        allow delete: if isAdmin();
+      }
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated()
+          && isValidLiveClassId(groupId)
+          && isValidLiveClassId(messageId)
+          && request.resource.data.groupId == groupId
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 1000
+          && (request.resource.data.senderId == request.auth.uid || isAdmin());
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /student_schedules/{userId}/items/{scheduleId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create, update: if isAdmin() && isValidLiveClassId(scheduleId);
+      allow delete: if isAdmin();
     }
 
     match /jamb_seminar_passes/{code} {

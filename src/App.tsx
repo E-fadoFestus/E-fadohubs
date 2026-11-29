@@ -1285,36 +1285,73 @@ function AppContent() {
                 const pending = JSON.parse(pendingJambRaw);
                 const uid = auth.currentUser?.uid || 'guest';
                 const mode = pending?.mode === 'master' ? 'master' : 'seminar';
+                const daysCount = Number(pending?.days) || 5;
+                const minsCount = Number(pending?.minutesPerDay) || 60;
+                const classTime = pending?.classTime || '8AM';
+                let code = `EFADO-1HR-8AM-${Math.floor(1000 + Math.random() * 9000)}`;
+                let groupId = pending?.groupId || 'CLASS-1HR-8AM';
+                let classLabel = `Class ${groupId.replace('CLASS-', '')}`;
+
+                if (token && pending?.classTime) {
+                  try {
+                    const enrollRes = await fetch('/api/class-groups/enroll', {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
+                      },
+                      body: JSON.stringify({
+                        minutesPerDay: minsCount,
+                        daysCount,
+                        classTime,
+                        currency: String(pending?.currency || data.currency || 'NGN'),
+                        mode,
+                        gateway: 'paystack',
+                        reference,
+                        studentName: pending?.name || auth.currentUser?.displayName || 'JAMB Student',
+                        studentPhone: pending?.phone || ''
+                      })
+                    });
+                    const enrollJson = await enrollRes.json().catch(() => null);
+                    if (enrollRes.ok && enrollJson?.success && enrollJson?.code) {
+                      code = enrollJson.code;
+                      groupId = enrollJson.groupId || groupId;
+                      classLabel = enrollJson.classLabel || classLabel;
+                    }
+                  } catch {}
+                }
+
                 if (mode === 'master') {
                   localStorage.setItem(`efado_jamb_master_paid_${uid}`, 'true');
-                } else {
-                  const passesKey = 'efado_jamb_seminar_passes';
-                  const existingRaw = localStorage.getItem(passesKey);
-                  const arr = existingRaw ? JSON.parse(existingRaw) : [];
-                  const safeArr = Array.isArray(arr) ? arr : [];
-                  const code = `EFADO-JAMB-${String(45 + safeArr.length).padStart(4, '0')}`;
-                  const daysCount = Number(pending?.days) || 5;
-                  const passRecord = {
-                    code,
-                    name: pending?.name || auth.currentUser?.displayName || 'JAMB Student',
-                    phone: pending?.phone || '',
-                    email: auth.currentUser?.email || '',
-                    userId: uid,
-                    paid: true,
-                    mode,
-                    seminarTopic: pending?.seminarTopic || 'Maths Speed Tactics',
-                    minutesPerDay: Number(pending?.minutesPerDay) || 30,
-                    days: daysCount,
-                    amount: Number(pending?.amount || data.amount || 0),
-                    currency: String(pending?.currency || data.currency || 'NGN'),
-                    reference,
-                    createdAt: new Date().toISOString(),
-                    expiresAt: new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000).toISOString(),
-                  };
-                  localStorage.setItem(passesKey, JSON.stringify([passRecord, ...safeArr]));
-                  if (auth.currentUser) {
-                    setDoc(doc(db, 'jamb_seminar_passes', code), passRecord).catch(() => {});
-                  }
+                }
+                const passesKey = 'efado_jamb_seminar_passes';
+                const existingRaw = localStorage.getItem(passesKey);
+                const arr = existingRaw ? JSON.parse(existingRaw) : [];
+                const safeArr = Array.isArray(arr) ? arr : [];
+                const passRecord = {
+                  code,
+                  groupId,
+                  classLabel,
+                  classTime,
+                  name: pending?.name || auth.currentUser?.displayName || 'JAMB Student',
+                  phone: pending?.phone || '',
+                  email: auth.currentUser?.email || '',
+                  userId: uid,
+                  paid: true,
+                  mode,
+                  seminarTopic: pending?.seminarTopic || `${classLabel} (Maths Speed Tactics)`,
+                  minutesPerDay: minsCount,
+                  days: daysCount,
+                  amount: Number(pending?.amount || data.amount || 0),
+                  currency: String(pending?.currency || data.currency || 'NGN'),
+                  paymentMethod: 'paystack',
+                  reference,
+                  createdAt: new Date().toISOString(),
+                  expiresAt: new Date(Date.now() + daysCount * 24 * 60 * 60 * 1000).toISOString(),
+                };
+                localStorage.setItem(passesKey, JSON.stringify([passRecord, ...safeArr.filter((x: any) => x?.code !== code)]));
+                if (auth.currentUser) {
+                  setDoc(doc(db, 'jamb_seminar_passes', code), passRecord, { merge: true }).catch(() => {});
                 }
                 localStorage.removeItem('efado_pending_jamb_payment');
               } catch {}

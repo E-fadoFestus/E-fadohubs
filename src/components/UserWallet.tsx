@@ -35,7 +35,8 @@ import {
   RefreshCw,
   ArrowRight,
   Bitcoin,
-  Banknote
+  Banknote,
+  Calendar
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile, Transaction, PaymentMethod } from '../types';
@@ -48,6 +49,7 @@ import { FlutterwaveDeposit } from './FlutterwaveDeposit';
 import { OpayDeposit } from './OpayDeposit';
 import { DirectBankDeposit } from './DirectBankDeposit';
 import { PayPalHostedButton } from './PayPalHostedButton';
+import { StudentClassScheduleView } from './education/StudentClassScheduleView';
 import { db, auth, doc, collection, query, where, onSnapshot } from '../firebase';
 import { FLUTTERWAVE_BANKS } from '../data/flutterwaveBanks';
 import {
@@ -1647,7 +1649,8 @@ export const UserWallet: React.FC<UserWalletProps> = ({
 
         {/* ===================== PAGE 2: MY ACCOUNT PROFILE ===================== */}
         {activeTab === 'profile' && (
-          <form onSubmit={handleSaveProfile} className="space-y-5">
+          <div className="space-y-5">
+            <form onSubmit={handleSaveProfile} className="space-y-5">
             <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-purple-100 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 m-0">
@@ -1657,10 +1660,24 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                   Changes are securely encrypted and automatically update your payout bank
                 </p>
               </div>
-              <div className="bg-purple-50 border border-purple-200 rounded-2xl px-4 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-[#7C3AED]">Total Active Balance</div>
-                <div className="text-base font-extrabold tabular-nums text-slate-900">
-                  {formatBalanceDisplay(totalActiveBalance, 'NGN')}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById('student-my-schedule-section')
+                      ?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0066F5] text-xs font-extrabold cursor-pointer transition-colors"
+                >
+                  <Calendar className="w-4 h-4" />
+                  <span>My Schedule</span>
+                </button>
+                <div className="bg-purple-50 border border-purple-200 rounded-2xl px-4 py-2.5">
+                  <div className="text-[10px] font-bold uppercase text-[#7C3AED]">Total Active Balance</div>
+                  <div className="text-base font-extrabold tabular-nums text-slate-900">
+                    {formatBalanceDisplay(totalActiveBalance, 'NGN')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1999,7 +2016,19 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                 )}
               </button>
             </div>
-          </form>
+            </form>
+
+            {/* 04 Student Profile > My Schedule */}
+            <div id="student-my-schedule-section" className="space-y-2">
+              <div className="flex items-center gap-2 px-1">
+                <span className="px-2.5 py-1 rounded-lg bg-[#0066F5] text-white text-xs font-extrabold">04</span>
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 m-0">
+                  My Schedule &amp; Class Group
+                </h3>
+              </div>
+              <StudentClassScheduleView user={user} initialSection="schedule" />
+            </div>
+          </div>
         )}
 
         {/* ===================== PAGE 3: DEPOSIT FUNDS ===================== */}

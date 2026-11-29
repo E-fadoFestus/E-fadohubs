@@ -97,6 +97,10 @@
       "destination": "/api/live-class-router?action=:action"
     },
     {
+      "source": "/api/class-groups/:path*",
+      "destination": "/api/class-groups-router?__route=/api/class-groups/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

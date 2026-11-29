@@ -20,7 +20,9 @@ import {
   BookOpen,
   Target,
   BarChart3,
-  Puzzle
+  Puzzle,
+  MessageSquare,
+  ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile } from '../../types';
@@ -28,6 +30,14 @@ import { CurrencySelector } from '../CurrencySelector';
 import { useCurrency } from '../../lib/CurrencyContext';
 import { EfadoZoom } from '../EfadoZoom';
 import { JambPaymentPortal, SEMINAR_PASSES_STORAGE_KEY } from './JambPaymentPortal';
+import { FacilitatorDashboard } from './FacilitatorDashboard';
+import { StudentClassScheduleView } from './StudentClassScheduleView';
+import {
+  JAMB_SUPPORTED_CURRENCIES,
+  isReachFacilitator,
+  parseClassCode
+} from '../../constants/classGrouping';
+import { getBackendUrl } from '../../config/backend';
 import { db, doc, getDoc, updateDoc } from '../../firebase';
 
 interface SeminarMaterial {
@@ -59,7 +69,7 @@ const NEXT_SEMINAR: SeminarSession = {
   id: 'sem_maths',
   topic: 'Maths Speed Tactics',
   date: 'Saturday • 10am',
-  teacher: 'Dr. Sarah',
+  teacher: 'EFADO - Facilitator',
   defaultMinutes: 30,
   defaultDays: 5,
   iconType: 'maths',
@@ -98,39 +108,6 @@ const SEMINAR_CURRENCY_MAP: Record<string, { symbol: string; ngnPerUnit: number 
   AUD: { symbol: 'A$', ngnPerUnit: 1000 },
 };
 
-const TeacherPortraitSvg: React.FC = () => (
-  <svg viewBox="0 0 120 135" className="w-24 h-28 sm:w-28 sm:h-32 shrink-0 select-none" aria-hidden="true">
-    {/* Hair bun & back hair */}
-    <circle cx="60" cy="22" r="14" fill="#1F2430" />
-    <ellipse cx="60" cy="48" rx="28" ry="26" fill="#1F2430" />
-    {/* Neck & Shirt */}
-    <rect x="52" y="72" width="16" height="14" rx="6" fill="#D98B5F" />
-    <path d="M26 128 C26 98 38 86 60 86 C82 86 94 98 94 128 Z" fill="#6D57D6" />
-    <path d="M48 86 L60 98 L72 86" fill="none" stroke="#4D3AB5" strokeWidth="3" strokeLinecap="round" />
-    {/* Face */}
-    <ellipse cx="60" cy="52" rx="21" ry="22" fill="#E39D73" />
-    <circle cx="38" cy="53" r="4.5" fill="#E39D73" />
-    <circle cx="82" cy="53" r="4.5" fill="#E39D73" />
-    {/* Hair bangs */}
-    <path d="M39 46 C42 30 78 30 81 46 C74 38 66 37 60 40 C54 37 46 38 39 46 Z" fill="#1F2430" />
-    {/* Glasses */}
-    <circle cx="51" cy="52" r="7.5" fill="#FFFFFF" fillOpacity="0.2" stroke="#1E1B4B" strokeWidth="2.2" />
-    <circle cx="69" cy="52" r="7.5" fill="#FFFFFF" fillOpacity="0.2" stroke="#1E1B4B" strokeWidth="2.2" />
-    <line x1="58.5" y1="52" x2="61.5" y2="52" stroke="#1E1B4B" strokeWidth="2.2" />
-    {/* Eyes & Smile */}
-    <circle cx="51" cy="52" r="2.2" fill="#1E1B4B" />
-    <circle cx="69" cy="52" r="2.2" fill="#1E1B4B" />
-    <path d="M53 63 Q60 69 67 63" fill="none" stroke="#7A2E1D" strokeWidth="2.4" strokeLinecap="round" />
-    {/* Notebook & Pencil */}
-    <rect x="30" y="96" width="32" height="32" rx="4" fill="#4338CA" stroke="#312E81" strokeWidth="2" />
-    <rect x="34" y="98" width="24" height="28" rx="2" fill="#818CF8" fillOpacity="0.35" />
-    <path d="M72 92 L82 114" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" />
-    <circle cx="71" cy="90" r="2" fill="#FDE68A" />
-    <circle cx="38" cy="116" r="6" fill="#E39D73" />
-    <circle cx="78" cy="112" r="5.5" fill="#E39D73" />
-  </svg>
-);
-
 export const SeminarPortal: React.FC<{
   onClose: () => void;
   user: UserProfile;
@@ -142,8 +119,9 @@ export const SeminarPortal: React.FC<{
   const curCode = SEMINAR_CURRENCY_MAP[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
   const curMeta = SEMINAR_CURRENCY_MAP[curCode];
 
-  const [portalMode, setPortalMode] = useState<'learn' | 'resources'>('learn');
+  const [portalMode, setPortalMode] = useState<'learn' | 'resources' | 'schedule' | 'chat'>('learn');
   const [activeTab, setActiveTab] = useState<'materials' | 'agenda' | 'preview'>('materials');
+  const [showFacilitatorDashboard, setShowFacilitatorDashboard] = useState(false);
 
   // Student Seminar & Zoom State
   const [selectedSeminar, setSelectedSeminar] = useState<SeminarSession>(NEXT_SEMINAR);
@@ -174,12 +152,7 @@ export const SeminarPortal: React.FC<{
     teacher: NEXT_SEMINAR.teacher,
   });
 
-  const isTeacher = Boolean(
-    user?.role === 'admin' ||
-      ['efado226@gmail.com', 'efadofestus@gmail.com', 'festdanemh@gmail.com'].includes(
-        (user?.email || '').trim().toLowerCase()
-      )
-  );
+  const isTeacher = isReachFacilitator(user);
 
   // Existing Teacher Resources & Agenda Persistence (Preserved)
   const [materials, setMaterials] = useState<SeminarMaterial[]>(() => {
@@ -314,15 +287,45 @@ export const SeminarPortal: React.FC<{
         } catch {}
       }
 
-      if (!matchedPass && cleanCode === 'EFADO-JAMB-0045') {
+      if (!matchedPass && (cleanCode === 'EFADO-JAMB-0045' || cleanCode === 'EFADO-1HR-8AM-4821')) {
         matchedPass = {
-          code: 'EFADO-JAMB-0045',
+          code: cleanCode,
+          groupId: cleanCode === 'EFADO-1HR-8AM-4821' ? 'CLASS-1HR-8AM' : 'CLASS-30M-8AM',
+          classLabel: cleanCode === 'EFADO-1HR-8AM-4821' ? 'Class 1HR-8AM' : 'Class 30M-8AM',
           paid: true,
           seminarTopic: NEXT_SEMINAR.topic,
-          minutesPerDay: NEXT_SEMINAR.defaultMinutes,
+          minutesPerDay: cleanCode === 'EFADO-1HR-8AM-4821' ? 60 : NEXT_SEMINAR.defaultMinutes,
           days: NEXT_SEMINAR.defaultDays,
           present: true,
         };
+      }
+
+      // Check backend /api/class-groups/verify-code for EFADO-[HOURS]-[TIME]-[4DIGIT] passes
+      if (!matchedPass) {
+        try {
+          const verifyRes = await fetch(getBackendUrl('/api/class-groups/verify-code'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: cleanCode }),
+          });
+          const verifyJson = await verifyRes.json().catch(() => null);
+          if (verifyRes.ok && verifyJson?.valid) {
+            const parsed = parseClassCode(cleanCode);
+            const src = verifyJson.member || verifyJson.pass || {};
+            matchedPass = {
+              code: cleanCode,
+              groupId: verifyJson.groupId || src.groupId || parsed.groupId,
+              classLabel: verifyJson.classLabel || src.classLabel || parsed.classLabel,
+              name: src.studentName || src.name || user?.displayName || 'Student',
+              paid: true,
+              seminarTopic: src.seminarTopic || NEXT_SEMINAR.topic,
+              minutesPerDay: Number(verifyJson.minutesPerDay || src.minutesPerDay || parsed.minutesPerDay || 60),
+              days: Number(src.days || 5),
+              expiresAt: src.expiresAt,
+              present: true,
+            };
+          }
+        } catch {}
       }
 
       if (!matchedPass) {
@@ -341,6 +344,9 @@ export const SeminarPortal: React.FC<{
         return;
       }
 
+      const parsedCodeMeta = parseClassCode(cleanCode);
+      const resolvedGroupId = matchedPass.groupId || parsedCodeMeta.groupId;
+
       try {
         const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
         const list = raw ? JSON.parse(raw) : [];
@@ -349,10 +355,23 @@ export const SeminarPortal: React.FC<{
         const updated = exists
           ? arr.map((item: any) =>
               String(item?.code || '').trim().toUpperCase() === cleanCode
-                ? { ...item, present: true, lastEnteredAt: new Date().toISOString() }
+                ? {
+                    ...item,
+                    ...(resolvedGroupId ? { groupId: resolvedGroupId } : {}),
+                    present: true,
+                    lastEnteredAt: new Date().toISOString()
+                  }
                 : item
             )
-          : [{ ...matchedPass, present: true, lastEnteredAt: new Date().toISOString() }, ...arr];
+          : [
+              {
+                ...matchedPass,
+                ...(resolvedGroupId ? { groupId: resolvedGroupId } : {}),
+                present: true,
+                lastEnteredAt: new Date().toISOString()
+              },
+              ...arr
+            ];
         localStorage.setItem(SEMINAR_PASSES_STORAGE_KEY, JSON.stringify(updated));
       } catch {}
 
@@ -415,25 +434,35 @@ export const SeminarPortal: React.FC<{
                 <span>Back</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
                 {isTeacher && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveZoomSession({
-                        seminarId: selectedSeminar.id,
-                        topic: selectedSeminar.topic,
-                        teacher: selectedSeminar.teacher,
-                        seminarCode: 'EFADO-JAMB-0045',
-                        studentName: user?.displayName || selectedSeminar.teacher,
-                        durationMinutes: selectedSeminar.defaultMinutes,
-                      });
-                      setShowZoomClass(true);
-                    }}
-                    className="px-3 py-2 min-h-[40px] rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs font-extrabold shadow-sm cursor-pointer"
-                  >
-                    Teacher Class
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowFacilitatorDashboard(true)}
+                      className="px-3 py-2 min-h-[40px] rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] text-white text-xs font-extrabold shadow-sm cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>REACH Facilitator</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveZoomSession({
+                          seminarId: selectedSeminar.id,
+                          topic: selectedSeminar.topic,
+                          teacher: selectedSeminar.teacher,
+                          seminarCode: 'EFADO-JAMB-0045',
+                          studentName: user?.displayName || selectedSeminar.teacher,
+                          durationMinutes: selectedSeminar.defaultMinutes,
+                        });
+                        setShowZoomClass(true);
+                      }}
+                      className="px-3 py-2 min-h-[40px] rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs font-extrabold shadow-sm cursor-pointer"
+                    >
+                      Teacher Class
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -442,7 +471,7 @@ export const SeminarPortal: React.FC<{
                 >
                   Study Notes
                 </button>
-                <CurrencySelector allowedCodes={Object.keys(SEMINAR_CURRENCY_MAP)} />
+                <CurrencySelector allowedCodes={Object.keys(JAMB_SUPPORTED_CURRENCIES)} />
               </div>
             </header>
 
@@ -479,7 +508,11 @@ export const SeminarPortal: React.FC<{
                     </div>
                   </div>
 
-                  <TeacherPortraitSvg />
+                  <img
+                    src="/assets/efado-facilitator.png"
+                    alt="EFADO - Facilitator"
+                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover shadow-md border border-slate-100 shrink-0 select-none"
+                  />
                 </div>
               </section>
 
@@ -496,6 +529,26 @@ export const SeminarPortal: React.FC<{
 
           {/* Lower Light Canvas matching Picture 4 */}
           <main className="w-full max-w-xl mx-auto px-4 sm:px-6 pt-5 space-y-6">
+            {/* Quick Student Shortcuts: My Schedule & Group Chat */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPortalMode('schedule')}
+                className="py-3 px-4 rounded-2xl bg-white hover:bg-sky-50 border border-sky-200 text-[#0A1D4E] text-xs sm:text-sm font-black shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Calendar className="w-4 h-4 text-[#0066F5]" />
+                <span>My Schedule</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPortalMode('chat')}
+                className="py-3 px-4 rounded-2xl bg-white hover:bg-purple-50 border border-purple-200 text-[#3B0A8C] text-xs sm:text-sm font-black shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4 text-[#4B00B5]" />
+                <span>Group Chat</span>
+              </button>
+            </div>
+
             {/* Enter Your Seminar Code */}
             <section className="space-y-2.5">
               <h2 className="text-lg sm:text-xl font-black text-[#0A1D4E]">
@@ -510,7 +563,7 @@ export const SeminarPortal: React.FC<{
                     setSeminarCodeInput(e.target.value.toUpperCase());
                     setCodeMessage(null);
                   }}
-                  placeholder={'Enter Your Code\ne.g. EFADO-JAMB-0045'}
+                  placeholder={'Enter Your Code\ne.g. EFADO-1HR-8AM-4821'}
                   className="flex-1 min-w-0 min-h-[54px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-[#0A1D4E] uppercase tracking-wide placeholder:normal-case placeholder:font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-[#4B00B5]"
                 />
                 <button
@@ -575,6 +628,25 @@ export const SeminarPortal: React.FC<{
             </section>
           </main>
         </>
+      ) : portalMode === 'schedule' || portalMode === 'chat' ? (
+        <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 pt-4 pb-12 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setPortalMode('learn')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white border border-slate-200 text-[#0A1D4E] text-sm font-bold shadow-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Seminar</span>
+            </button>
+            <CurrencySelector allowedCodes={Object.keys(JAMB_SUPPORTED_CURRENCIES)} />
+          </div>
+
+          <StudentClassScheduleView
+            user={user}
+            initialSection={portalMode === 'chat' ? 'chat' : 'schedule'}
+          />
+        </main>
       ) : (
         /* Preserved Study Notes & Class Slides View */
         <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-12 space-y-6">
@@ -902,6 +974,16 @@ export const SeminarPortal: React.FC<{
             durationMinutes={activeZoomSession.durationMinutes}
             user={user}
             onClose={() => setShowZoomClass(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* REACH Facilitator Dashboard Modal */}
+      <AnimatePresence>
+        {showFacilitatorDashboard && (
+          <FacilitatorDashboard
+            user={user}
+            onClose={() => setShowFacilitatorDashboard(false)}
           />
         )}
       </AnimatePresence>
