@@ -61,6 +61,15 @@ import { UserProfile } from '../../types';
 import { db, auth, collection, doc, setDoc, getDocs, query, where } from '../../firebase';
 
 import { EXAM_DATA, ExamCategory, Subject, LIKELY_REPEATED_TAG } from '../../data/examData';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import {
+  loadSubjectsFromOfflineVault,
+  syncAllJambQuestionsToDevice,
+} from '../../utils/offlineQuestionBank';
+import {
+  EfadoJambCornerMenus,
+  EfadoJambResultAdvertBanner,
+} from './EfadoJambCbtShell';
 
 // --- Types ---
 interface UserAnswers {
@@ -159,7 +168,24 @@ export const ExamSimulator: React.FC<{
 }> = ({ onClose, initialView = 'mode', user, examType = 'JAMB', onOpenSeminar }) => {
   const currentExamConfig = EXAM_DATA[examType];
   const { selectedCurrency } = useCurrency();
-  const subjectsPool = currentExamConfig.subjects;
+  const isOnline = useOnlineStatus();
+  const [subjectsPool, setSubjectsPool] = useState<Subject[]>(currentExamConfig.subjects);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const cached = await loadSubjectsFromOfflineVault(currentExamConfig.subjects);
+      if (active) {
+        setSubjectsPool(cached);
+      }
+      if (examType === 'JAMB') {
+        void syncAllJambQuestionsToDevice(currentExamConfig.subjects);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [currentExamConfig.subjects, examType]);
   const activeCurrencyCode = JAMB_CURRENCY_RATES[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
   const curMeta = JAMB_CURRENCY_RATES[activeCurrencyCode];
   const masterPriceNum =
@@ -290,13 +316,19 @@ export const ExamSimulator: React.FC<{
 
   const handleVerifyCredentials = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isOnline) {
+      setVerificationError("Connect to internet to Activate PIN");
+      setAuthNotice("Connect to internet to Activate PIN");
+      return;
+    }
     if (!credentialsCode.trim()) {
       setVerificationError("Verification code or email cannot be empty.");
       return;
     }
     setIsUserVerified(true);
     setVerificationError('');
-    alert("Credentials verified successfully! Access status updated to VERIFIED.");
+    setDownloadSuccessToast("Credentials verified successfully! Access status updated to VERIFIED.");
+    setTimeout(() => setDownloadSuccessToast(null), 3500);
   };
 
   const handleSimulatedDownload = (fileName: string) => {
@@ -495,7 +527,11 @@ export const ExamSimulator: React.FC<{
     setAuthNotice(null);
     setMode(m);
     if (m === 'master' && !isMasterPaid) {
-      if (!user) {
+      if (!isOnline) {
+        setAuthNotice('Connect to internet to Activate PIN or unlock CBT Mock. Practice Mode & Likely Repeated Mode are available offline!');
+        return;
+      }
+      if (!user || user.uid === 'offline_jamb_student') {
         setAuthNotice('Please sign in first to pay and start Master Mode.');
         return;
       }
@@ -711,18 +747,33 @@ export const ExamSimulator: React.FC<{
           }}
         />
 
-        {/* Top Bar */}
-        <header className="relative z-10 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
-          </button>
+        {/* Top Bar + Offline Mode Indicator + Corner Menus */}
+        <header className="relative z-10 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
 
-          <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
+            <div className="flex items-center gap-2">
+              {!isOnline && (
+                <span className="px-3 py-1.5 rounded-lg bg-[#FEF3C7] border border-[#F59E0B] text-[#78350F] text-xs font-black">
+                  You are OFFLINE - Practice Mode
+                </span>
+              )}
+              <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
+            </div>
+          </div>
+
+          <EfadoJambCornerMenus
+            isOnline={isOnline}
+            onNotice={(msg) => setAuthNotice(msg)}
+            compact
+          />
         </header>
 
         {/* Main Content: Choose Your Mode (Picture 2 Right Screen) */}
@@ -732,7 +783,7 @@ export const ExamSimulator: React.FC<{
               Choose Your Mode
             </h1>
             <p className="text-sm sm:text-base font-medium text-slate-600">
-              Pick how you want to practice
+              {isOnline ? 'Pick how you want to practice' : 'You are OFFLINE - Practice Mode (4,800 Questions Ready)'}
             </p>
           </div>
 
@@ -931,9 +982,16 @@ export const ExamSimulator: React.FC<{
                     className="bg-transparent border-none text-[10px] font-black text-white uppercase placeholder:text-slate-700 w-44 tracking-widest focus:ring-0 p-1"
                   />
                   <button 
-                    onClick={(e) => {
+                    onClick={() => {
+                      if (!isOnline) {
+                        setVerificationError('Connect to internet to Activate PIN');
+                        setDownloadSuccessToast('Connect to internet to Activate PIN');
+                        setTimeout(() => setDownloadSuccessToast(null), 4000);
+                        return;
+                      }
                       setIsUserVerified(true);
-                      alert("Webinar Student Credentials Authorized! Full access granted.");
+                      setDownloadSuccessToast("Webinar Student Credentials Authorized! Full access granted.");
+                      setTimeout(() => setDownloadSuccessToast(null), 3500);
                     }}
                     className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all"
                   >
@@ -2487,6 +2545,11 @@ export const ExamSimulator: React.FC<{
                 </button>
               </>
             )}
+
+            <EfadoJambResultAdvertBanner
+              isOnline={isOnline}
+              onOpenEfadoHubs={onClose}
+            />
           </div>
         </div>
       );
@@ -2623,6 +2686,12 @@ export const ExamSimulator: React.FC<{
               </button>
             </div>
           </div>
+
+          {/* Second Advert Banner shown after EVERY Mock / Practice / Likely Repeated exam result */}
+          <EfadoJambResultAdvertBanner
+            isOnline={isOnline}
+            onOpenEfadoHubs={onClose}
+          />
         </div>
       </div>
     );

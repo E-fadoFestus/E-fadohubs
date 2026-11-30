@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      // Filter out benign Vite HMR websocket connection error in AI Studio sandboxed preview
+      (function() {
+        if (typeof window !== 'undefined') {
+          const _origError = console.error;
+          console.error = function(...args) {
+            if (args[0] && typeof args[0] === 'string' && (args[0].includes('[vite] failed to connect to websocket') || args[0].startsWith('[vite]'))) {
+              console.warn(...args);
+              return;
+            }
+            _origError.apply(console, args);
+          };
+        }
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>EFADO Hubs Connect | All-in-One Ecosystem</title>
+    <meta name="description" content="The ultimate community-powered commerce, education, and finance ecosystem." />
+    <meta name="theme-color" content="#065F46" />
+    <link rel="icon" type="image/png" href="/efado_jamb_cbt_192.png" />
+    <link rel="shortcut icon" type="image/png" href="/efado_jamb_cbt_192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="EFADO CBT" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Google AdSense -->
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8208284846339791"
+      crossorigin="anonymous"></script>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-65LSEMP97N"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-65LSEMP97N');
+    </script>
+    <!-- Flutterwave Checkout SDK -->
+    <script src="https://checkout.flutterwave.com/v3.js"></script>
+    <!-- Paystack Inline Checkout SDK -->
+    <script src="https://js.paystack.co/v1/inline.js" async></script>
+    <script type="module" crossorigin src="/assets/index-BTg8yfmw.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C4SG434k.css">
+  <link rel="manifest" href="/manifest.webmanifest"></head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
+

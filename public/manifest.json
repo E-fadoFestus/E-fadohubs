@@ -1,60 +1,63 @@
 {
-  "name": "EFADO Hubs Connect",
-  "short_name": "EFADO",
-  "description": "Universal Networking, Strategic Advertising & Sovereign Mining Hub",
-  "start_url": "/",
+  "id": "/?app=jamb-cbt",
+  "name": "EFADO JAMB CBT",
+  "short_name": "EFADO CBT",
+  "description": "EFADO JAMB CBT - Practice. Pass. Excel. Full Mock Exam + Yearly Repeated Questions + Answers.",
+  "start_url": "/?hub=EDUCATION",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#4f46e5",
+  "background_color": "#022C22",
+  "theme_color": "#065F46",
   "lang": "en",
   "scope": "/",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/efado_logo_192.jpg",
+      "src": "/efado_jamb_cbt_192.png",
       "sizes": "192x192",
-      "type": "image/jpeg"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/efado_logo_512.jpg",
+      "src": "/efado_jamb_cbt_512.png",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/efado_logo_512.jpg",
+      "src": "/efado_jamb_cbt_maskable_512.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "categories": [
-    "business",
-    "finance",
-    "social"
+    "education",
+    "books",
+    "reference"
   ],
   "shortcuts": [
     {
-      "name": "Advertising Hub",
-      "short_name": "Ads",
-      "description": "Place ads globally",
-      "url": "/?hub=ADVERTISING",
+      "name": "Start Practice CBT",
+      "short_name": "Practice",
+      "description": "Practice 4,800 JAMB questions offline",
+      "url": "/?hub=EDUCATION",
       "icons": [
         {
-          "src": "/efado_logo_192.jpg",
-          "sizes": "96x96",
-          "type": "image/jpeg"
+          "src": "/efado_jamb_cbt_192.png",
+          "sizes": "192x192",
+          "type": "image/png"
         }
       ]
     },
     {
-      "name": "Mining Core",
-      "short_name": "Mining",
-      "description": "Start mining now",
-      "url": "/?hub=MINING",
+      "name": "EFADO Hubs Connect",
+      "short_name": "EFADO Hubs",
+      "description": "Explore EFADO Main App",
+      "url": "/",
       "icons": [
         {
           "src": "/efado_logo_192.jpg",
-          "sizes": "96x96",
+          "sizes": "192x192",
           "type": "image/jpeg"
         }
       ]

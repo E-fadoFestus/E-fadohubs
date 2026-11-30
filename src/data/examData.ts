@@ -21,6 +21,8 @@ import { musicQuestions } from './questions/music';
 import { yorubaQuestions } from './questions/yoruba';
 import { economicsQuestions } from './questions/economics';
 import { governmentQuestions } from './questions/government';
+import { commerceQuestions } from './questions/commerce';
+import { accountingQuestions } from './questions/accounting';
 
 import { LIKELY_REPEATED_TAG, Question } from './questionTypes';
 
@@ -62,6 +64,8 @@ const BASE_SUBJECTS: Subject[] = [
   { id: 'literature', name: 'Literature in English', questions: literatureQuestions },
   { id: 'music', name: 'Music', questions: musicQuestions },
   { id: 'yoruba', name: 'Yoruba', questions: yorubaQuestions },
+  { id: 'commerce', name: 'Commerce', questions: commerceQuestions },
+  { id: 'accounting', name: 'Principles of Accounts (Accounting)', questions: accountingQuestions },
 ];
 
 export const EXAM_DATA: Record<ExamCategory, { name: string; subjects: Subject[]; seminarTitle: string }> = {

@@ -78,8 +78,20 @@ import { StudentClassScheduleView } from './education/StudentClassScheduleView';
 import { isReachFacilitator } from '../constants/classGrouping';
 import { EfadoIntelligenceFeed } from './EfadoIntelligenceFeed';
 import { CurrencySelector } from './CurrencySelector';
-import { ExamCategory } from '../data/examData';
+import { ExamCategory, EXAM_DATA } from '../data/examData';
 import { UserProfile } from '../types';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import {
+  OfflineVaultStatus,
+  readOfflineSyncMeta,
+  syncAllJambQuestionsToDevice,
+} from '../utils/offlineQuestionBank';
+import {
+  EfadoJambSplashScreen,
+  EfadoOfflineStatusBar,
+  EfadoJambTopAdvertBanner,
+  EfadoJambCornerMenus,
+} from './education/EfadoJambCbtShell';
 import { AiStudyPlatform } from './education/AiStudyPlatform';
 import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
 import { AdSenseBanner } from './AdSenseBanner';
@@ -463,6 +475,37 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [showFacilitatorModal, setShowFacilitatorModal] = useState(false);
   const { latestAlert, dismissAlert } = useClassGroupNotifications(user?.uid, user?.email);
   const isFacilitator = isReachFacilitator(user);
+  const isOnline = useOnlineStatus();
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('efado_jamb_cbt_splash_shown') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [vaultStatus, setVaultStatus] = useState<OfflineVaultStatus>(() => readOfflineSyncMeta());
+  const [isSyncingVault, setIsSyncingVault] = useState(false);
+
+  const handleSyncVaultNow = React.useCallback(async () => {
+    setIsSyncingVault(true);
+    try {
+      const updated = await syncAllJambQuestionsToDevice(EXAM_DATA.JAMB.subjects);
+      setVaultStatus(updated);
+    } finally {
+      setIsSyncingVault(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void handleSyncVaultNow();
+  }, [handleSyncVaultNow]);
+
+  const handleDismissSplash = React.useCallback(() => {
+    setShowSplash(false);
+    try {
+      sessionStorage.setItem('efado_jamb_cbt_splash_shown', '1');
+    } catch {}
+  }, []);
 
   const stageOneCards = [
     {
@@ -544,46 +587,58 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
   return (
     <div className="fixed inset-0 z-[55] overflow-y-auto bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
-      {/* Minimal Clean Top Bar */}
-      <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-1 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold shadow-sm transition-colors cursor-pointer"
-          aria-label="Go Back"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
-        </button>
+      {showSplash && <EfadoJambSplashScreen onDone={handleDismissSplash} />}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowStudentScheduleModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-sky-200 text-[#0066F5] hover:bg-sky-50 text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>My Schedule</span>
-          </button>
-
-          {isFacilitator && (
+      {/* Minimal Clean Top Bar + Top-Right EFADO HUBS CONNECT & PLAY GAMES Menus */}
+      <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-2 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowFacilitatorModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              aria-label="Go Back"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Facilitator</span>
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
             </button>
-          )}
 
-          <CurrencySelector allowedCodes={['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD']} />
+            <button
+              type="button"
+              onClick={() => setShowStudentScheduleModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-sky-200 text-[#0066F5] hover:bg-sky-50 text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>My Schedule</span>
+            </button>
+
+            {isFacilitator && (
+              <button
+                type="button"
+                onClick={() => setShowFacilitatorModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Facilitator</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <CurrencySelector allowedCodes={['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD']} />
+          </div>
         </div>
+
+        {/* Small visible Top-Right Corner Menu: Download App, PLAY GAMES - RELAX, EFADO HUBS CONNECT */}
+        <EfadoJambCornerMenus
+          isOnline={isOnline}
+          onNotice={(msg) => setComingSoonNotice(msg)}
+        />
       </header>
 
       {/* Group-Scoped Real-Time Phone Alert Banner */}
       {latestAlert && (
-        <div className="w-full max-w-2xl mx-auto px-4 pt-2">
+        <div className="w-full max-w-2xl mx-auto px-4 pt-1">
           <div className="rounded-2xl bg-[#0066F5] text-white px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Bell className="w-5 h-5 shrink-0" />
@@ -618,10 +673,26 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       )}
 
       {/* STAGE 1 - HUB PAGE */}
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-2 pb-6 flex flex-col items-center">
-        <div className="text-center space-y-1.5 mb-5 sm:mb-7">
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[#0A1D4E]">
-            EFADO - Pass Your Exam
+      <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-2 pb-6 flex flex-col items-center gap-4">
+        {/* Offline / IndexedDB Vault Bar */}
+        <EfadoOfflineStatusBar
+          isOnline={isOnline}
+          vaultStatus={vaultStatus}
+          onSyncNow={handleSyncVaultNow}
+          isSyncing={isSyncingVault}
+        />
+
+        {/* Top Advert Banner (Always visible, green + gold EFADO colours, exact verbatim caption) */}
+        <EfadoJambTopAdvertBanner
+          onStartPracticing={() => {
+            setComingSoonNotice(null);
+            setActiveExam({ type: 'JAMB', view: 'mode' });
+          }}
+        />
+
+        <div className="text-center space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#0A1D4E]">
+            EFADO JAMB CBT - Pass Your Exam
           </h1>
           <p className="text-sm sm:text-base font-medium text-slate-600">
             What exam are you preparing for?
@@ -629,12 +700,12 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         </div>
 
         {comingSoonNotice && (
-          <div className="w-full mb-4 px-4 py-3 rounded-2xl bg-sky-50 border border-sky-200 text-[#0A2558] text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-sm">
+          <div className="w-full px-4 py-3 rounded-2xl bg-amber-50 border border-amber-300 text-[#78350F] text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-sm">
             <span>{comingSoonNotice}</span>
             <button
               type="button"
               onClick={() => setComingSoonNotice(null)}
-              className="p-1 rounded-lg hover:bg-sky-100 text-slate-600"
+              className="p-1 rounded-lg hover:bg-amber-100 text-amber-800 cursor-pointer"
               aria-label="Close message"
             >
               <X className="w-4 h-4" />

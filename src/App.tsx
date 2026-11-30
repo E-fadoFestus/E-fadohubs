@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { 
   auth, 
   db, 
@@ -528,7 +529,19 @@ function AppContent() {
   const [showDomainHub, setShowDomainHub] = useState(false);
   const [domainHubSection, setDomainHubSection] = useState<'domains' | 'course' | 'tools' | 'vending' | 'otc' | 'sourcing'>('domains');
   const [showCSCCRegistration, setShowCSCCRegistration] = useState(false);
-  const [showEducationHub, setShowEducationHub] = useState(false);
+  const isJambStandaloneLaunch = (() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return (
+        Capacitor.isNativePlatform() ||
+        sp.get('hub')?.toUpperCase() === 'EDUCATION' ||
+        sp.get('app') === 'jamb-cbt'
+      );
+    } catch {
+      return Capacitor.isNativePlatform();
+    }
+  })();
+  const [showEducationHub, setShowEducationHub] = useState<boolean>(isJambStandaloneLaunch);
   const [eduSectionId, setEduSectionId] = useState<string | undefined>(undefined);
 
   const openEducationHubWithSection = (sectionId?: string) => {
@@ -1512,6 +1525,13 @@ function AppContent() {
           setHubItemId(deepItem);
           setShowModernMarket(true);
         }
+        if (
+          searchParams.get('hub')?.toUpperCase() === 'EDUCATION' ||
+          searchParams.get('app') === 'jamb-cbt' ||
+          Capacitor.isNativePlatform()
+        ) {
+          setShowEducationHub(true);
+        }
       } catch {
         // ignore URLSearchParams error
       }
@@ -1585,6 +1605,10 @@ function AppContent() {
 
   const handleLogin = async () => {
     setError(null);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('You are offline. Connect to internet to Activate PIN, Register, or Login.');
+      return;
+    }
     setLoading(true);
     try {
       console.log('Initiating secure Google connection...');
@@ -1750,6 +1774,10 @@ function AppContent() {
   const handleStandardEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('You are offline. Connect to internet to Activate PIN, Register, or Login.');
+      return;
+    }
     if (!standardEmail || !standardPassword) {
       setError('Please enter both email and password.');
       return;
@@ -1777,6 +1805,10 @@ function AppContent() {
     e.preventDefault();
     setError(null);
     setStandardRegisterSuccess(null);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setError('You are offline. Connect to internet to Activate PIN, Register, or Login.');
+      return;
+    }
     if (!standardEmail || !standardPassword || !standardDisplayName) {
       setError('Please fill out all fields.');
       return;
@@ -2631,6 +2663,34 @@ function AppContent() {
         />
         {renderWalletModal()}
       </>
+    );
+  }
+
+  if (!user && showEducationHub) {
+    const offlinePracticeGuest: UserProfile = {
+      uid: 'offline_jamb_student',
+      email: '',
+      displayName: 'JAMB Student',
+      playerWallet: 0,
+      depositWallet: 0,
+      cashOutWallet: 0,
+      miningWallet: 0,
+      miningProgress: { stage: 'E', collectedInStage: 0 },
+      role: 'player',
+      createdAt: new Date().toISOString(),
+      hasReceivedSignupBonus: false,
+    };
+    return (
+      <EfadoEducationHub
+        onClose={() => {
+          setShowEducationHub(false);
+          setEduSectionId(undefined);
+        }}
+        user={offlinePracticeGuest}
+        onUpdateMining={handleMiningUpdate}
+        onNavigate={handleNavigate}
+        initialSectionId={eduSectionId}
+      />
     );
   }
 

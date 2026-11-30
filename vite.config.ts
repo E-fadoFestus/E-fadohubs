@@ -16,52 +16,58 @@ export default defineConfig(({mode}) => {
           enabled: false
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024 // 10MB to accommodate high-res assets
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
+          maximumFileSizeToCacheInBytes: 25 * 1024 * 1024, // 25MB to precache all 4,800 JAMB CBT questions offline
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true
         },
         manifest: {
-          name: 'EFADO Hubs Connect',
-          short_name: 'EFADO',
-          description: 'Universal Networking, Strategic Advertising & Sovereign Mining Hub',
-          theme_color: '#4f46e5',
-          background_color: '#0f172a',
+          id: '/?app=jamb-cbt',
+          name: 'EFADO JAMB CBT',
+          short_name: 'EFADO CBT',
+          description: 'EFADO JAMB CBT - Practice. Pass. Excel. Full Mock Exam + Yearly Repeated Questions + Answers.',
+          theme_color: '#065F46',
+          background_color: '#022C22',
           display: 'standalone',
           orientation: 'portrait',
           scope: '/',
-          start_url: '/',
+          start_url: '/?hub=EDUCATION',
           icons: [
             {
-              src: '/efado_logo_192.jpg',
+              src: '/efado_jamb_cbt_192.png',
               sizes: '192x192',
-              type: 'image/jpeg'
+              type: 'image/png',
+              purpose: 'any'
             },
             {
-              src: '/efado_logo_512.jpg',
+              src: '/efado_jamb_cbt_512.png',
               sizes: '512x512',
-              type: 'image/jpeg'
+              type: 'image/png',
+              purpose: 'any'
             },
             {
-              src: '/efado_logo_512.jpg',
+              src: '/efado_jamb_cbt_maskable_512.png',
               sizes: '512x512',
-              type: 'image/jpeg',
-              purpose: 'any maskable'
+              type: 'image/png',
+              purpose: 'maskable'
             }
           ],
-          categories: ['business', 'finance', 'social'],
+          categories: ['education', 'books', 'reference'],
           shortcuts: [
             {
-               name: 'Advertising Hub',
-               short_name: 'Ads',
-               description: 'Place ads globally',
-               url: '/?hub=ADVERTISING',
-               icons: [{ src: '/efado_logo_192.jpg', sizes: '96x96', type: 'image/jpeg' }]
+              name: 'Start Practice CBT',
+              short_name: 'Practice',
+              description: 'Practice 4,800 JAMB questions offline',
+              url: '/?hub=EDUCATION',
+              icons: [{ src: '/efado_jamb_cbt_192.png', sizes: '192x192', type: 'image/png' }]
             },
             {
-               name: 'Mining Core',
-               short_name: 'Mining',
-               description: 'Start mining now',
-               url: '/?hub=MINING',
-               icons: [{ src: '/efado_logo_192.jpg', sizes: '96x96', type: 'image/jpeg' }]
+              name: 'EFADO Hubs Connect',
+              short_name: 'EFADO Hubs',
+              description: 'Explore EFADO Main App',
+              url: '/',
+              icons: [{ src: '/efado_logo_192.jpg', sizes: '192x192', type: 'image/jpeg' }]
             }
           ]
         }
