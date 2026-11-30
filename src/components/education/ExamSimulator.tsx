@@ -50,7 +50,9 @@ import {
   ClipboardList,
   Tag,
   CornerUpLeft,
-  CornerUpRight
+  CornerUpRight,
+  KeyRound,
+  AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { JambPaymentPortal } from './JambPaymentPortal';
@@ -70,6 +72,13 @@ import {
   EfadoJambCornerMenus,
   EfadoJambResultAdvertBanner,
 } from './EfadoJambCbtShell';
+import { EnterPinModal, BuyNewPinModal } from './JambPinModals';
+import {
+  DEMO_FREE_QUESTION_LIMIT,
+  evaluatePinLicense,
+  getDemoRemainingCount,
+  incrementDemoUsedCount,
+} from '../../utils/jambPinActivation';
 
 // --- Types ---
 interface UserAnswers {
@@ -408,6 +417,17 @@ export const ExamSimulator: React.FC<{
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
+
+  const [pinEval, setPinEval] = useState(() => evaluatePinLicense());
+  const [demoRemaining, setDemoRemaining] = useState(() => getDemoRemainingCount());
+  const [showEnterPinModal, setShowEnterPinModal] = useState(false);
+  const [showBuyPinModal, setShowBuyPinModal] = useState(false);
+  const [showPinGateModal, setShowPinGateModal] = useState(false);
+
+  const refreshPinState = useCallback(() => {
+    setPinEval(evaluatePinLicense());
+    setDemoRemaining(getDemoRemainingCount());
+  }, []);
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -475,11 +495,31 @@ export const ExamSimulator: React.FC<{
   // --- Handlers ---
 
   const handleStartExam = () => {
-    const subjects = subjectsPool.filter(s => selectedSubjectIds.includes(s.id)).map(s => {
-      // Practice: 5 per 4 subjects = 20 questions total (No timer, instant explanation + speed tactic)
+    const latestPin = evaluatePinLicense();
+    const latestDemoRemaining = getDemoRemainingCount();
+    setPinEval(latestPin);
+    setDemoRemaining(latestDemoRemaining);
+
+    if (!latestPin.isActive) {
+      if (mode !== 'practice' && !(mode === 'master' && isMasterPaid)) {
+        setShowPinGateModal(true);
+        return;
+      }
+      if (mode === 'practice' && latestDemoRemaining <= 0) {
+        setShowPinGateModal(true);
+        return;
+      }
+    }
+
+    const pickedSubjects = subjectsPool.filter(s => selectedSubjectIds.includes(s.id));
+    const demoCapTotal = !latestPin.isActive && mode === 'practice' ? latestDemoRemaining : null;
+
+    const subjects = pickedSubjects.map((s, idx) => {
+      // Practice (active PIN): 5 per 4 subjects = 20 questions total (No timer, instant explanation + speed tactic)
+      // Free Demo (no active PIN): capped strictly across 4 subjects up to demoRemaining (max 10 questions free)
       // Likely Repeated: 10 per 4 subjects = 40 questions total (30 mins, prioritizes likelyRepeated topics)
       // CBT Mock (master): Real JAMB structure (60 for English, 40 for others = 180 total, 2 hours)
-      const targetCount =
+      let targetCount =
         mode === 'practice'
           ? 5
           : mode === 'likely_repeated'
@@ -487,6 +527,12 @@ export const ExamSimulator: React.FC<{
           : s.id === 'english'
           ? 60
           : 40;
+
+      if (demoCapTotal !== null) {
+        const baseShare = Math.floor(demoCapTotal / pickedSubjects.length);
+        const extra = idx < (demoCapTotal % pickedSubjects.length) ? 1 : 0;
+        targetCount = baseShare + extra;
+      }
 
       let pool = [...s.questions];
       if (mode === 'likely_repeated') {
@@ -503,7 +549,12 @@ export const ExamSimulator: React.FC<{
         ...s,
         questions: selectedQuestions
       };
-    });
+    }).filter((s) => s.questions.length > 0);
+
+    if (subjects.length === 0) {
+      setShowPinGateModal(true);
+      return;
+    }
 
     setCurrentExamSubjects(subjects);
     setCurrentSubjectIndex(0);
@@ -525,17 +576,43 @@ export const ExamSimulator: React.FC<{
 
   const handleModeSelect = (m: Mode) => {
     setAuthNotice(null);
+    const latestPin = evaluatePinLicense();
+    const latestDemo = getDemoRemainingCount();
+    setPinEval(latestPin);
+    setDemoRemaining(latestDemo);
     setMode(m);
+
+    if (latestPin.isActive) {
+      // Verified PIN unlocks all modes OFFLINE until expiration
+      setView('subjects');
+      return;
+    }
+
+    if (m === 'practice') {
+      if (latestDemo <= 0) {
+        setAuthNotice('To unlock all 4,800 Questions, Enter PIN.');
+        setShowPinGateModal(true);
+        return;
+      }
+      setView('subjects');
+      return;
+    }
+
+    if (m === 'likely_repeated') {
+      setAuthNotice('To unlock all 4,800 Questions, Enter PIN.');
+      setShowPinGateModal(true);
+      return;
+    }
+
     if (m === 'master' && !isMasterPaid) {
       if (!isOnline) {
-        setAuthNotice('Connect to internet to Activate PIN or unlock CBT Mock. Practice Mode & Likely Repeated Mode are available offline!');
+        setAuthNotice('Connect to internet to Activate PIN');
+        setShowPinGateModal(true);
         return;
       }
-      if (!user || user.uid === 'offline_jamb_student') {
-        setAuthNotice('Please sign in first to pay and start Master Mode.');
-        return;
-      }
-      setShowMasterPayment(true);
+      setAuthNotice('To unlock all 4,800 Questions, Enter PIN.');
+      setShowPinGateModal(true);
+      return;
     } else {
       setView('subjects');
     }
@@ -556,6 +633,7 @@ export const ExamSimulator: React.FC<{
     const activeSubject = currentExamSubjects[currentSubjectIndex];
     const activeQuestion = activeSubject.questions[currentQuestionIndex];
     const activeSubjectId = activeSubject.id;
+    const alreadyAnswered = userAnswers[activeSubjectId]?.[currentQuestionIndex] !== undefined;
 
     setUserAnswers(prev => ({
       ...prev,
@@ -564,6 +642,11 @@ export const ExamSimulator: React.FC<{
         [currentQuestionIndex]: optionIdx
       }
     }));
+
+    if (!pinEval.isActive && !alreadyAnswered) {
+      const nextUsed = incrementDemoUsedCount(1);
+      setDemoRemaining(Math.max(0, DEMO_FREE_QUESTION_LIMIT - nextUsed));
+    }
 
     if (mode === 'practice') {
       setLastAnswerStatus({
@@ -800,12 +883,63 @@ export const ExamSimulator: React.FC<{
             </div>
           )}
 
+          {/* PIN Access / Expiry Warning / Free Demo Card */}
+          <div className="mb-4">
+            {pinEval.isActive ? (
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-300 px-4 py-3 space-y-2">
+                <p className="text-xs font-black text-emerald-950">
+                  Welcome {pinEval.activation?.name}. Your PIN is active until {pinEval.formattedExpiry}. Jamb Made Easy!
+                </p>
+                {pinEval.isExpiringSoon && (
+                  <div className="rounded-xl bg-amber-100 border border-amber-300 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-amber-950 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      Your PIN will expire in 3 days. Renew to continue practicing.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowBuyPinModal(true)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-700 text-white text-[11px] font-black cursor-pointer"
+                    >
+                      BUY NEW PIN
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white border-2 border-[#0A4D2E]/30 px-4 py-3.5 shadow-sm space-y-2.5">
+                <p className="text-xs font-black text-[#0A1D4E]">
+                  {pinEval.isExpired
+                    ? 'This PIN has expired. Buy new PIN.'
+                    : `Free Demo: ${demoRemaining} / ${DEMO_FREE_QUESTION_LIMIT} questions free — To unlock all 4,800 Questions, Enter PIN.`}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowEnterPinModal(true)}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#FDE047]" />
+                    <span>ENTER PIN TO ACTIVATE</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowBuyPinModal(true)}
+                    className="py-2.5 px-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black cursor-pointer"
+                  >
+                    BUY NEW PIN
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="space-y-4 sm:space-y-5">
             {/* Mode 1: PRACTICE MODE - FREE */}
             <div className="rounded-[1.75rem] bg-[#BEF4B8] border border-[#9CEB94] p-5 sm:p-6 shadow-sm">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h2 className="text-xl sm:text-2xl font-black text-[#0D3B26] tracking-tight">
-                  PRACTICE MODE - FREE
+                  {pinEval.isActive ? 'PRACTICE MODE' : 'PRACTICE MODE - DEMO'}
                 </h2>
                 <span className="px-2.5 py-1 rounded-full bg-white/80 text-[#0D3B26] text-[11px] font-black shrink-0">
                   NO TIMER
@@ -814,7 +948,7 @@ export const ExamSimulator: React.FC<{
 
               <ul className="space-y-2 mb-5">
                 {[
-                  '20 Questions (5 per subject)',
+                  pinEval.isActive ? '20 Questions (5 per subject)' : `Free Demo: ${demoRemaining} questions left (10 free total)`,
                   'No Timer — learn at your own pace',
                   'Full Explanation & Speed Tactic after every answer'
                 ].map((item) => (
@@ -830,18 +964,18 @@ export const ExamSimulator: React.FC<{
                 onClick={() => handleModeSelect('practice')}
                 className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#0B8A3E] hover:bg-[#087333] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
               >
-                START PRACTICE (FREE)
+                {pinEval.isActive ? 'START PRACTICE' : demoRemaining > 0 ? `START FREE DEMO (${demoRemaining} LEFT)` : 'ENTER PIN TO UNLOCK'}
               </button>
             </div>
 
-            {/* Mode 2: LIKELY REPEATED MODE - FREE */}
+            {/* Mode 2: LIKELY REPEATED MODE */}
             <div className="rounded-[1.75rem] bg-[#FDE68A] border border-[#F59E0B]/50 p-5 sm:p-6 shadow-sm">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h2 className="text-xl sm:text-2xl font-black text-[#78350F] tracking-tight">
-                  🔥 LIKELY REPEATED - FREE
+                  🔥 LIKELY REPEATED
                 </h2>
                 <span className="px-2.5 py-1 rounded-full bg-[#B45309] text-white text-[10px] font-black shrink-0">
-                  HIGH CHANCE
+                  {pinEval.isActive ? 'HIGH CHANCE' : 'PIN REQUIRED'}
                 </span>
               </div>
 
@@ -863,7 +997,7 @@ export const ExamSimulator: React.FC<{
                 onClick={() => handleModeSelect('likely_repeated')}
                 className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#B45309] hover:bg-[#92400E] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
               >
-                START LIKELY REPEATED
+                {pinEval.isActive ? 'START LIKELY REPEATED' : 'ENTER PIN TO UNLOCK'}
               </button>
             </div>
 
@@ -871,10 +1005,10 @@ export const ExamSimulator: React.FC<{
             <div className="rounded-[1.75rem] bg-[#AFCBFF] border border-[#8EB4FB] p-5 sm:p-6 shadow-sm">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h2 className="text-xl sm:text-2xl font-black text-[#0A1D4E] tracking-tight">
-                  CBT MOCK - {masterPriceDisplay}
+                  CBT MOCK (180 Qs)
                 </h2>
                 <span className="px-2.5 py-1 rounded-full bg-white/80 text-[#0A1D4E] text-[11px] font-black shrink-0">
-                  REAL JAMB
+                  {pinEval.isActive ? 'PIN ACTIVE' : 'REAL JAMB'}
                 </span>
               </div>
 
@@ -896,7 +1030,7 @@ export const ExamSimulator: React.FC<{
                 onClick={() => handleModeSelect('master')}
                 className="w-full min-h-[50px] py-3 px-5 rounded-xl bg-[#0A49C6] hover:bg-[#083BA3] text-white text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer"
               >
-                {isMasterPaid ? 'START CBT MOCK' : `PAY ${masterPriceDisplay} TO START`}
+                {pinEval.isActive || isMasterPaid ? 'START CBT MOCK' : 'ENTER PIN TO ACTIVATE'}
               </button>
             </div>
           </div>
@@ -919,6 +1053,70 @@ export const ExamSimulator: React.FC<{
             />
           )}
         </AnimatePresence>
+
+        {showPinGateModal && (
+          <div className="fixed inset-0 z-[125] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center">
+            <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-200 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#0A4D2E]/10 text-[#0A4D2E] flex items-center justify-center mx-auto">
+                <Lock className="w-7 h-7" />
+              </div>
+              <h2 className="text-xl font-black text-[#0A1D4E]">
+                {pinEval.isExpired ? 'This PIN has expired. Buy new PIN.' : 'To unlock all 4,800 Questions, Enter PIN.'}
+              </h2>
+              <p className="text-xs sm:text-sm font-medium text-slate-600">
+                {!isOnline
+                  ? 'Connect to internet to Activate PIN. After PIN is verified once, you can practice offline until it expires.'
+                  : 'Activate your Single PIN or Centre PIN once online to unlock all 4,800 questions across Practice, Likely Repeated, and 180-question CBT Mock.'}
+              </p>
+              <div className="flex flex-col gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinGateModal(false);
+                    setShowEnterPinModal(true);
+                  }}
+                  className="w-full py-3.5 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white font-black text-sm cursor-pointer"
+                >
+                  ENTER PIN TO ACTIVATE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinGateModal(false);
+                    setShowBuyPinModal(true);
+                  }}
+                  className="w-full py-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] font-black text-sm cursor-pointer"
+                >
+                  BUY NEW PIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPinGateModal(false)}
+                  className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <EnterPinModal
+          isOpen={showEnterPinModal}
+          onClose={() => setShowEnterPinModal(false)}
+          onActivated={() => {
+            refreshPinState();
+            setAuthNotice(null);
+          }}
+          onOpenBuyPin={() => setShowBuyPinModal(true)}
+          defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
+        />
+
+        <BuyNewPinModal
+          isOpen={showBuyPinModal}
+          onClose={() => setShowBuyPinModal(false)}
+          onOpenEnterPin={() => setShowEnterPinModal(true)}
+        />
       </motion.div>
     );
   }
@@ -1890,9 +2088,28 @@ export const ExamSimulator: React.FC<{
   }
 
   if (view === 'instructions') {
-    const totalQuestionsCount = mode === 'practice' ? 20 : mode === 'likely_repeated' ? 40 : 180;
-    const englishQuestionsCount = mode === 'practice' ? 5 : mode === 'likely_repeated' ? 10 : 60;
-    const othersQuestionsCount = mode === 'practice' ? 5 : mode === 'likely_repeated' ? 10 : 40;
+    const isDemoPractice = !pinEval.isActive && mode === 'practice';
+    const totalQuestionsCount = isDemoPractice
+      ? demoRemaining
+      : mode === 'practice'
+      ? 20
+      : mode === 'likely_repeated'
+      ? 40
+      : 180;
+    const englishQuestionsCount = isDemoPractice
+      ? Math.ceil(demoRemaining / 4)
+      : mode === 'practice'
+      ? 5
+      : mode === 'likely_repeated'
+      ? 10
+      : 60;
+    const othersQuestionsCount = isDemoPractice
+      ? Math.floor(demoRemaining / 4)
+      : mode === 'practice'
+      ? 5
+      : mode === 'likely_repeated'
+      ? 10
+      : 40;
     const timeSummary =
       mode === 'practice'
         ? 'No Timer — instant Explanation & Speed Tactic per answer'
@@ -2204,6 +2421,13 @@ export const ExamSimulator: React.FC<{
                       type="button"
                       onClick={() => {
                         setShowFeedback(false);
+                        const isLastGlobal =
+                          currentSubjectIndex === currentExamSubjects.length - 1 &&
+                          currentQuestionIndex === activeSubject.questions.length - 1;
+                        if (!pinEval.isActive && (demoRemaining <= 0 || isLastGlobal)) {
+                          setShowPinGateModal(true);
+                          return;
+                        }
                         nextQuestion();
                       }}
                       className="px-5 py-2 bg-[#6D28D9] text-white rounded-xl font-bold text-sm hover:bg-[#5B21B6] transition-all cursor-pointer"
@@ -2227,7 +2451,16 @@ export const ExamSimulator: React.FC<{
 
                 <button
                   type="button"
-                  onClick={nextQuestion}
+                  onClick={() => {
+                    const isLastGlobal =
+                      currentSubjectIndex === currentExamSubjects.length - 1 &&
+                      currentQuestionIndex === activeSubject.questions.length - 1;
+                    if (!pinEval.isActive && isLastGlobal) {
+                      setShowPinGateModal(true);
+                      return;
+                    }
+                    nextQuestion();
+                  }}
                   className="flex-1 min-w-[110px] min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-sm font-extrabold shadow-sm transition-all cursor-pointer"
                 >
                   <CornerUpRight className="w-4 h-4" />
@@ -2373,6 +2606,68 @@ export const ExamSimulator: React.FC<{
           )}
         </AnimatePresence>
         <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
+
+        {showPinGateModal && (
+          <div className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center">
+            <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-200 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-[#0A4D2E]/10 text-[#0A4D2E] flex items-center justify-center mx-auto">
+                <Lock className="w-7 h-7" />
+              </div>
+              <h2 className="text-xl font-black text-[#0A1D4E]">
+                {pinEval.isExpired ? 'This PIN has expired. Buy new PIN.' : 'To unlock all 4,800 Questions, Enter PIN.'}
+              </h2>
+              <p className="text-xs sm:text-sm font-medium text-slate-600">
+                You have completed your 10 free demo questions. Enter a Single PIN or Centre PIN to unlock all 4,800 questions offline!
+              </p>
+              <div className="flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinGateModal(false);
+                    setShowEnterPinModal(true);
+                  }}
+                  className="w-full py-3.5 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white font-black text-sm cursor-pointer"
+                >
+                  ENTER PIN TO ACTIVATE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinGateModal(false);
+                    setShowBuyPinModal(true);
+                  }}
+                  className="w-full py-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] font-black text-sm cursor-pointer"
+                >
+                  BUY NEW PIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinGateModal(false);
+                    setView('results');
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  View Demo Result
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <EnterPinModal
+          isOpen={showEnterPinModal}
+          onClose={() => setShowEnterPinModal(false)}
+          onActivated={() => refreshPinState()}
+          onOpenBuyPin={() => setShowBuyPinModal(true)}
+          defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
+        />
+
+        <BuyNewPinModal
+          isOpen={showBuyPinModal}
+          onClose={() => setShowBuyPinModal(false)}
+          onOpenEnterPin={() => setShowEnterPinModal(true)}
+        />
       </div>
     );
   }

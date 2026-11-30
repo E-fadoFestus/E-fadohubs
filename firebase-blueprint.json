@@ -1005,6 +1005,46 @@
         "createdAtMs": { "type": "number" }
       },
       "required": ["id", "groupId", "senderName", "text", "createdAtMs"]
+    },
+    "JambCbtPin": {
+      "title": "EFADO JAMB CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO JAMB CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "JambCbtPinStudent": {
+      "title": "EFADO JAMB CBT PIN Student",
+      "description": "Device-bound student registration under a Single or Centre JAMB CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
     }
   },
   "firestore": {
@@ -1247,6 +1287,14 @@
     "/student_schedules/{userId}/items/{scheduleId}": {
       "schema": "ClassGroupSchedule",
       "description": "Per-student My Schedule items delivered from their enrolled Class Group."
+    },
+    "/jamb_cbt_pins/{pinCode}": {
+      "schema": "JambCbtPin",
+      "description": "Admin-generated EFADO JAMB CBT Single and Centre PINs."
+    },
+    "/jamb_cbt_pin_students/{recordId}": {
+      "schema": "JambCbtPinStudent",
+      "description": "Activated student slots and device bindings for EFADO JAMB CBT PINs."
     }
   }
 }

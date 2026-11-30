@@ -417,6 +417,109 @@ service cloud.firestore {
     match /jamb_candidates/{id} { allow read, write: if isAuthenticated(); }
     match /waec_scratch_cards/{id} { allow read, write: if isAuthenticated(); }
 
+    function isValidPinId(pinCode) {
+      return pinCode is string
+        && pinCode.size() == 20
+        && pinCode.matches('^EFADO-JAMB-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$');
+    }
+
+    function isValidPinStudentId(recordId) {
+      return recordId is string
+        && recordId.size() >= 10
+        && recordId.size() <= 160
+        && recordId.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function isValidJambPin(data) {
+      return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
+        && isValidPinId(data.pin)
+        && data.type in ['SINGLE', 'CENTRE']
+        && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
+        && data.durationLabel is string && data.durationLabel.size() <= 120
+        && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
+        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
+        && (data.activatedByName == null || (data.activatedByName is string && data.activatedByName.size() <= 120))
+        && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
+        && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
+        && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64));
+    }
+
+    function isValidStudentPinClaim(oldData, newData) {
+      return newData.pin == oldData.pin
+        && newData.type == oldData.type
+        && newData.priceNgn == oldData.priceNgn
+        && newData.durationDays == oldData.durationDays
+        && newData.durationLabel == oldData.durationLabel
+        && newData.maxStudents == oldData.maxStudents
+        && newData.createdAt == oldData.createdAt
+        && newData.createdByEmail == oldData.createdByEmail
+        && (
+          (
+            oldData.type == 'SINGLE'
+            && oldData.status == 'UNUSED'
+            && oldData.usedCount == 0
+            && oldData.deviceId == null
+            && newData.status == 'ACTIVE'
+            && newData.usedCount == 1
+            && newData.deviceId is string
+            && newData.deviceId.size() >= 6
+            && newData.activatedAt is string
+            && newData.expiresAt is string
+          ) || (
+            oldData.type == 'CENTRE'
+            && oldData.usedCount < oldData.maxStudents
+            && newData.status == 'ACTIVE'
+            && newData.usedCount == oldData.usedCount + 1
+            && newData.activatedAt is string
+            && newData.expiresAt is string
+          )
+        );
+    }
+
+    function isValidJambPinStudent(data) {
+      return data.keys().hasAll(['id', 'pinCode', 'pinType', 'studentName', 'studentPhoneMasked', 'deviceId', 'slotNumber', 'activatedAt', 'expiresAt'])
+        && isValidPinStudentId(data.id)
+        && isValidPinId(data.pinCode)
+        && data.pinType in ['SINGLE', 'CENTRE']
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.studentPhoneMasked is string && data.studentPhoneMasked.size() <= 40
+        && data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128
+        && data.slotNumber is number && data.slotNumber >= 1 && data.slotNumber <= 5000
+        && data.activatedAt is string && data.activatedAt.size() <= 64
+        && data.expiresAt is string && data.expiresAt.size() <= 64;
+    }
+
+    match /jamb_cbt_pins/{pinCode} {
+      allow list: if isAdmin();
+      allow get: if isValidPinId(pinCode);
+      allow create: if isAdmin()
+        && isValidPinId(pinCode)
+        && isValidJambPin(request.resource.data)
+        && request.resource.data.pin == pinCode
+        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.usedCount == 0;
+      allow update: if isValidPinId(pinCode)
+        && isValidJambPin(request.resource.data)
+        && (isAdmin() || isValidStudentPinClaim(resource.data, request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    match /jamb_cbt_pin_students/{recordId} {
+      allow get: if isValidPinStudentId(recordId);
+      allow list: if isAdmin() || resource.data.pinType == 'CENTRE';
+      allow create: if isValidPinStudentId(recordId)
+        && isValidJambPinStudent(request.resource.data)
+        && request.resource.data.id == recordId
+        && exists(/databases/$(database)/documents/jamb_cbt_pins/$(request.resource.data.pinCode));
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;

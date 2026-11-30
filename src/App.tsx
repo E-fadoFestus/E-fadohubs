@@ -50,6 +50,7 @@ import { EfadoMoneyQuiz } from './components/EfadoMoneyQuiz';
 import { EfadoEquilibrium } from './components/EfadoEquilibrium';
 import { DeepSeaJetGame } from './components/DeepSeaJetGame';
 import { EfadoEducationHub } from './components/EfadoEducationHub';
+import { AdminPinGeneratorPage } from './components/education/AdminPinGeneratorPage';
 import { VerticalHubsPage } from './components/VerticalHubsPage';
 import { UniversalHubPage } from './components/UniversalHubPage';
 import { HUBS, getHubBySlug } from './config/hubs';
@@ -543,6 +544,13 @@ function AppContent() {
   })();
   const [showEducationHub, setShowEducationHub] = useState<boolean>(isJambStandaloneLaunch);
   const [eduSectionId, setEduSectionId] = useState<string | undefined>(undefined);
+  const [showAdminPinGenerator, setShowAdminPinGenerator] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/admin/pin-generator';
+    } catch {
+      return false;
+    }
+  });
 
   const openEducationHubWithSection = (sectionId?: string) => {
     setEduSectionId(sectionId);
@@ -1535,6 +1543,14 @@ function AppContent() {
       } catch {
         // ignore URLSearchParams error
       }
+
+      if (pathname.replace(/\/+$/, '') === '/admin/pin-generator') {
+        setShowAdminPinGenerator(true);
+        setShowEducationHub(false);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      setShowAdminPinGenerator(false);
 
       // Check for hubs directory: /hubs or #hubs
       if (pathname === '/hubs' || pathname === '/vertical-hubs' || pathname === 'hubs' || rawHash === 'hubs' || rawHash === '/hubs') {
@@ -2666,6 +2682,19 @@ function AppContent() {
     );
   }
 
+  if (showAdminPinGenerator) {
+    return (
+      <AdminPinGeneratorPage
+        user={user}
+        onBack={() => {
+          setShowAdminPinGenerator(false);
+          navigate('/home');
+        }}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
   if (!user && showEducationHub) {
     const offlinePracticeGuest: UserProfile = {
       uid: 'offline_jamb_student',
@@ -2690,6 +2719,11 @@ function AppContent() {
         onUpdateMining={handleMiningUpdate}
         onNavigate={handleNavigate}
         initialSectionId={eduSectionId}
+        onOpenAdminPinGenerator={() => {
+          setShowEducationHub(false);
+          setShowAdminPinGenerator(true);
+          navigate('/admin/pin-generator');
+        }}
       />
     );
   }
@@ -3854,6 +3888,11 @@ function AppContent() {
                 onNavigate={handleNavigate}
                 onOpenMining={() => setShowEfadoMining(true)}
                 initialSectionId={eduSectionId}
+                onOpenAdminPinGenerator={() => {
+                  setShowEducationHub(false);
+                  setShowAdminPinGenerator(true);
+                  navigate('/admin/pin-generator');
+                }}
               />
             )}
 

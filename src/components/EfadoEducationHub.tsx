@@ -61,7 +61,9 @@ import {
   Pencil,
   Cog,
   Bell,
-  ShieldCheck
+  ShieldCheck,
+  KeyRound,
+  AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SUPPORT_EMAILS } from '../constants/businessProfile';
@@ -92,6 +94,19 @@ import {
   EfadoJambTopAdvertBanner,
   EfadoJambCornerMenus,
 } from './education/EfadoJambCbtShell';
+import {
+  EnterPinModal,
+  BuyNewPinModal,
+  CentreOwnerDashboardModal,
+} from './education/JambPinModals';
+import { isJambPinAdmin } from '../constants/jambPinConfig';
+import {
+  DEMO_FREE_QUESTION_LIMIT,
+  clearLocalPinActivation,
+  evaluatePinLicense,
+  getDemoRemainingCount,
+} from '../utils/jambPinActivation';
+import { getBackendUrl } from '../config/backend';
 import { AiStudyPlatform } from './education/AiStudyPlatform';
 import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
 import { AdSenseBanner } from './AdSenseBanner';
@@ -352,7 +367,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -485,6 +500,50 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   });
   const [vaultStatus, setVaultStatus] = useState<OfflineVaultStatus>(() => readOfflineSyncMeta());
   const [isSyncingVault, setIsSyncingVault] = useState(false);
+
+  const [pinEval, setPinEval] = useState(() => evaluatePinLicense());
+  const [demoRemaining, setDemoRemaining] = useState(() => getDemoRemainingCount());
+  const [showEnterPinModal, setShowEnterPinModal] = useState(false);
+  const [showBuyPinModal, setShowBuyPinModal] = useState(false);
+  const [showCentreDashboardModal, setShowCentreDashboardModal] = useState(false);
+  const isPinAdmin = isJambPinAdmin(user);
+
+  const refreshPinState = React.useCallback(() => {
+    setPinEval(evaluatePinLicense());
+    setDemoRemaining(getDemoRemainingCount());
+  }, []);
+
+  React.useEffect(() => {
+    if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
+    let active = true;
+    (async () => {
+      try {
+        const resp = await fetch(getBackendUrl('/api/jamb-pins/check-status'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pin: pinEval.activation!.pin,
+            deviceId: pinEval.activation!.deviceId,
+          }),
+        });
+        if (!active) return;
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 403 && !data?.expired) {
+          // Device mismatch or revoked server-side
+          clearLocalPinActivation();
+          refreshPinState();
+          setComingSoonNotice(data?.message || 'This PIN is already used on another device.');
+        } else if (data?.expired) {
+          refreshPinState();
+        }
+      } catch {
+        // Offline / transient network error preserves offline cached activation cleanly
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isOnline, pinEval.hasActivation, pinEval.activation, refreshPinState]);
 
   const handleSyncVaultNow = React.useCallback(async () => {
     setIsSyncingVault(true);
@@ -690,6 +749,135 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           }}
         />
 
+        {/* PIN Activation, Expiry Reminder, Free Demo & Centre/Admin Controls */}
+        <section className="w-full space-y-2.5">
+          {pinEval.isActive ? (
+            <div className="w-full rounded-2xl bg-emerald-50 border-2 border-emerald-400 px-4 py-3.5 shadow-sm space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs sm:text-sm font-black text-emerald-950">
+                    Welcome {pinEval.activation?.name}. Your PIN is active until {pinEval.formattedExpiry}. Jamb Made Easy!
+                  </p>
+                  <p className="text-[11px] font-bold text-emerald-800 mt-0.5">
+                    {pinEval.activation?.type === 'CENTRE' ? 'CENTRE PIN' : 'SINGLE PIN'} • Offline Practice Unlocked ({pinEval.daysRemaining} day{pinEval.daysRemaining === 1 ? '' : 's'} left)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEnterPinModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black cursor-pointer shrink-0"
+                >
+                  Change / Renew PIN
+                </button>
+              </div>
+              {pinEval.isExpiringSoon && (
+                <div className="rounded-xl bg-amber-100 border border-amber-400 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-amber-950 text-xs font-black">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>Your PIN will expire in 3 days. Renew to continue practicing.</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBuyPinModal(true)}
+                    className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-black cursor-pointer"
+                  >
+                    BUY NEW PIN
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : pinEval.isExpired ? (
+            <div className="w-full rounded-2xl bg-rose-50 border-2 border-rose-300 px-4 py-3.5 shadow-sm space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs sm:text-sm font-black text-rose-900">
+                    This PIN has expired. Buy new PIN.
+                  </p>
+                  <p className="text-[11px] font-bold text-rose-700 mt-0.5">
+                    Demo Available: {demoRemaining} / {DEMO_FREE_QUESTION_LIMIT} questions free • Enter a new PIN to unlock all 4,800 questions.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEnterPinModal(true)}
+                  className="flex-1 min-w-[180px] py-3 px-4 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-[#FDE047]" />
+                  <span>ENTER PIN TO ACTIVATE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBuyPinModal(true)}
+                  className="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black cursor-pointer"
+                >
+                  BUY NEW PIN
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="w-full rounded-2xl bg-white border-2 border-[#0A4D2E]/30 px-4 py-3.5 shadow-sm space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs sm:text-sm font-black text-[#0A1D4E]">
+                    To unlock all 4,800 Questions, Enter PIN.
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-600 mt-0.5">
+                    Free Demo: {demoRemaining} / {DEMO_FREE_QUESTION_LIMIT} questions free • Single PIN from ₦500 • Centre PIN from ₦5,000
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEnterPinModal(true)}
+                  className="flex-1 min-w-[200px] py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#0A4D2E] to-[#116941] hover:from-[#083D24] hover:to-[#0C5232] text-white text-sm sm:text-base font-black flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                >
+                  <KeyRound className="w-5 h-5 text-[#FDE047]" />
+                  <span>ENTER PIN TO ACTIVATE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBuyPinModal(true)}
+                  className="py-3.5 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-sm font-black shadow-sm cursor-pointer"
+                >
+                  BUY NEW PIN
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCentreDashboardModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-extrabold shadow-sm cursor-pointer"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Centre Owner Dashboard</span>
+            </button>
+
+            {isPinAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenAdminPinGenerator) {
+                    onOpenAdminPinGenerator();
+                  } else {
+                    window.history.pushState({}, '', '/admin/pin-generator');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0A1D4E] hover:bg-[#13295E] text-[#FDE047] text-xs font-black shadow-sm cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Admin PIN Generator</span>
+              </button>
+            )}
+          </div>
+        </section>
+
         <div className="text-center space-y-1">
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#0A1D4E]">
             EFADO JAMB CBT - Pass Your Exam
@@ -843,12 +1031,16 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             className="fixed inset-0 z-[60] bg-[#E8F4FF]"
           >
              <ExamSimulator 
-                onClose={() => setActiveExam(null)} 
+                onClose={() => {
+                  setActiveExam(null);
+                  refreshPinState();
+                }} 
                 initialView={activeExam.view}
                 user={user}
                 examType={activeExam.type}
                 onOpenSeminar={() => {
                   setActiveExam(null);
+                  refreshPinState();
                   setShowSeminarPortal(true);
                 }}
              />
@@ -1232,6 +1424,25 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             onClose={() => setShowFacilitatorModal(false)}
           />
         )}
+
+        <EnterPinModal
+          isOpen={showEnterPinModal}
+          onClose={() => setShowEnterPinModal(false)}
+          onActivated={() => refreshPinState()}
+          onOpenBuyPin={() => setShowBuyPinModal(true)}
+          defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
+        />
+
+        <BuyNewPinModal
+          isOpen={showBuyPinModal}
+          onClose={() => setShowBuyPinModal(false)}
+          onOpenEnterPin={() => setShowEnterPinModal(true)}
+        />
+
+        <CentreOwnerDashboardModal
+          isOpen={showCentreDashboardModal}
+          onClose={() => setShowCentreDashboardModal(false)}
+        />
       </AnimatePresence>
     </div>
   );
