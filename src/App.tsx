@@ -51,6 +51,10 @@ import { EfadoEquilibrium } from './components/EfadoEquilibrium';
 import { DeepSeaJetGame } from './components/DeepSeaJetGame';
 import { EfadoEducationHub } from './components/EfadoEducationHub';
 import { AdminPinGeneratorPage } from './components/education/AdminPinGeneratorPage';
+import { BuyPinPage } from './components/education/BuyPinPage';
+import { MyPinsPage } from './components/education/MyPinsPage';
+import { EnterPinModal } from './components/education/JambPinModals';
+import type { AdminControlSection } from './constants/jambPinConfig';
 import { VerticalHubsPage } from './components/VerticalHubsPage';
 import { UniversalHubPage } from './components/UniversalHubPage';
 import { HUBS, getHubBySlug } from './config/hubs';
@@ -544,13 +548,46 @@ function AppContent() {
   })();
   const [showEducationHub, setShowEducationHub] = useState<boolean>(isJambStandaloneLaunch);
   const [eduSectionId, setEduSectionId] = useState<string | undefined>(undefined);
-  const [showAdminPinGenerator, setShowAdminPinGenerator] = useState<boolean>(() => {
+  const parseAdminControlSection = (rawPathname: string): AdminControlSection | null => {
+    const clean = String(rawPathname || '').toLowerCase().replace(/\/+$/, '');
+    if (clean === '/admin' || clean === '/admin/dashboard') return 'dashboard';
+    if (clean === '/admin/login') return 'login';
+    if (clean === '/admin/pin-generator') return 'pin-generator';
+    if (clean === '/admin/centres') return 'centres';
+    if (clean === '/admin/students') return 'students';
+    if (clean === '/admin/transactions') return 'transactions';
+    if (clean === '/admin/settings') return 'settings';
+    if (clean === '/admin/vendors') return 'vendors';
+    return null;
+  };
+  const [adminRouteSection, setAdminRouteSection] = useState<AdminControlSection | null>(() => {
     try {
-      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/admin/pin-generator';
+      return parseAdminControlSection(window.location.pathname);
+    } catch {
+      return null;
+    }
+  });
+  const [showBuyPinPage, setShowBuyPinPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/buy-pin';
     } catch {
       return false;
     }
   });
+  const [showMyPinsPage, setShowMyPinsPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/my-pins';
+    } catch {
+      return false;
+    }
+  });
+  const [myPinsPrefillPhone, setMyPinsPrefillPhone] = useState<string>('');
+  const [activateModalState, setActivateModalState] = useState<{
+    isOpen: boolean;
+    pin: string;
+    name: string;
+    phone: string;
+  }>({ isOpen: false, pin: '', name: '', phone: '' });
 
   const openEducationHubWithSection = (sectionId?: string) => {
     setEduSectionId(sectionId);
@@ -1544,13 +1581,35 @@ function AppContent() {
         // ignore URLSearchParams error
       }
 
-      if (pathname.replace(/\/+$/, '') === '/admin/pin-generator') {
-        setShowAdminPinGenerator(true);
+      const cleanRoutePath = pathname.replace(/\/+$/, '');
+      const matchedAdminSection = parseAdminControlSection(cleanRoutePath);
+      if (matchedAdminSection) {
+        setAdminRouteSection(matchedAdminSection);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
         setShowEducationHub(false);
         setShowVerticalHubsDirectory(false);
         return;
       }
-      setShowAdminPinGenerator(false);
+      if (cleanRoutePath === '/buy-pin') {
+        setShowBuyPinPage(true);
+        setShowMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowEducationHub(false);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/my-pins') {
+        setShowMyPinsPage(true);
+        setShowBuyPinPage(false);
+        setAdminRouteSection(null);
+        setShowEducationHub(false);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      setAdminRouteSection(null);
+      setShowBuyPinPage(false);
+      setShowMyPinsPage(false);
 
       // Check for hubs directory: /hubs or #hubs
       if (pathname === '/hubs' || pathname === '/vertical-hubs' || pathname === 'hubs' || rawHash === 'hubs' || rawHash === '/hubs') {
@@ -2682,16 +2741,113 @@ function AppContent() {
     );
   }
 
-  if (showAdminPinGenerator) {
+  if (adminRouteSection) {
     return (
       <AdminPinGeneratorPage
+        activeSection={adminRouteSection}
+        onNavigateSection={(sec) => {
+          setAdminRouteSection(sec);
+          navigate(`/admin/${sec}`);
+        }}
         user={user}
         onBack={() => {
-          setShowAdminPinGenerator(false);
+          setAdminRouteSection(null);
           navigate('/home');
         }}
         onLogin={handleLogin}
       />
+    );
+  }
+
+  if (showBuyPinPage) {
+    return (
+      <>
+        <BuyPinPage
+          onBack={() => {
+            setShowBuyPinPage(false);
+            setShowEducationHub(true);
+            navigate('/?hub=EDUCATION');
+          }}
+          onOpenMyPins={(prefillPhone) => {
+            if (prefillPhone) setMyPinsPrefillPhone(prefillPhone);
+            setShowBuyPinPage(false);
+            setShowMyPinsPage(true);
+            navigate('/my-pins');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          defaultName={user?.fullName || user?.displayName || ''}
+        />
+        <EnterPinModal
+          isOpen={activateModalState.isOpen}
+          onClose={() => setActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowBuyPinPage(false);
+            setShowEducationHub(true);
+            navigate('/?hub=EDUCATION');
+          }}
+          onOpenBuyPin={() => {
+            setActivateModalState((prev) => ({ ...prev, isOpen: false }));
+          }}
+          initialPin={activateModalState.pin}
+          initialName={activateModalState.name}
+          initialPhone={activateModalState.phone}
+        />
+      </>
+    );
+  }
+
+  if (showMyPinsPage) {
+    return (
+      <>
+        <MyPinsPage
+          onBack={() => {
+            setShowMyPinsPage(false);
+            setShowEducationHub(true);
+            navigate('/?hub=EDUCATION');
+          }}
+          onOpenBuyPin={() => {
+            setShowMyPinsPage(false);
+            setShowBuyPinPage(true);
+            navigate('/buy-pin');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          initialPhone={myPinsPrefillPhone}
+        />
+        <EnterPinModal
+          isOpen={activateModalState.isOpen}
+          onClose={() => setActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowMyPinsPage(false);
+            setShowEducationHub(true);
+            navigate('/?hub=EDUCATION');
+          }}
+          onOpenBuyPin={() => {
+            setActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowMyPinsPage(false);
+            setShowBuyPinPage(true);
+            navigate('/buy-pin');
+          }}
+          initialPin={activateModalState.pin}
+          initialName={activateModalState.name}
+          initialPhone={activateModalState.phone}
+        />
+      </>
     );
   }
 
@@ -2721,8 +2877,18 @@ function AppContent() {
         initialSectionId={eduSectionId}
         onOpenAdminPinGenerator={() => {
           setShowEducationHub(false);
-          setShowAdminPinGenerator(true);
+          setAdminRouteSection('pin-generator');
           navigate('/admin/pin-generator');
+        }}
+        onOpenBuyPinPage={() => {
+          setShowEducationHub(false);
+          setShowBuyPinPage(true);
+          navigate('/buy-pin');
+        }}
+        onOpenMyPinsPage={() => {
+          setShowEducationHub(false);
+          setShowMyPinsPage(true);
+          navigate('/my-pins');
         }}
       />
     );
@@ -3890,8 +4056,18 @@ function AppContent() {
                 initialSectionId={eduSectionId}
                 onOpenAdminPinGenerator={() => {
                   setShowEducationHub(false);
-                  setShowAdminPinGenerator(true);
+                  setAdminRouteSection('pin-generator');
                   navigate('/admin/pin-generator');
+                }}
+                onOpenBuyPinPage={() => {
+                  setShowEducationHub(false);
+                  setShowBuyPinPage(true);
+                  navigate('/buy-pin');
+                }}
+                onOpenMyPinsPage={() => {
+                  setShowEducationHub(false);
+                  setShowMyPinsPage(true);
+                  navigate('/my-pins');
                 }}
               />
             )}

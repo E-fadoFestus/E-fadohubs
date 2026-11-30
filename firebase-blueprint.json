@@ -1018,14 +1018,24 @@
         "durationLabel": { "type": "string", "maxLength": 120 },
         "maxStudents": { "type": "number" },
         "usedCount": { "type": "number" },
-        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED"] },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
         "deviceId": { "type": ["string", "null"] },
         "activatedByName": { "type": ["string", "null"] },
         "activatedByPhoneMasked": { "type": ["string", "null"] },
         "activatedAt": { "type": ["string", "null"] },
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
-        "createdByEmail": { "type": "string", "maxLength": 160 }
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
       },
       "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
     },
@@ -1042,9 +1052,103 @@
         "deviceId": { "type": "string", "maxLength": 128 },
         "slotNumber": { "type": "number" },
         "activatedAt": { "type": "string", "format": "date-time" },
-        "expiresAt": { "type": "string", "format": "date-time" }
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
       },
       "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "JambPinPricingSettings": {
+      "title": "JAMB CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre PIN tiers reflected on /buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "JambPaystackPublicConfig": {
+      "title": "JAMB CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "JambPaystackPinOrder": {
+      "title": "JAMB CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "JambPhonePinIndex": {
+      "title": "JAMB Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "JambVendor": {
+      "title": "JAMB CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from jamb_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "JambBlockedDevice": {
+      "title": "JAMB CBT Blocked Device",
+      "description": "Devices blocked by Admin to prevent cheating across Step 2 PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
     }
   },
   "firestore": {
@@ -1295,6 +1399,30 @@
     "/jamb_cbt_pin_students/{recordId}": {
       "schema": "JambCbtPinStudent",
       "description": "Activated student slots and device bindings for EFADO JAMB CBT PINs."
+    },
+    "/jamb_cbt_settings/pin_pricing": {
+      "schema": "JambPinPricingSettings",
+      "description": "Dynamic Single and Centre PIN prices configured by Admin."
+    },
+    "/jamb_cbt_settings/paystack_config": {
+      "schema": "JambPaystackPublicConfig",
+      "description": "Public Paystack live checkout key configured by Admin."
+    },
+    "/jamb_cbt_paystack_orders/{reference}": {
+      "schema": "JambPaystackPinOrder",
+      "description": "Idempotent Paystack PIN purchase transactions and generated PINs."
+    },
+    "/jamb_cbt_phone_pins/{phoneHash}": {
+      "schema": "JambPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /my-pins."
+    },
+    "/jamb_cbt_vendors/{vendorId}": {
+      "schema": "JambVendor",
+      "description": "Authorized EFADO JAMB CBT PIN vendors managed by Admin."
+    },
+    "/jamb_cbt_blocked_devices/{deviceId}": {
+      "schema": "JambBlockedDevice",
+      "description": "Blocked student devices locked out of Step 2 activation and offline verification."
     }
   }
 }

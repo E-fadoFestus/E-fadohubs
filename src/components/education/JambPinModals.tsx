@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   KeyRound,
@@ -33,6 +33,9 @@ interface EnterPinModalProps {
   onActivated: (activation: LocalPinActivation) => void;
   onOpenBuyPin?: () => void;
   defaultName?: string;
+  initialPin?: string;
+  initialName?: string;
+  initialPhone?: string;
 }
 
 export const EnterPinModal: React.FC<EnterPinModalProps> = ({
@@ -41,13 +44,25 @@ export const EnterPinModal: React.FC<EnterPinModalProps> = ({
   onActivated,
   onOpenBuyPin,
   defaultName = '',
+  initialPin = '',
+  initialName = '',
+  initialPhone = '',
 }) => {
-  const [name, setName] = useState(defaultName);
-  const [phone, setPhone] = useState('');
-  const [pinInput, setPinInput] = useState('');
+  const [name, setName] = useState(initialName || defaultName);
+  const [phone, setPhone] = useState(initialPhone);
+  const [pinInput, setPinInput] = useState(initialPin);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setErrorMsg(null);
+    setWelcomeMessage(null);
+    if (initialPin) setPinInput(initialPin.toUpperCase());
+    if (initialName || defaultName) setName(initialName || defaultName);
+    if (initialPhone) setPhone(initialPhone);
+  }, [isOpen, initialPin, initialName, initialPhone, defaultName]);
 
   if (!isOpen) return null;
 
@@ -253,12 +268,14 @@ interface BuyNewPinModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenEnterPin: () => void;
+  onOpenPaystackBuyPin?: () => void;
 }
 
 export const BuyNewPinModal: React.FC<BuyNewPinModalProps> = ({
   isOpen,
   onClose,
   onOpenEnterPin,
+  onOpenPaystackBuyPin,
 }) => {
   if (!isOpen) return null;
 
@@ -334,13 +351,25 @@ export const BuyNewPinModal: React.FC<BuyNewPinModalProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2.5">
+          {onOpenPaystackBuyPin && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenPaystackBuyPin();
+              }}
+              className="flex-1 py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#0A4D2E] to-[#116941] hover:from-[#083D24] hover:to-[#0C5232] text-white text-sm font-black shadow-md cursor-pointer"
+            >
+              BUY PIN NOW (PAYSTACK LIVE)
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               onClose();
               onOpenEnterPin();
             }}
-            className="flex-1 py-3.5 px-4 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-sm font-black cursor-pointer"
+            className="flex-1 py-3.5 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-sm font-black cursor-pointer"
           >
             ENTER PIN TO ACTIVATE
           </button>

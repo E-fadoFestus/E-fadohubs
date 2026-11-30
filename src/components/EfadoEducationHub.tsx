@@ -63,7 +63,9 @@ import {
   Bell,
   ShieldCheck,
   KeyRound,
-  AlertTriangle
+  AlertTriangle,
+  ShoppingCart,
+  ListChecks
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SUPPORT_EMAILS } from '../constants/businessProfile';
@@ -367,7 +369,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -512,6 +514,24 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     setPinEval(evaluatePinLicense());
     setDemoRemaining(getDemoRemainingCount());
   }, []);
+
+  const handleOpenBuyPinPage = React.useCallback(() => {
+    if (onOpenBuyPinPage) {
+      onOpenBuyPinPage();
+    } else {
+      window.history.pushState({}, '', '/buy-pin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenBuyPinPage]);
+
+  const handleOpenMyPinsPage = React.useCallback(() => {
+    if (onOpenMyPinsPage) {
+      onOpenMyPinsPage();
+    } else {
+      window.history.pushState({}, '', '/my-pins');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenMyPinsPage]);
 
   React.useEffect(() => {
     if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
@@ -762,13 +782,23 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                     {pinEval.activation?.type === 'CENTRE' ? 'CENTRE PIN' : 'SINGLE PIN'} • Offline Practice Unlocked ({pinEval.daysRemaining} day{pinEval.daysRemaining === 1 ? '' : 's'} left)
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowEnterPinModal(true)}
-                  className="px-3.5 py-2 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black cursor-pointer shrink-0"
-                >
-                  Change / Renew PIN
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenBuyPinPage}
+                    className="px-3.5 py-2 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    <span>BUY PIN NOW</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEnterPinModal(true)}
+                    className="px-3.5 py-2 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black cursor-pointer shrink-0"
+                  >
+                    Change / Renew PIN
+                  </button>
+                </div>
               </div>
               {pinEval.isExpiringSoon && (
                 <div className="rounded-xl bg-amber-100 border border-amber-400 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -778,10 +808,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                   </div>
                   <button
                     type="button"
-                    onClick={() => setShowBuyPinModal(true)}
+                    onClick={handleOpenBuyPinPage}
                     className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-black cursor-pointer"
                   >
-                    BUY NEW PIN
+                    BUY PIN NOW
                   </button>
                 </div>
               )}
@@ -801,8 +831,16 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={handleOpenBuyPinPage}
+                  className="flex-1 min-w-[180px] py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#FACC15] hover:brightness-95 text-[#0A4D2E] text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  <span>BUY PIN NOW</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowEnterPinModal(true)}
-                  className="flex-1 min-w-[180px] py-3 px-4 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
+                  className="flex-1 min-w-[180px] py-3.5 px-4 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4 text-[#FDE047]" />
                   <span>ENTER PIN TO ACTIVATE</span>
@@ -810,9 +848,9 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                 <button
                   type="button"
                   onClick={() => setShowBuyPinModal(true)}
-                  className="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black cursor-pointer"
+                  className="py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black cursor-pointer"
                 >
-                  BUY NEW PIN
+                  PIN PLANS
                 </button>
               </div>
             </div>
@@ -831,6 +869,14 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={handleOpenBuyPinPage}
+                  className="flex-1 min-w-[190px] py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#FACC15] hover:brightness-95 text-[#0A4D2E] text-sm sm:text-base font-black flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                >
+                  <ShoppingCart className="w-5 h-5" />
+                  <span>BUY PIN NOW</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowEnterPinModal(true)}
                   className="flex-1 min-w-[200px] py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#0A4D2E] to-[#116941] hover:from-[#083D24] hover:to-[#0C5232] text-white text-sm sm:text-base font-black flex items-center justify-center gap-2 shadow-md cursor-pointer"
                 >
@@ -840,41 +886,34 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                 <button
                   type="button"
                   onClick={() => setShowBuyPinModal(true)}
-                  className="py-3.5 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-sm font-black shadow-sm cursor-pointer"
+                  className="py-3.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-[#0A4D2E]/30 text-[#0A4D2E] text-sm font-black shadow-sm cursor-pointer"
                 >
-                  BUY NEW PIN
+                  PIN PLANS
                 </button>
               </div>
             </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setShowCentreDashboardModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-extrabold shadow-sm cursor-pointer"
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Centre Owner Dashboard</span>
-            </button>
-
-            {isPinAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  if (onOpenAdminPinGenerator) {
-                    onOpenAdminPinGenerator();
-                  } else {
-                    window.history.pushState({}, '', '/admin/pin-generator');
-                    window.dispatchEvent(new PopStateEvent('popstate'));
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0A1D4E] hover:bg-[#13295E] text-[#FDE047] text-xs font-black shadow-sm cursor-pointer"
+                onClick={handleOpenMyPinsPage}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-[#0A4D2E] hover:bg-emerald-100 text-xs font-extrabold shadow-sm cursor-pointer"
               >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Admin PIN Generator</span>
+                <ListChecks className="w-3.5 h-3.5" />
+                <span>MY PINS</span>
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() => setShowCentreDashboardModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-extrabold shadow-sm cursor-pointer"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Centre Owner Dashboard</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -1437,6 +1476,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           isOpen={showBuyPinModal}
           onClose={() => setShowBuyPinModal(false)}
           onOpenEnterPin={() => setShowEnterPinModal(true)}
+          onOpenPaystackBuyPin={handleOpenBuyPinPage}
         />
 
         <CentreOwnerDashboardModal
