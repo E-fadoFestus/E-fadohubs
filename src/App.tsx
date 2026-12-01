@@ -493,14 +493,6 @@ function AppContent() {
     return () => unsub();
   }, [user?.uid]);
 
-  useEffect(() => {
-    if (adminRouteSection) return;
-    const interval = setInterval(() => {
-      setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [adminRouteSection]);
-
   const [showSpinWheel, setShowSpinWheel] = useState(false);
   const [showTradingGame, setShowTradingGame] = useState(false);
   const [showMoneyCard, setShowMoneyCard] = useState(false);
@@ -568,6 +560,13 @@ function AppContent() {
       return null;
     }
   });
+  useEffect(() => {
+    if (adminRouteSection) return;
+    const interval = setInterval(() => {
+      setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [adminRouteSection]);
   const [showBuyPinPage, setShowBuyPinPage] = useState<boolean>(() => {
     try {
       return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/buy-pin';
