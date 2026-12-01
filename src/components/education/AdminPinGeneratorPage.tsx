@@ -1200,6 +1200,18 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
     setTimeout(() => setCopiedPin(null), 2000);
   };
 
+  const handleLoginAuthenticated = useCallback(
+    (payload: { adminEmail: string; token: string }) => {
+      setAdminSession({
+        authenticated: true,
+        adminEmail: payload.adminEmail,
+        token: payload.token,
+      });
+      onNavigateSection('dashboard');
+    },
+    [onNavigateSection]
+  );
+
   if (checkingSession) {
     return (
       <div className="min-h-screen bg-[#071B12] text-white flex items-center justify-center p-4">
@@ -1214,14 +1226,7 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
   if (activeSection === 'login' || !adminSession?.authenticated) {
     return (
       <AdminLoginView
-        onAuthenticated={(payload) => {
-          setAdminSession({
-            authenticated: true,
-            adminEmail: payload.adminEmail,
-            token: payload.token,
-          });
-          onNavigateSection('dashboard');
-        }}
+        onAuthenticated={handleLoginAuthenticated}
         onBackHome={onBack}
       />
     );

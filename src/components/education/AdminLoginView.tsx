@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldCheck,
   Lock,
@@ -36,10 +36,12 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
+  const onAuthenticatedRef = useRef(onAuthenticated);
+  onAuthenticatedRef.current = onAuthenticated;
+
   useEffect(() => {
     let active = true;
     const loadAuthStatus = async () => {
-      setCheckingStatus(true);
       try {
         const res = await adminApiFetch<{
           ok?: boolean;
@@ -58,7 +60,7 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
             setErrorMsg('Too many attempts. Try again later.');
           }
           if (res.data.authenticated && res.data.adminEmail) {
-            onAuthenticated({
+            onAuthenticatedRef.current({
               adminEmail: res.data.adminEmail,
               token: '',
             });
@@ -74,10 +76,10 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
     return () => {
       active = false;
     };
-  }, [onAuthenticated]);
+  }, []);
 
   useEffect(() => {
-    if (!locked || lockoutRemainingSec <= 0) return;
+    if (!locked) return;
     const timer = setInterval(() => {
       setLockoutRemainingSec((prev) => {
         if (prev <= 1) {
@@ -89,7 +91,7 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [locked, lockoutRemainingSec]);
+  }, [locked]);
 
   const formatCountdown = (sec: number) => {
     const mins = Math.floor(sec / 60);

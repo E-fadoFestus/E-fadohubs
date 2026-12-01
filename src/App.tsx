@@ -494,11 +494,12 @@ function AppContent() {
   }, [user?.uid]);
 
   useEffect(() => {
+    if (adminRouteSection) return;
     const interval = setInterval(() => {
       setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
     }, 5000);
     return () => clearInterval(interval);
-  }, []);
+  }, [adminRouteSection]);
 
   const [showSpinWheel, setShowSpinWheel] = useState(false);
   const [showTradingGame, setShowTradingGame] = useState(false);
@@ -764,7 +765,7 @@ function AppContent() {
   const [gistInitialView, setGistInitialView] = useState<'FEED' | 'REELS' | 'CHAT' | 'ADS' | 'PROFILE' | 'CATEGORIES' | 'BLOG' | 'FAQ' | 'TOOLS'>('FEED');
   const [gistAutoStartLive, setGistAutoStartLive] = useState(false);
   const [gistBargainContext, setGistBargainContext] = useState<any>(null);
-  const [activeHub, setActiveHub] = useState<'HOME' | 'DASHBOARD' | 'GAMES' | 'MARKET' | 'GIST' | 'SERVICE_CORPS' | 'COMMUNITY_HUBS' | 'HEPIHANDS_LOAN' | 'DOMAIN_HUB' | 'EDUCATION' | 'ZOOM' | 'TECH' | 'ADVERTISING' | 'QUIZ' | 'PARTNER_HUB' | 'TECH_HUB' | 'FAIRLY_USED' | 'DIGITAL_SERVICES_HUB'>('HOME');
+  const [activeHub, setActiveHub] = useState<'HOME' | 'DASHBOARD' | 'GAMES' | 'MARKET' | 'GIST' | 'SERVICE_CORPS' | 'COMMUNITY_HUBS' | 'HEPIHANDS_LOAN' | 'DOMAIN_HUB' | 'ZOOM' | 'TECH' | 'ADVERTISING' | 'QUIZ' | 'PARTNER_HUB' | 'TECH_HUB' | 'FAIRLY_USED' | 'DIGITAL_SERVICES_HUB'>('HOME');
   const [digitalServicesSection, setDigitalServicesSection] = useState<'crypto' | 'money' | 'vending'>('crypto');
   const [activeReferralCode, setActiveReferralCode] = useState<string | null>(() => localStorage.getItem('efado_referral_code'));
   const [showAgeGate, setShowAgeGate] = useState(false);
@@ -1588,6 +1589,8 @@ function AppContent() {
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
         setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
         setShowVerticalHubsDirectory(false);
         return;
       }
@@ -1596,6 +1599,8 @@ function AppContent() {
         setShowMyPinsPage(false);
         setAdminRouteSection(null);
         setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
         setShowVerticalHubsDirectory(false);
         return;
       }
@@ -1604,6 +1609,8 @@ function AppContent() {
         setShowBuyPinPage(false);
         setAdminRouteSection(null);
         setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
         setShowVerticalHubsDirectory(false);
         return;
       }
@@ -2765,8 +2772,8 @@ function AppContent() {
         <BuyPinPage
           onBack={() => {
             setShowBuyPinPage(false);
-            setShowEducationHub(true);
-            navigate('/?hub=EDUCATION');
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
           }}
           onOpenMyPins={(prefillPhone) => {
             if (prefillPhone) setMyPinsPrefillPhone(prefillPhone);
@@ -2790,8 +2797,8 @@ function AppContent() {
           onActivated={() => {
             setActivateModalState((prev) => ({ ...prev, isOpen: false }));
             setShowBuyPinPage(false);
-            setShowEducationHub(true);
-            navigate('/?hub=EDUCATION');
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
           }}
           onOpenBuyPin={() => {
             setActivateModalState((prev) => ({ ...prev, isOpen: false }));
@@ -2810,8 +2817,8 @@ function AppContent() {
         <MyPinsPage
           onBack={() => {
             setShowMyPinsPage(false);
-            setShowEducationHub(true);
-            navigate('/?hub=EDUCATION');
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
           }}
           onOpenBuyPin={() => {
             setShowMyPinsPage(false);
@@ -2834,8 +2841,8 @@ function AppContent() {
           onActivated={() => {
             setActivateModalState((prev) => ({ ...prev, isOpen: false }));
             setShowMyPinsPage(false);
-            setShowEducationHub(true);
-            navigate('/?hub=EDUCATION');
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
           }}
           onOpenBuyPin={() => {
             setActivateModalState((prev) => ({ ...prev, isOpen: false }));
@@ -2900,7 +2907,11 @@ function AppContent() {
         onQuickConnect={async (targetHub?: string, customNameOrPhone?: string) => {
           await handleQuickEntrance(customNameOrPhone);
           if (targetHub) {
-            setActiveHub(targetHub as any);
+            if (targetHub === 'EDUCATION') {
+              navigateToVerticalHub('education');
+            } else {
+              setActiveHub(targetHub as any);
+            }
           }
         }}
         onGoogleConnect={handleLogin}
@@ -3250,6 +3261,7 @@ function AppContent() {
             {[
               { id: 'HOME', label: 'HomeHub', icon: Home, gradient: 'from-emerald-500 via-emerald-600 to-emerald-700', border: 'border-emerald-800/80', ring: 'ring-emerald-400/40' },
               { id: 'DASHBOARD', label: 'Dashboard', icon: TrendingUp, gradient: 'from-purple-500 via-purple-600 to-purple-700', border: 'border-purple-800/80', ring: 'ring-purple-400/40' },
+              { id: 'EDUCATION', label: 'Education Hub', icon: GraduationCap, gradient: 'from-sky-500 via-sky-600 to-blue-700', border: 'border-sky-800/80', ring: 'ring-sky-400/40' },
               { id: 'GAMES', label: 'GameArena', icon: Gamepad2, gradient: 'from-orange-500 via-orange-600 to-orange-700', border: 'border-orange-800/80', ring: 'ring-orange-400/40' },
               { id: 'MARKET', label: 'ModernMarket', icon: ShoppingBag, gradient: 'from-amber-400 via-amber-500 to-amber-600', border: 'border-amber-700/80', ring: 'ring-amber-400/40' },
               { id: 'FAIRLY_USED', label: 'FairlyUsed', icon: Package, gradient: 'from-lime-500 via-lime-600 to-lime-700', border: 'border-lime-700/80', ring: 'ring-lime-400/40' },
@@ -3265,6 +3277,7 @@ function AppContent() {
               { id: 'DIGITAL_SERVICES_HUB', label: 'ServicesHub', icon: Coins, gradient: 'from-amber-500 via-amber-600 to-amber-700', border: 'border-amber-800/80', ring: 'ring-amber-400/40' },
             ].map((item) => {
               const isActive = (activeHub === item.id || 
+                               (item.id === 'EDUCATION' && (verticalHubSlug === 'education' || showEducationHub)) ||
                                (item.id === 'ADVERTISING' && showAdvertisingHub && adInitialType === 'ADVERT') ||
                                (item.id === 'GIST' && showGistHub));
               const itemSlug = (item.id === 'COMMUNITY_HUBS' ? 'community' :
@@ -3582,7 +3595,7 @@ function AppContent() {
                     </button>
 
                     <button 
-                      onClick={() => setActiveHub('EDUCATION')}
+                      onClick={() => navigateToVerticalHub('education')}
                       className="bg-slate-900/80 border border-white/10 hover:border-sky-500/40 p-6 rounded-2xl text-left group transition-all flex flex-col justify-between h-full"
                     >
                       <div className="w-12 h-12 bg-sky-500/15 rounded-xl flex items-center justify-center mb-4 group-hover:bg-sky-500 transition-colors">
@@ -3803,154 +3816,6 @@ function AppContent() {
                   >
                     Open My Hub
                   </button>
-                </div>
-              </motion.section>
-            )}
-
-            {activeHub === 'EDUCATION' && (
-              <motion.section
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="space-y-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-6 border-b border-white/10 pb-4">
-                  <h2 className="text-2xl sm:text-3xl font-bold text-white flex items-center gap-3 tracking-tight">
-                    <GraduationCap className="w-7 h-7 text-indigo-400" />
-                    Education Hub
-                  </h2>
-                  <button
-                    onClick={() => openEducationHubWithSection(undefined)}
-                    className="px-4 py-2 bg-indigo-600/20 border border-indigo-500/30 hover:bg-indigo-600 text-indigo-300 hover:text-white rounded-xl text-xs font-semibold transition-all"
-                  >
-                    Open All Programs
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Card 1: JAMB */}
-                  <div className="glass-card-ultra golden-card-border p-6 sm:p-7 rounded-2xl flex flex-col justify-between relative h-full">
-                    <div className="absolute top-0 left-0 w-full h-1 bg-indigo-600 rounded-t-2xl" />
-                    <div>
-                      <div className="flex justify-between items-start mb-4">
-                        <div className="w-12 h-12 bg-indigo-600/15 rounded-xl flex items-center justify-center">
-                          <GraduationCap className="w-6 h-6 text-indigo-400" />
-                        </div>
-                        <span className="text-xs font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 rounded-lg">
-                          JAMB Support
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-bold text-white mb-2">JAMB UTME Support</h3>
-                      <p className="text-slate-400 text-sm leading-relaxed mb-6">
-                        Get step-by-step guidance for NIN verification, profile codes, e-PINs, course changes, and admission status checks.
-                      </p>
-                    </div>
-                    <button 
-                      onClick={() => openEducationHubWithSection('jamb')}
-                      className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl transition-all text-sm"
-                    >
-                      Open JAMB Portal
-                    </button>
-                  </div>
-
-                  {/* Card 2: Post-UTME */}
-                  <div className="glass-card-ultra golden-card-border p-6 sm:p-7 rounded-2xl flex flex-col justify-between relative h-full">
-                    <div className="absolute top-0 left-0 w-full h-1 bg-emerald-600 rounded-t-2xl" />
-                    <div>
-                      <div className="flex justify-between items-start mb-4">
-                        <div className="w-12 h-12 bg-emerald-600/15 rounded-xl flex items-center justify-center">
-                          <Award className="w-6 h-6 text-emerald-400" />
-                        </div>
-                        <span className="text-xs font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
-                          Screening Prep
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-bold text-white mb-2">Post-UTME Practice</h3>
-                      <p className="text-slate-400 text-sm leading-relaxed mb-6">
-                        Practice university screening exams with past questions and check school cut-off marks and course requirements.
-                      </p>
-                    </div>
-                    <button 
-                      onClick={() => openEducationHubWithSection('post_utme')}
-                      className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl transition-all text-sm"
-                    >
-                      Open Screening Portal
-                    </button>
-                  </div>
-
-                  {/* Card 3: Polytechnic */}
-                  <div className="glass-card-ultra golden-card-border p-6 sm:p-7 rounded-2xl flex flex-col justify-between relative h-full">
-                    <div className="absolute top-0 left-0 w-full h-1 bg-amber-600 rounded-t-2xl" />
-                    <div>
-                      <div className="flex justify-between items-start mb-4">
-                        <div className="w-12 h-12 bg-amber-600/15 rounded-xl flex items-center justify-center">
-                          <Building className="w-6 h-6 text-amber-400" />
-                        </div>
-                        <span className="text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg">
-                          ND / HND & SIWES
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-bold text-white mb-2">Polytechnic & Technical</h3>
-                      <p className="text-slate-400 text-sm leading-relaxed mb-6">
-                        Follow ND, HND, and technical training requirements, log SIWES attachments, and review Direct Entry study guides.
-                      </p>
-                    </div>
-                    <button 
-                      onClick={() => openEducationHubWithSection('polytechnic')}
-                      className="w-full py-3.5 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-xl transition-all text-sm"
-                    >
-                      Open Technical Portal
-                    </button>
-                  </div>
-
-                  {/* Card 4: Postgraduate */}
-                  <div className="glass-card-ultra golden-card-border p-6 sm:p-7 rounded-2xl flex flex-col justify-between relative h-full">
-                    <div className="absolute top-0 left-0 w-full h-1 bg-rose-600 rounded-t-2xl" />
-                    <div>
-                      <div className="flex justify-between items-start mb-4">
-                        <div className="w-12 h-12 bg-rose-600/15 rounded-xl flex items-center justify-center">
-                          <BookOpen className="w-6 h-6 text-rose-400" />
-                        </div>
-                        <span className="text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 rounded-lg">
-                          Master's & Ph.D.
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-bold text-white mb-2">Postgraduate & Research</h3>
-                      <p className="text-slate-400 text-sm leading-relaxed mb-6">
-                        Plan Master's and doctoral theses, format APA or Harvard citations, and prepare for proposal and oral defenses.
-                      </p>
-                    </div>
-                    <button 
-                      onClick={() => openEducationHubWithSection('postgraduate')}
-                      className="w-full py-3.5 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl transition-all text-sm"
-                    >
-                      Open Research Portal
-                    </button>
-                  </div>
-                </div>
-
-                {/* Card 5: General Hub */}
-                <div className="glass-card-ultra golden-card-border p-6 sm:p-7 rounded-2xl relative">
-                  <div className="absolute top-0 left-0 w-full h-1 bg-blue-600 rounded-t-2xl" />
-                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-                    <div className="flex items-start sm:items-center gap-4">
-                      <div className="w-12 h-12 bg-blue-600/15 rounded-xl flex items-center justify-center shrink-0">
-                        <Cpu className="w-6 h-6 text-blue-400" />
-                      </div>
-                      <div>
-                        <span className="text-xs font-semibold text-blue-300 bg-blue-500/10 border border-blue-500/20 px-2.5 py-0.5 rounded-md">All Ages</span>
-                        <h3 className="text-lg font-bold text-white mt-1.5">O'Level, Primary & Nursery Learning</h3>
-                        <p className="text-slate-400 text-sm mt-1 max-w-xl">
-                          Explore O'Level exam prep, early-learning milestones, practice quizzes, and guided AI study help.
-                        </p>
-                      </div>
-                    </div>
-                    <button 
-                      onClick={() => openEducationHubWithSection(undefined)}
-                      className="w-full md:w-auto px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl transition-all text-sm shrink-0"
-                    >
-                      Open Learning Hub
-                    </button>
-                  </div>
                 </div>
               </motion.section>
             )}
