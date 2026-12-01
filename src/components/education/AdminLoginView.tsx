@@ -143,7 +143,13 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
       }
 
       if (!res.ok || !res.data?.ok || !res.data?.adminEmail) {
-        setErrorMsg(res.data?.message || 'Invalid credentials.');
+        if (res.data?.message) {
+          setErrorMsg(res.data.message);
+        } else if (res.status === 404 || res.status >= 500) {
+          setErrorMsg(`Admin login service unreachable (HTTP ${res.status}). Check deployment API routing.`);
+        } else {
+          setErrorMsg('Invalid credentials.');
+        }
         return;
       }
 

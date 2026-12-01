@@ -101,6 +101,14 @@
       "destination": "/api/class-groups-router?__route=/api/class-groups/:path*"
     },
     {
+      "source": "/api/jamb-admin/:path*",
+      "destination": "/api/jamb-pins-router?__route=/api/jamb-admin/:path*"
+    },
+    {
+      "source": "/api/jamb-pins/:path*",
+      "destination": "/api/jamb-pins-router?__route=/api/jamb-pins/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

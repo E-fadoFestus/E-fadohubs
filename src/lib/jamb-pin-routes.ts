@@ -1367,8 +1367,26 @@ export function registerJambPinRoutes(app: express.Application): void {
   // ==========================================================================
 
   const ADMIN_SESSION_COOKIE = 'efado_jamb_admin_session';
-  const ADMIN_SESSION_SECRET =
-    String(process.env.ADMIN_SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+  const ADMIN_SESSION_SECRET = (() => {
+    const explicit = String(process.env.ADMIN_SESSION_SECRET || '').trim();
+    if (explicit) return explicit;
+    const seed = [
+      process.env.JAMB_ADMIN_PASSWORD,
+      process.env.JAMB_PIN_ADMIN_PASSWORD,
+      process.env.JAMB_ADMIN_SECRET_CODE,
+      process.env.JAMB_PIN_ADMIN_SECRET_CODE,
+      process.env.SECRET_ADMIN_CODE,
+      process.env.JAMB_SECRET_CODE,
+      process.env.PAYSTACK_SECRET_KEY,
+      process.env.FIREBASE_PROJECT_ID,
+    ]
+      .filter(Boolean)
+      .join(':');
+    if (seed) {
+      return crypto.createHash('sha256').update(`efado_jamb_admin_sess:${seed}`).digest('hex');
+    }
+    return crypto.randomBytes(32).toString('hex');
+  })();
   const ADMIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
   const ADMIN_MAX_FAILED_ATTEMPTS = 3;
 
@@ -1407,11 +1425,28 @@ export function registerJambPinRoutes(app: express.Application): void {
     return crypto.timingSafeEqual(aBuf, bBuf);
   }
 
-  function getEnvAdminCredentials(): { password: string; secretCode: string } | null {
-    const password = String(process.env.JAMB_ADMIN_PASSWORD || '').trim();
-    const secretCode = String(process.env.JAMB_ADMIN_SECRET_CODE || '').trim();
+  function getEnvAdminCredentials(): { password: string; secretCode: string; email?: string } | null {
+    const password = String(
+      process.env.JAMB_ADMIN_PASSWORD ||
+      process.env.JAMB_PIN_ADMIN_PASSWORD ||
+      ''
+    ).trim();
+    const secretCode = String(
+      process.env.JAMB_ADMIN_SECRET_CODE ||
+      process.env.JAMB_PIN_ADMIN_SECRET_CODE ||
+      process.env.SECRET_ADMIN_CODE ||
+      process.env.JAMB_SECRET_CODE ||
+      ''
+    ).trim();
+    const email = String(
+      process.env.JAMB_ADMIN_EMAIL ||
+      process.env.JAMB_PIN_ADMIN_EMAIL ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
     if (password && secretCode) {
-      return { password, secretCode };
+      return { password, secretCode, ...(email ? { email } : {}) };
     }
     return null;
   }
@@ -1725,7 +1760,10 @@ export function registerJambPinRoutes(app: express.Application): void {
         });
       }
 
-      const emailAllowed = Boolean(email && isJambPinAdmin({ email }));
+      const emailAllowed = Boolean(
+        email &&
+          (isJambPinAdmin({ email }) || (envCreds?.email && email === envCreds.email))
+      );
       let credentialsMatch = false;
 
       if (envCreds) {
