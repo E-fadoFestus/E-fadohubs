@@ -55,6 +55,11 @@ import { BuyPinPage } from './components/education/BuyPinPage';
 import { MyPinsPage } from './components/education/MyPinsPage';
 import { EnterPinModal } from './components/education/JambPinModals';
 import type { AdminControlSection } from './constants/jambPinConfig';
+import { WaecAdminPinGeneratorPage } from './components/education/waec/WaecAdminPinGeneratorPage';
+import { WaecBuyPinPage } from './components/education/waec/WaecBuyPinPage';
+import { WaecMyPinsPage } from './components/education/waec/WaecMyPinsPage';
+import { WaecEnterPinModal } from './components/education/waec/WaecPinModals';
+import type { WaecAdminControlSection } from './constants/waecPinConfig';
 import { VerticalHubsPage } from './components/VerticalHubsPage';
 import { UniversalHubPage } from './components/UniversalHubPage';
 import { HUBS, getHubBySlug } from './config/hubs';
@@ -560,13 +565,6 @@ function AppContent() {
       return null;
     }
   });
-  useEffect(() => {
-    if (adminRouteSection) return;
-    const interval = setInterval(() => {
-      setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [adminRouteSection]);
   const [showBuyPinPage, setShowBuyPinPage] = useState<boolean>(() => {
     try {
       return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/buy-pin';
@@ -583,6 +581,54 @@ function AppContent() {
   });
   const [myPinsPrefillPhone, setMyPinsPrefillPhone] = useState<string>('');
   const [activateModalState, setActivateModalState] = useState<{
+    isOpen: boolean;
+    pin: string;
+    name: string;
+    phone: string;
+  }>({ isOpen: false, pin: '', name: '', phone: '' });
+
+  const parseWaecAdminControlSection = (rawPathname: string): WaecAdminControlSection | null => {
+    const clean = String(rawPathname || '').toLowerCase().replace(/\/+$/, '');
+    if (clean === '/waec-admin' || clean === '/waec-admin/dashboard') return 'dashboard';
+    if (clean === '/waec-admin/login') return 'login';
+    if (clean === '/waec-admin/pin-generator') return 'pin-generator';
+    if (clean === '/waec-admin/centres') return 'centres';
+    if (clean === '/waec-admin/students') return 'students';
+    if (clean === '/waec-admin/transactions') return 'transactions';
+    if (clean === '/waec-admin/settings') return 'settings';
+    if (clean === '/waec-admin/vendors') return 'vendors';
+    return null;
+  };
+  const [waecAdminRouteSection, setWaecAdminRouteSection] = useState<WaecAdminControlSection | null>(() => {
+    try {
+      return parseWaecAdminControlSection(window.location.pathname);
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (adminRouteSection || waecAdminRouteSection) return;
+    const interval = setInterval(() => {
+      setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [adminRouteSection, waecAdminRouteSection]);
+  const [showWaecBuyPinPage, setShowWaecBuyPinPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/waec/buy-pin';
+    } catch {
+      return false;
+    }
+  });
+  const [showWaecMyPinsPage, setShowWaecMyPinsPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/waec/my-pins';
+    } catch {
+      return false;
+    }
+  });
+  const [waecMyPinsPrefillPhone, setWaecMyPinsPrefillPhone] = useState<string>('');
+  const [waecActivateModalState, setWaecActivateModalState] = useState<{
     isOpen: boolean;
     pin: string;
     name: string;
@@ -1613,9 +1659,52 @@ function AppContent() {
         setShowVerticalHubsDirectory(false);
         return;
       }
+      const matchedWaecAdminSection = parseWaecAdminControlSection(cleanRoutePath);
+      if (matchedWaecAdminSection) {
+        setWaecAdminRouteSection(matchedWaecAdminSection);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/waec/buy-pin') {
+        setShowWaecBuyPinPage(true);
+        setShowWaecMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/waec/my-pins') {
+        setShowWaecMyPinsPage(true);
+        setShowWaecBuyPinPage(false);
+        setWaecAdminRouteSection(null);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
       setAdminRouteSection(null);
       setShowBuyPinPage(false);
       setShowMyPinsPage(false);
+      setWaecAdminRouteSection(null);
+      setShowWaecBuyPinPage(false);
+      setShowWaecMyPinsPage(false);
 
       // Check for hubs directory: /hubs or #hubs
       if (pathname === '/hubs' || pathname === '/vertical-hubs' || pathname === 'hubs' || rawHash === 'hubs' || rawHash === '/hubs') {
@@ -2857,6 +2946,116 @@ function AppContent() {
     );
   }
 
+  if (waecAdminRouteSection) {
+    return (
+      <WaecAdminPinGeneratorPage
+        activeSection={waecAdminRouteSection}
+        onNavigateSection={(sec) => {
+          setWaecAdminRouteSection(sec);
+          navigate(`/waec-admin/${sec}`);
+        }}
+        user={user}
+        onBack={() => {
+          setWaecAdminRouteSection(null);
+          navigate('/home');
+        }}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
+  if (showWaecBuyPinPage) {
+    return (
+      <>
+        <WaecBuyPinPage
+          onBack={() => {
+            setShowWaecBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenMyPins={(prefillPhone) => {
+            if (prefillPhone) setWaecMyPinsPrefillPhone(prefillPhone);
+            setShowWaecBuyPinPage(false);
+            setShowWaecMyPinsPage(true);
+            navigate('/waec/my-pins');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setWaecActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          defaultName={user?.fullName || user?.displayName || ''}
+        />
+        <WaecEnterPinModal
+          isOpen={waecActivateModalState.isOpen}
+          onClose={() => setWaecActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setWaecActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowWaecBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setWaecActivateModalState((prev) => ({ ...prev, isOpen: false }));
+          }}
+          initialPin={waecActivateModalState.pin}
+          initialName={waecActivateModalState.name}
+          initialPhone={waecActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
+  if (showWaecMyPinsPage) {
+    return (
+      <>
+        <WaecMyPinsPage
+          onBack={() => {
+            setShowWaecMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setShowWaecMyPinsPage(false);
+            setShowWaecBuyPinPage(true);
+            navigate('/waec/buy-pin');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setWaecActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          initialPhone={waecMyPinsPrefillPhone}
+        />
+        <WaecEnterPinModal
+          isOpen={waecActivateModalState.isOpen}
+          onClose={() => setWaecActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setWaecActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowWaecMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setWaecActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowWaecMyPinsPage(false);
+            setShowWaecBuyPinPage(true);
+            navigate('/waec/buy-pin');
+          }}
+          initialPin={waecActivateModalState.pin}
+          initialName={waecActivateModalState.name}
+          initialPhone={waecActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
   if (!user && showEducationHub) {
     const offlinePracticeGuest: UserProfile = {
       uid: 'offline_jamb_student',
@@ -2895,6 +3094,21 @@ function AppContent() {
           setShowEducationHub(false);
           setShowMyPinsPage(true);
           navigate('/my-pins');
+        }}
+        onOpenWaecAdminPinGenerator={() => {
+          setShowEducationHub(false);
+          setWaecAdminRouteSection('pin-generator');
+          navigate('/waec-admin/pin-generator');
+        }}
+        onOpenWaecBuyPinPage={() => {
+          setShowEducationHub(false);
+          setShowWaecBuyPinPage(true);
+          navigate('/waec/buy-pin');
+        }}
+        onOpenWaecMyPinsPage={() => {
+          setShowEducationHub(false);
+          setShowWaecMyPinsPage(true);
+          navigate('/waec/my-pins');
         }}
       />
     );
@@ -3932,6 +4146,21 @@ function AppContent() {
                   setShowEducationHub(false);
                   setShowMyPinsPage(true);
                   navigate('/my-pins');
+                }}
+                onOpenWaecAdminPinGenerator={() => {
+                  setShowEducationHub(false);
+                  setWaecAdminRouteSection('pin-generator');
+                  navigate('/waec-admin/pin-generator');
+                }}
+                onOpenWaecBuyPinPage={() => {
+                  setShowEducationHub(false);
+                  setShowWaecBuyPinPage(true);
+                  navigate('/waec/buy-pin');
+                }}
+                onOpenWaecMyPinsPage={() => {
+                  setShowEducationHub(false);
+                  setShowWaecMyPinsPage(true);
+                  navigate('/waec/my-pins');
                 }}
               />
             )}

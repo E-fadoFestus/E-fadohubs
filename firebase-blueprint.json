@@ -1149,6 +1149,169 @@
         "blockedByEmail": { "type": "string", "maxLength": 160 }
       },
       "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "WaecCbtPin": {
+      "title": "EFADO WAEC CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO WAEC CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "WaecCbtPinStudent": {
+      "title": "EFADO WAEC CBT PIN Student",
+      "description": "Device-bound student registration under a Single or Centre WAEC CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "WaecPinPricingSettings": {
+      "title": "WAEC CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre WAEC PIN tiers reflected on /waec/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "WaecPaystackPublicConfig": {
+      "title": "WAEC CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by WAEC Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "WaecPaystackPinOrder": {
+      "title": "WAEC CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 WAEC PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "WaecPhonePinIndex": {
+      "title": "WAEC Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to WAEC Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "WaecVendor": {
+      "title": "WAEC CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from waec_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "WaecBlockedDevice": {
+      "title": "WAEC CBT Blocked Device",
+      "description": "Devices blocked by WAEC Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "WaecExamResult": {
+      "title": "WAEC CBT Exam Result",
+      "description": "Candidate WASSCE CBT practice or mock score and A1-F9 grade breakdown.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "examType": { "type": "string", "enum": ["WAEC"] },
+        "mode": { "type": "string", "enum": ["practice", "likely_repeated", "master"] },
+        "totalScore": { "type": "number" },
+        "averagePercentage": { "type": "number" },
+        "waecGrade": { "type": "string", "maxLength": 4 },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "subjectScores": { "type": "object" }
+      },
+      "required": ["id", "userId", "examType", "mode", "totalScore", "correctCount", "totalQuestions", "date", "subjectScores"]
     }
   },
   "firestore": {
@@ -1423,6 +1586,42 @@
     "/jamb_cbt_blocked_devices/{deviceId}": {
       "schema": "JambBlockedDevice",
       "description": "Blocked student devices locked out of Step 2 activation and offline verification."
+    },
+    "/waec_cbt_pins/{pinCode}": {
+      "schema": "WaecCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO WAEC CBT Single and Centre PINs."
+    },
+    "/waec_cbt_pin_students/{recordId}": {
+      "schema": "WaecCbtPinStudent",
+      "description": "Activated student slots and device bindings for EFADO WAEC CBT PINs."
+    },
+    "/waec_cbt_settings/pin_pricing": {
+      "schema": "WaecPinPricingSettings",
+      "description": "Dynamic Single and Centre WAEC PIN prices configured by WAEC Admin."
+    },
+    "/waec_cbt_settings/paystack_config": {
+      "schema": "WaecPaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for WAEC CBT."
+    },
+    "/waec_cbt_paystack_orders/{reference}": {
+      "schema": "WaecPaystackPinOrder",
+      "description": "Idempotent Paystack WAEC PIN purchase transactions and generated PINs."
+    },
+    "/waec_cbt_phone_pins/{phoneHash}": {
+      "schema": "WaecPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /waec/my-pins."
+    },
+    "/waec_cbt_vendors/{vendorId}": {
+      "schema": "WaecVendor",
+      "description": "Authorized EFADO WAEC CBT PIN vendors managed by WAEC Admin."
+    },
+    "/waec_cbt_blocked_devices/{deviceId}": {
+      "schema": "WaecBlockedDevice",
+      "description": "Blocked student devices locked out of WAEC CBT PIN activation."
+    },
+    "/waec_exam_results/{resultId}": {
+      "schema": "WaecExamResult",
+      "description": "Candidate WAEC CBT score history and WASSCE A1-F9 subject grades."
     }
   }
 }

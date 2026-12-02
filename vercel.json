@@ -109,6 +109,14 @@
       "destination": "/api/jamb-pins-router?__route=/api/jamb-pins/:path*"
     },
     {
+      "source": "/api/waec-admin/:path*",
+      "destination": "/api/waec-pins-router?__route=/api/waec-admin/:path*"
+    },
+    {
+      "source": "/api/waec-pins/:path*",
+      "destination": "/api/waec-pins-router?__route=/api/waec-pins/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

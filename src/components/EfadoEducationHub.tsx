@@ -111,6 +111,7 @@ import {
 import { getBackendUrl } from '../config/backend';
 import { AiStudyPlatform } from './education/AiStudyPlatform';
 import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
+import { WaecHubPage } from './education/waec/WaecHubPage';
 import { AdSenseBanner } from './AdSenseBanner';
 import { HubGuideNote } from './HubGuideNote';
 import { HUB_GUIDES } from '../data/hubGuides';
@@ -369,7 +370,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -461,6 +462,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   // New AI-powered study states & dynamic modals
   const [showAiStudyPortal, setShowAiStudyPortal] = useState(false);
   const [showWaecCardPortal, setShowWaecCardPortal] = useState(false);
+  const [showWaecHub, setShowWaecHub] = useState(false);
   const [activeHubDetails, setActiveHubDetails] = useState<any | null>(null);
   const [activeInteractiveTool, setActiveInteractiveTool] = useState<{ type: string; title: string } | null>(null);
 
@@ -532,6 +534,33 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, [onOpenMyPinsPage]);
+
+  const handleOpenWaecBuyPinPage = React.useCallback(() => {
+    if (onOpenWaecBuyPinPage) {
+      onOpenWaecBuyPinPage();
+    } else {
+      window.history.pushState({}, '', '/waec/buy-pin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenWaecBuyPinPage]);
+
+  const handleOpenWaecMyPinsPage = React.useCallback(() => {
+    if (onOpenWaecMyPinsPage) {
+      onOpenWaecMyPinsPage();
+    } else {
+      window.history.pushState({}, '', '/waec/my-pins');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenWaecMyPinsPage]);
+
+  const handleOpenWaecAdminPage = React.useCallback(() => {
+    if (onOpenWaecAdminPinGenerator) {
+      onOpenWaecAdminPinGenerator();
+    } else {
+      window.history.pushState({}, '', '/waec-admin/login');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenWaecAdminPinGenerator]);
 
   React.useEffect(() => {
     if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
@@ -629,14 +658,17 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     {
       id: 'waec',
       title: 'WAEC',
-      status: 'Coming Soon',
-      active: false,
-      cardClass: 'bg-[#D8BDF9] hover:bg-[#CEAEF7] border-[#C6A2F5] text-[#3B0764]',
-      iconWrapClass: 'text-[#3B0764]',
-      badgeClass: 'bg-[#EDE2FC] text-[#581C87]',
+      status: 'Active Now',
+      active: true,
+      cardClass: 'bg-[#A7F3D0] hover:bg-[#86EFAC] border-[#6EE7B7] text-[#022C22]',
+      iconWrapClass: 'text-[#065F46]',
+      badgeClass: 'bg-[#065F46] text-white',
       pattern: 'stripes' as const,
       Icon: BookOpen,
-      onSelect: () => setComingSoonNotice('WAEC is Coming Soon. Tap JAMB to Start now!')
+      onSelect: () => {
+        setComingSoonNotice(null);
+        setShowWaecHub(true);
+      }
     },
     {
       id: 'neco',
@@ -1141,6 +1173,20 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           />
         )}
 
+        {showWaecHub && (
+          <WaecHubPage
+            user={user}
+            onClose={() => setShowWaecHub(false)}
+            onOpenBuyPinPage={handleOpenWaecBuyPinPage}
+            onOpenMyPinsPage={handleOpenWaecMyPinsPage}
+            onOpenWaecAdmin={handleOpenWaecAdminPage}
+            onOpenWaecScratchCard={() => {
+              setShowWaecHub(false);
+              setShowWaecCardPortal(true);
+            }}
+          />
+        )}
+
         {/* Academic Hub Detail Overlay */}
         {activeHubDetails && (
           <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
@@ -1213,6 +1259,11 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                       }
                       if (sub.serviceType === 'CGPA') {
                         setActiveInteractiveTool({ type: 'CGPA', title: sub.title });
+                        return;
+                      }
+                      if (sub.examType === 'WAEC') {
+                        setActiveHubDetails(null);
+                        setShowWaecHub(true);
                         return;
                       }
                       if (sub.examType) {
