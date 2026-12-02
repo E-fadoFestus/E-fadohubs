@@ -125,6 +125,14 @@
       "destination": "/api/neco-pins-router?__route=/api/neco-pins/:path*"
     },
     {
+      "source": "/api/post-utme-admin/:path*",
+      "destination": "/api/post-utme-pins-router?__route=/api/post-utme-admin/:path*"
+    },
+    {
+      "source": "/api/post-utme-pins/:path*",
+      "destination": "/api/post-utme-pins-router?__route=/api/post-utme-pins/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

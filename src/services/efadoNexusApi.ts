@@ -254,6 +254,42 @@ export const efadoNexusApi = {
       }
     },
 
+    async ensureAndJoinGroup(
+      user: UserProfile | null | undefined,
+      input: { groupId: string; name: string; description?: string; category?: string }
+    ): Promise<{ id: string; name: string; joined: boolean }> {
+      const cleanId = input.groupId.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 64);
+      const cleanName = input.name.trim();
+      if (!user || !user.uid || user.uid === 'guest-preview' || !auth.currentUser) {
+        return { id: cleanId, name: cleanName, joined: false };
+      }
+      try {
+        const meta = getOwnerMeta(user);
+        await setDoc(
+          doc(db, 'gist_groups', cleanId),
+          {
+            id: cleanId,
+            name: cleanName,
+            description: (input.description || `${cleanName} aspirants chat & admission alerts`).trim(),
+            category: input.category || 'Post-UTME Admissions',
+            members: arrayUnion(user.uid),
+            status: 'active',
+            type: 'GROUP',
+            userId: meta.userId,
+            authorId: meta.authorId,
+            ownerName: meta.ownerName,
+            updatedAt: serverTimestamp(),
+            updatedAtIso: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+        return { id: cleanId, name: cleanName, joined: true };
+      } catch (err) {
+        console.error('[ensureAndJoinGroup]', err);
+        return { id: cleanId, name: cleanName, joined: false };
+      }
+    },
+
     async createPage(user: UserProfile, title: string, category: string, bio: string) {
       const active = requireActiveUser(user);
       if (title.trim().length < 2) throw new Error('Please enter a page name.');

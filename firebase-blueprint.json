@@ -1475,6 +1475,172 @@
         "subjectScores": { "type": "object" }
       },
       "required": ["id", "userId", "examType", "mode", "totalScore", "correctCount", "totalQuestions", "date", "subjectScores"]
+    },
+    "PostUtmeCbtPin": {
+      "title": "EFADO Post-UTME CBT PIN",
+      "description": "Online-verified Single, Bundle, or Centre activation PIN for EFADO Post-UTME CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "PostUtmeCbtPinStudent": {
+      "title": "EFADO Post-UTME CBT PIN Student",
+      "description": "Device-bound aspirant registration under a Single or Centre Post-UTME CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "PostUtmePinPricingSettings": {
+      "title": "Post-UTME CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single, Bundle, and Centre Post-UTME PIN tiers reflected on /post-utme/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "PostUtmePaystackPublicConfig": {
+      "title": "Post-UTME CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by Post-UTME Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "PostUtmePaystackPinOrder": {
+      "title": "Post-UTME CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 Post-UTME PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "PostUtmePhonePinIndex": {
+      "title": "Post-UTME Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to Post-UTME Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "PostUtmeVendor": {
+      "title": "Post-UTME CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from post_utme_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "PostUtmeBlockedDevice": {
+      "title": "Post-UTME CBT Blocked Device",
+      "description": "Devices blocked by Post-UTME Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "PostUtmeExamResult": {
+      "title": "Post-UTME CBT Exam Result",
+      "description": "Candidate Post-UTME screening CBT practice score per selected institution and course.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "examType": { "type": "string", "enum": ["POST_UTME"] },
+        "schoolId": { "type": "string", "maxLength": 64 },
+        "schoolShortName": { "type": "string", "maxLength": 64 },
+        "schoolFullName": { "type": "string", "maxLength": 160 },
+        "courseId": { "type": "string", "maxLength": 80 },
+        "courseName": { "type": "string", "maxLength": 160 },
+        "scorePercent": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "jambScoreInput": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "usedFreeTrial": { "type": "boolean" }
+      },
+      "required": ["id", "userId", "examType", "schoolId", "schoolShortName", "schoolFullName", "courseId", "courseName", "scorePercent", "correctCount", "totalQuestions", "date"]
     }
   },
   "firestore": {
@@ -1821,6 +1987,42 @@
     "/neco_exam_results/{resultId}": {
       "schema": "NecoExamResult",
       "description": "Candidate NECO CBT score history and SSCE A1-F9 subject grades."
+    },
+    "/post_utme_cbt_pins/{pinCode}": {
+      "schema": "PostUtmeCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO Post-UTME CBT Single, Bundle, and Centre PINs."
+    },
+    "/post_utme_cbt_pin_students/{recordId}": {
+      "schema": "PostUtmeCbtPinStudent",
+      "description": "Activated aspirant slots and device bindings for EFADO Post-UTME CBT PINs."
+    },
+    "/post_utme_cbt_settings/pin_pricing": {
+      "schema": "PostUtmePinPricingSettings",
+      "description": "Dynamic Single, Bundle, and Centre Post-UTME PIN prices configured by Admin."
+    },
+    "/post_utme_cbt_settings/paystack_config": {
+      "schema": "PostUtmePaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for Post-UTME CBT."
+    },
+    "/post_utme_cbt_paystack_orders/{reference}": {
+      "schema": "PostUtmePaystackPinOrder",
+      "description": "Idempotent Paystack Post-UTME PIN purchase transactions and generated PINs."
+    },
+    "/post_utme_cbt_phone_pins/{phoneHash}": {
+      "schema": "PostUtmePhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /post-utme/my-pins."
+    },
+    "/post_utme_cbt_vendors/{vendorId}": {
+      "schema": "PostUtmeVendor",
+      "description": "Authorized EFADO Post-UTME CBT PIN vendors managed by Admin."
+    },
+    "/post_utme_cbt_blocked_devices/{deviceId}": {
+      "schema": "PostUtmeBlockedDevice",
+      "description": "Blocked aspirant devices locked out of Post-UTME CBT PIN activation."
+    },
+    "/post_utme_exam_results/{resultId}": {
+      "schema": "PostUtmeExamResult",
+      "description": "Candidate Post-UTME CBT practice score history by school and course."
     }
   }
 }

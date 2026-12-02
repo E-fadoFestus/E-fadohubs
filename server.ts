@@ -37,6 +37,7 @@ import { registerClassGroupingRoutes } from './src/lib/class-grouping-routes';
 import { registerJambPinRoutes } from './src/lib/jamb-pin-routes';
 import { registerWaecPinRoutes } from './src/lib/waec-pin-routes';
 import { registerNecoPinRoutes } from './src/lib/neco-pin-routes';
+import { registerPostUtmePinRoutes } from './src/lib/post-utme-pin-routes';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
   try {
@@ -471,6 +472,11 @@ registerWaecPinRoutes(app);
 // EFADO NECO CBT PIN SYSTEM (ONLINE VERIFICATION & CENTRE DASHBOARD)
 // ============================================================================
 registerNecoPinRoutes(app);
+
+// ============================================================================
+// EFADO POST-UTME CBT PIN SYSTEM (ONLINE VERIFICATION & CENTRE DASHBOARD)
+// ============================================================================
+registerPostUtmePinRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {

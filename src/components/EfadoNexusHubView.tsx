@@ -58,6 +58,8 @@ export interface EfadoNexusHubViewProps {
   onClose: () => void;
   onNavigate?: (hub: any, subview?: any, extraProps?: any) => void;
   initialPage?: string;
+  initialRoomId?: string;
+  initialRoomName?: string;
   bargainContext?: any;
   creatorStats?: any;
   onUpdateCreatorStats?: (stats: any) => void;
@@ -99,6 +101,8 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   onClose,
   onNavigate,
   initialPage,
+  initialRoomId,
+  initialRoomName,
   bargainContext,
   creatorStats,
   onOpenProfile,
@@ -345,7 +349,15 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
       return <EfadoGistWorldPage user={user} onBack={backToSuperHub} />;
     }
     if (activeSubpage === 'connect') {
-      return <EfadoConnectPage user={user} onBack={backToSuperHub} bargainContext={bargainContext} />;
+      return (
+        <EfadoConnectPage
+          user={user}
+          onBack={backToSuperHub}
+          bargainContext={bargainContext}
+          initialRoomId={initialRoomId}
+          initialRoomName={initialRoomName}
+        />
+      );
     }
     if (activeSubpage === 'vibes') {
       return <EfadoVibesPage user={user} onBack={backToSuperHub} creatorStats={creatorStats} />;

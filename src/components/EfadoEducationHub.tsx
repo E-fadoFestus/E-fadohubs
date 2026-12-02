@@ -113,6 +113,8 @@ import { AiStudyPlatform } from './education/AiStudyPlatform';
 import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
 import { WaecHubPage } from './education/waec/WaecHubPage';
 import { NecoHubPage } from './education/neco/NecoHubPage';
+import { PostUtmeHubPage } from './education/post-utme/PostUtmeHubPage';
+import type { PostUtmeInstitutionGroup } from '../data/postUtmeExamData';
 import { AdSenseBanner } from './AdSenseBanner';
 import { HubGuideNote } from './HubGuideNote';
 import { HUB_GUIDES } from '../data/hubGuides';
@@ -371,7 +373,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string) => void; onOpenPostUtmeMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -465,6 +467,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [showWaecCardPortal, setShowWaecCardPortal] = useState(false);
   const [showWaecHub, setShowWaecHub] = useState(false);
   const [showNecoHub, setShowNecoHub] = useState(false);
+  const [showPostUtmeHub, setShowPostUtmeHub] = useState(false);
+  const [postUtmeGroupFilter, setPostUtmeGroupFilter] = useState<'ALL' | PostUtmeInstitutionGroup>('ALL');
   const [activeHubDetails, setActiveHubDetails] = useState<any | null>(null);
   const [activeInteractiveTool, setActiveInteractiveTool] = useState<{ type: string; title: string } | null>(null);
 
@@ -591,6 +595,33 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     }
   }, [onOpenNecoAdminPinGenerator]);
 
+  const handleOpenPostUtmeBuyPinPage = React.useCallback((pkgId?: string) => {
+    if (onOpenPostUtmeBuyPinPage) {
+      onOpenPostUtmeBuyPinPage(pkgId);
+    } else {
+      window.history.pushState({}, '', '/post-utme/buy-pin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenPostUtmeBuyPinPage]);
+
+  const handleOpenPostUtmeMyPinsPage = React.useCallback(() => {
+    if (onOpenPostUtmeMyPinsPage) {
+      onOpenPostUtmeMyPinsPage();
+    } else {
+      window.history.pushState({}, '', '/post-utme/my-pins');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenPostUtmeMyPinsPage]);
+
+  const handleOpenPostUtmeAdminPage = React.useCallback(() => {
+    if (onOpenPostUtmeAdminPinGenerator) {
+      onOpenPostUtmeAdminPinGenerator();
+    } else {
+      window.history.pushState({}, '', '/post-utme-admin/login');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenPostUtmeAdminPinGenerator]);
+
   React.useEffect(() => {
     if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
     let active = true;
@@ -663,26 +694,34 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     {
       id: 'post_utme_uni',
       title: 'Post-UTME University',
-      status: 'Coming Soon',
-      active: false,
+      status: 'Active Now',
+      active: true,
       cardClass: 'bg-[#FFB971] hover:bg-[#FCA958] border-[#F6A556] text-[#582008]',
       iconWrapClass: 'text-[#7C2D12]',
-      badgeClass: 'bg-[#FDE6C4] text-[#9A4D18]',
+      badgeClass: 'bg-[#065F46] text-white',
       pattern: 'none' as const,
       Icon: GraduationCap,
-      onSelect: () => setComingSoonNotice('Post-UTME University is Coming Soon. Tap JAMB to Start now!')
+      onSelect: () => {
+        setComingSoonNotice(null);
+        setPostUtmeGroupFilter('ALL');
+        setShowPostUtmeHub(true);
+      }
     },
     {
       id: 'post_utme_poly',
       title: 'Post-UTME Polytechnic',
-      status: 'Coming Soon',
-      active: false,
+      status: 'Active Now',
+      active: true,
       cardClass: 'bg-white hover:bg-slate-50 border-slate-200 text-[#334155]',
       iconWrapClass: 'text-[#334155]',
-      badgeClass: 'bg-[#E2E8F0] text-[#475569]',
+      badgeClass: 'bg-[#065F46] text-white',
       pattern: 'waves' as const,
       Icon: Building2,
-      onSelect: () => setComingSoonNotice('Post-UTME Polytechnic is Coming Soon. Tap JAMB to Start now!')
+      onSelect: () => {
+        setComingSoonNotice(null);
+        setPostUtmeGroupFilter('POLYTECHNIC');
+        setShowPostUtmeHub(true);
+      }
     },
     {
       id: 'waec',
@@ -1229,6 +1268,27 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           />
         )}
 
+        {showPostUtmeHub && (
+          <PostUtmeHubPage
+            user={user}
+            initialGroupFilter={postUtmeGroupFilter}
+            onClose={() => setShowPostUtmeHub(false)}
+            onOpenPostUtmeBuyPinPage={handleOpenPostUtmeBuyPinPage}
+            onOpenPostUtmeMyPinsPage={handleOpenPostUtmeMyPinsPage}
+            onOpenPostUtmeAdminPinGenerator={handleOpenPostUtmeAdminPage}
+            onOpenNexusIntegration={(subpage, school) => {
+              setShowPostUtmeHub(false);
+              if (onNavigate) {
+                onNavigate(
+                  'nexus-hub',
+                  subpage,
+                  school ? { roomId: school.nexusGroupId, roomName: school.nexusGroupName } : undefined
+                );
+              }
+            }}
+          />
+        )}
+
         {/* Academic Hub Detail Overlay */}
         {activeHubDetails && (
           <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
@@ -1311,6 +1371,12 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                       if (sub.examType === 'NECO') {
                         setActiveHubDetails(null);
                         setShowNecoHub(true);
+                        return;
+                      }
+                      if (sub.examType === 'POST_UTME') {
+                        setActiveHubDetails(null);
+                        setPostUtmeGroupFilter('ALL');
+                        setShowPostUtmeHub(true);
                         return;
                       }
                       if (sub.examType) {

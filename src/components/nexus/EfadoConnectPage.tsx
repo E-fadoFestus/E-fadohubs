@@ -26,6 +26,8 @@ interface EfadoConnectPageProps {
   user: UserProfile;
   onBack: () => void;
   bargainContext?: any;
+  initialRoomId?: string;
+  initialRoomName?: string;
 }
 
 const DEFAULT_ROOMS = [
@@ -40,10 +42,26 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   user,
   onBack,
   bargainContext,
+  initialRoomId,
+  initialRoomName,
 }) => {
+  const urlRoom = useMemo(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return {
+        id: (initialRoomId || sp.get('room') || '').trim(),
+        name: (initialRoomName || sp.get('roomName') || '').trim(),
+      };
+    } catch {
+      return { id: (initialRoomId || '').trim(), name: (initialRoomName || '').trim() };
+    }
+  }, [initialRoomId, initialRoomName]);
+
   const [rooms, setRooms] = useState(DEFAULT_ROOMS);
   const [activeRoomId, setActiveRoomId] = useState(
-    bargainContext ? `seller-${bargainContext.id || 'deal'}` : 'connect-general'
+    bargainContext
+      ? `seller-${bargainContext.id || 'deal'}`
+      : urlRoom.id || 'connect-general'
   );
   const [messages, setMessages] = useState<any[]>([]);
   const [messageText, setMessageText] = useState(
@@ -74,6 +92,25 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (urlRoom.id) {
+      setActiveRoomId(urlRoom.id);
+      setActiveTab('CHATS');
+      setRooms((prev) => {
+        if (prev.some((r) => r.id === urlRoom.id)) return prev;
+        return [
+          {
+            id: urlRoom.id,
+            name: urlRoom.name || urlRoom.id,
+            kind: 'Post-UTME Aspirants Group',
+            badge: 'bg-emerald-100 text-emerald-800',
+          },
+          ...prev,
+        ];
+      });
+    }
+  }, [urlRoom.id, urlRoom.name]);
+
+  useEffect(() => {
     if (bargainContext) {
       setRooms((prev) => {
         const sid = `seller-${bargainContext.id || 'deal'}`;
@@ -93,14 +130,22 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
   // Listen to custom groups as rooms too
   useEffect(() => {
-    const unsubGroups = onSnapshot(query(collection(db, 'gist_groups'), limit(30)), (snap) => {
+    const unsubGroups = onSnapshot(query(collection(db, 'gist_groups'), limit(50)), (snap) => {
       const custom = snap.docs.map((d) => ({
         id: d.id,
         name: d.data().name || d.id,
-        kind: 'Group Chat',
-        badge: 'bg-sky-100 text-sky-800',
+        kind: d.data().category === 'Post-UTME Admissions' ? 'Post-UTME Aspirants Group' : 'Group Chat',
+        badge: d.data().category === 'Post-UTME Admissions' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800',
       }));
-      setRooms([...DEFAULT_ROOMS, ...custom.filter((c) => !DEFAULT_ROOMS.some((d) => d.id === c.id))]);
+      const injected = urlRoom.id && !DEFAULT_ROOMS.some((d) => d.id === urlRoom.id) && !custom.some((c) => c.id === urlRoom.id)
+        ? [{
+            id: urlRoom.id,
+            name: urlRoom.name || urlRoom.id,
+            kind: 'Post-UTME Aspirants Group',
+            badge: 'bg-emerald-100 text-emerald-800',
+          }]
+        : [];
+      setRooms([...injected, ...DEFAULT_ROOMS, ...custom.filter((c) => !DEFAULT_ROOMS.some((d) => d.id === c.id))]);
     });
 
     const unsubCalls = onSnapshot(query(collection(db, 'gist_live_rooms'), limit(20)), (snap) => {
@@ -111,7 +156,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       unsubGroups();
       unsubCalls();
     };
-  }, []);
+  }, [urlRoom.id, urlRoom.name]);
 
   // Listen to messages in active room
   useEffect(() => {

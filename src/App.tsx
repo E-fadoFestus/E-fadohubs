@@ -65,6 +65,11 @@ import { NecoBuyPinPage } from './components/education/neco/NecoBuyPinPage';
 import { NecoMyPinsPage } from './components/education/neco/NecoMyPinsPage';
 import { NecoEnterPinModal } from './components/education/neco/NecoPinModals';
 import type { NecoAdminControlSection } from './constants/necoPinConfig';
+import { PostUtmeAdminPinGeneratorPage } from './components/education/post-utme/PostUtmeAdminPinGeneratorPage';
+import { PostUtmeBuyPinPage } from './components/education/post-utme/PostUtmeBuyPinPage';
+import { PostUtmeMyPinsPage } from './components/education/post-utme/PostUtmeMyPinsPage';
+import { PostUtmeEnterPinModal } from './components/education/post-utme/PostUtmePinModals';
+import type { PostUtmeAdminControlSection } from './constants/postUtmePinConfig';
 import { VerticalHubsPage } from './components/VerticalHubsPage';
 import { UniversalHubPage } from './components/UniversalHubPage';
 import { HUBS, getHubBySlug } from './config/hubs';
@@ -630,13 +635,32 @@ function AppContent() {
       return null;
     }
   });
+  const parsePostUtmeAdminControlSection = (rawPathname: string): PostUtmeAdminControlSection | null => {
+    const clean = String(rawPathname || '').toLowerCase().replace(/\/+$/, '');
+    if (clean === '/post-utme-admin' || clean === '/post-utme-admin/dashboard') return 'dashboard';
+    if (clean === '/post-utme-admin/login') return 'login';
+    if (clean === '/post-utme-admin/pin-generator') return 'pin-generator';
+    if (clean === '/post-utme-admin/centres') return 'centres';
+    if (clean === '/post-utme-admin/students') return 'students';
+    if (clean === '/post-utme-admin/transactions') return 'transactions';
+    if (clean === '/post-utme-admin/settings') return 'settings';
+    if (clean === '/post-utme-admin/vendors') return 'vendors';
+    return null;
+  };
+  const [postUtmeAdminRouteSection, setPostUtmeAdminRouteSection] = useState<PostUtmeAdminControlSection | null>(() => {
+    try {
+      return parsePostUtmeAdminControlSection(window.location.pathname);
+    } catch {
+      return null;
+    }
+  });
   useEffect(() => {
-    if (adminRouteSection || waecAdminRouteSection || necoAdminRouteSection) return;
+    if (adminRouteSection || waecAdminRouteSection || necoAdminRouteSection || postUtmeAdminRouteSection) return;
     const interval = setInterval(() => {
       setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
     }, 5000);
     return () => clearInterval(interval);
-  }, [adminRouteSection, waecAdminRouteSection, necoAdminRouteSection]);
+  }, [adminRouteSection, waecAdminRouteSection, necoAdminRouteSection, postUtmeAdminRouteSection]);
   const [showWaecBuyPinPage, setShowWaecBuyPinPage] = useState<boolean>(() => {
     try {
       return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/waec/buy-pin';
@@ -675,6 +699,29 @@ function AppContent() {
   });
   const [necoMyPinsPrefillPhone, setNecoMyPinsPrefillPhone] = useState<string>('');
   const [necoActivateModalState, setNecoActivateModalState] = useState<{
+    isOpen: boolean;
+    pin: string;
+    name: string;
+    phone: string;
+  }>({ isOpen: false, pin: '', name: '', phone: '' });
+
+  const [showPostUtmeBuyPinPage, setShowPostUtmeBuyPinPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/post-utme/buy-pin';
+    } catch {
+      return false;
+    }
+  });
+  const [postUtmeBuyPinPkgId, setPostUtmeBuyPinPkgId] = useState<string | undefined>(undefined);
+  const [showPostUtmeMyPinsPage, setShowPostUtmeMyPinsPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/post-utme/my-pins';
+    } catch {
+      return false;
+    }
+  });
+  const [postUtmeMyPinsPrefillPhone, setPostUtmeMyPinsPrefillPhone] = useState<string>('');
+  const [postUtmeActivateModalState, setPostUtmeActivateModalState] = useState<{
     isOpen: boolean;
     pin: string;
     name: string;
@@ -937,6 +984,7 @@ function AppContent() {
     const matched = getHubBySlug(baseSlug);
     const targetSlug = matched ? matched.slug : baseSlug;
     const url = resolvedItemId ? `/hub/${targetSlug}/${resolvedItemId}` : `/hub/${targetSlug}`;
+    const cleanItemId = resolvedItemId ? resolvedItemId.split('?')[0].trim() : null;
     if (inNewTab) {
       window.open(url, '_blank', 'noopener,noreferrer');
       return;
@@ -944,7 +992,7 @@ function AppContent() {
 
     navigate(url);
     setVerticalHubSlug(targetSlug);
-    setHubItemId(resolvedItemId || null);
+    setHubItemId(cleanItemId || null);
     setShowVerticalHubsDirectory(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -981,7 +1029,22 @@ function AppContent() {
         navigateToVerticalHub('nexus-hub', false, 'connect');
         return;
       }
-      const subSlug = subview === 'CHAT' ? 'connect' : subview === 'REELS' ? 'vibes' : undefined;
+      const allowedSubpages = ['connect', 'gist-world', 'assembly', 'vibes', 'moments', 'mind-pro'];
+      const normalizedSub = String(subview || '').toLowerCase().trim();
+      let subSlug =
+        subview === 'CHAT'
+          ? 'connect'
+          : subview === 'REELS'
+            ? 'vibes'
+            : allowedSubpages.includes(normalizedSub)
+              ? normalizedSub
+              : undefined;
+      if (extraProps?.roomId) {
+        const params = new URLSearchParams();
+        params.set('room', String(extraProps.roomId));
+        if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
+        subSlug = `${subSlug || 'connect'}?${params.toString()}`;
+      }
       navigateToVerticalHub('nexus-hub', false, subSlug);
       return;
     }
@@ -1685,6 +1748,9 @@ function AppContent() {
         setNecoAdminRouteSection(null);
         setShowNecoBuyPinPage(false);
         setShowNecoMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -1701,6 +1767,9 @@ function AppContent() {
         setNecoAdminRouteSection(null);
         setShowNecoBuyPinPage(false);
         setShowNecoMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -1717,6 +1786,9 @@ function AppContent() {
         setNecoAdminRouteSection(null);
         setShowNecoBuyPinPage(false);
         setShowNecoMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -1731,6 +1803,9 @@ function AppContent() {
         setNecoAdminRouteSection(null);
         setShowNecoBuyPinPage(false);
         setShowNecoMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1747,6 +1822,9 @@ function AppContent() {
         setNecoAdminRouteSection(null);
         setShowNecoBuyPinPage(false);
         setShowNecoMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1763,6 +1841,9 @@ function AppContent() {
         setNecoAdminRouteSection(null);
         setShowNecoBuyPinPage(false);
         setShowNecoMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1780,6 +1861,9 @@ function AppContent() {
         setWaecAdminRouteSection(null);
         setShowWaecBuyPinPage(false);
         setShowWaecMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1796,6 +1880,9 @@ function AppContent() {
         setWaecAdminRouteSection(null);
         setShowWaecBuyPinPage(false);
         setShowWaecMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1809,6 +1896,67 @@ function AppContent() {
         setShowNecoMyPinsPage(true);
         setShowNecoBuyPinPage(false);
         setNecoAdminRouteSection(null);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      const matchedPostUtmeAdminSection = parsePostUtmeAdminControlSection(cleanRoutePath);
+      if (matchedPostUtmeAdminSection) {
+        setPostUtmeAdminRouteSection(matchedPostUtmeAdminSection);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/post-utme/buy-pin') {
+        setShowPostUtmeBuyPinPage(true);
+        setShowPostUtmeMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/post-utme/my-pins') {
+        setShowPostUtmeMyPinsPage(true);
+        setShowPostUtmeBuyPinPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
         setWaecAdminRouteSection(null);
         setShowWaecBuyPinPage(false);
         setShowWaecMyPinsPage(false);
@@ -1830,6 +1978,9 @@ function AppContent() {
       setNecoAdminRouteSection(null);
       setShowNecoBuyPinPage(false);
       setShowNecoMyPinsPage(false);
+      setPostUtmeAdminRouteSection(null);
+      setShowPostUtmeBuyPinPage(false);
+      setShowPostUtmeMyPinsPage(false);
 
       // Check for hubs directory: /hubs or #hubs
       if (pathname === '/hubs' || pathname === '/vertical-hubs' || pathname === 'hubs' || rawHash === 'hubs' || rawHash === '/hubs') {
@@ -3291,6 +3442,117 @@ function AppContent() {
     );
   }
 
+  if (postUtmeAdminRouteSection) {
+    return (
+      <PostUtmeAdminPinGeneratorPage
+        activeSection={postUtmeAdminRouteSection}
+        onNavigateSection={(sec) => {
+          setPostUtmeAdminRouteSection(sec);
+          navigate(`/post-utme-admin/${sec}`);
+        }}
+        user={user}
+        onBack={() => {
+          setPostUtmeAdminRouteSection(null);
+          navigate('/home');
+        }}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
+  if (showPostUtmeBuyPinPage) {
+    return (
+      <>
+        <PostUtmeBuyPinPage
+          initialPackageId={postUtmeBuyPinPkgId}
+          onBack={() => {
+            setShowPostUtmeBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenMyPins={(prefillPhone) => {
+            if (prefillPhone) setPostUtmeMyPinsPrefillPhone(prefillPhone);
+            setShowPostUtmeBuyPinPage(false);
+            setShowPostUtmeMyPinsPage(true);
+            navigate('/post-utme/my-pins');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setPostUtmeActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          defaultName={user?.fullName || user?.displayName || ''}
+        />
+        <PostUtmeEnterPinModal
+          isOpen={postUtmeActivateModalState.isOpen}
+          onClose={() => setPostUtmeActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setPostUtmeActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowPostUtmeBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setPostUtmeActivateModalState((prev) => ({ ...prev, isOpen: false }));
+          }}
+          initialPin={postUtmeActivateModalState.pin}
+          initialName={postUtmeActivateModalState.name}
+          initialPhone={postUtmeActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
+  if (showPostUtmeMyPinsPage) {
+    return (
+      <>
+        <PostUtmeMyPinsPage
+          onBack={() => {
+            setShowPostUtmeMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setShowPostUtmeMyPinsPage(false);
+            setShowPostUtmeBuyPinPage(true);
+            navigate('/post-utme/buy-pin');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setPostUtmeActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          initialPhone={postUtmeMyPinsPrefillPhone}
+        />
+        <PostUtmeEnterPinModal
+          isOpen={postUtmeActivateModalState.isOpen}
+          onClose={() => setPostUtmeActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setPostUtmeActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowPostUtmeMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setPostUtmeActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowPostUtmeMyPinsPage(false);
+            setShowPostUtmeBuyPinPage(true);
+            navigate('/post-utme/buy-pin');
+          }}
+          initialPin={postUtmeActivateModalState.pin}
+          initialName={postUtmeActivateModalState.name}
+          initialPhone={postUtmeActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
   if (!user && showEducationHub) {
     const offlinePracticeGuest: UserProfile = {
       uid: 'offline_jamb_student',
@@ -3359,6 +3621,22 @@ function AppContent() {
           setShowEducationHub(false);
           setShowNecoMyPinsPage(true);
           navigate('/neco/my-pins');
+        }}
+        onOpenPostUtmeAdminPinGenerator={() => {
+          setShowEducationHub(false);
+          setPostUtmeAdminRouteSection('pin-generator');
+          navigate('/post-utme-admin/pin-generator');
+        }}
+        onOpenPostUtmeBuyPinPage={(pkgId) => {
+          setShowEducationHub(false);
+          setPostUtmeBuyPinPkgId(pkgId);
+          setShowPostUtmeBuyPinPage(true);
+          navigate('/post-utme/buy-pin');
+        }}
+        onOpenPostUtmeMyPinsPage={() => {
+          setShowEducationHub(false);
+          setShowPostUtmeMyPinsPage(true);
+          navigate('/post-utme/my-pins');
         }}
       />
     );
@@ -4426,6 +4704,22 @@ function AppContent() {
                   setShowEducationHub(false);
                   setShowNecoMyPinsPage(true);
                   navigate('/neco/my-pins');
+                }}
+                onOpenPostUtmeAdminPinGenerator={() => {
+                  setShowEducationHub(false);
+                  setPostUtmeAdminRouteSection('pin-generator');
+                  navigate('/post-utme-admin/pin-generator');
+                }}
+                onOpenPostUtmeBuyPinPage={(pkgId) => {
+                  setShowEducationHub(false);
+                  setPostUtmeBuyPinPkgId(pkgId);
+                  setShowPostUtmeBuyPinPage(true);
+                  navigate('/post-utme/buy-pin');
+                }}
+                onOpenPostUtmeMyPinsPage={() => {
+                  setShowEducationHub(false);
+                  setShowPostUtmeMyPinsPage(true);
+                  navigate('/post-utme/my-pins');
                 }}
               />
             )}
