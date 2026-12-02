@@ -117,6 +117,14 @@
       "destination": "/api/waec-pins-router?__route=/api/waec-pins/:path*"
     },
     {
+      "source": "/api/neco-admin/:path*",
+      "destination": "/api/neco-pins-router?__route=/api/neco-admin/:path*"
+    },
+    {
+      "source": "/api/neco-pins/:path*",
+      "destination": "/api/neco-pins-router?__route=/api/neco-pins/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

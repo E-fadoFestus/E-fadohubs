@@ -60,6 +60,11 @@ import { WaecBuyPinPage } from './components/education/waec/WaecBuyPinPage';
 import { WaecMyPinsPage } from './components/education/waec/WaecMyPinsPage';
 import { WaecEnterPinModal } from './components/education/waec/WaecPinModals';
 import type { WaecAdminControlSection } from './constants/waecPinConfig';
+import { NecoAdminPinGeneratorPage } from './components/education/neco/NecoAdminPinGeneratorPage';
+import { NecoBuyPinPage } from './components/education/neco/NecoBuyPinPage';
+import { NecoMyPinsPage } from './components/education/neco/NecoMyPinsPage';
+import { NecoEnterPinModal } from './components/education/neco/NecoPinModals';
+import type { NecoAdminControlSection } from './constants/necoPinConfig';
 import { VerticalHubsPage } from './components/VerticalHubsPage';
 import { UniversalHubPage } from './components/UniversalHubPage';
 import { HUBS, getHubBySlug } from './config/hubs';
@@ -606,13 +611,32 @@ function AppContent() {
       return null;
     }
   });
+  const parseNecoAdminControlSection = (rawPathname: string): NecoAdminControlSection | null => {
+    const clean = String(rawPathname || '').toLowerCase().replace(/\/+$/, '');
+    if (clean === '/neco-admin' || clean === '/neco-admin/dashboard') return 'dashboard';
+    if (clean === '/neco-admin/login') return 'login';
+    if (clean === '/neco-admin/pin-generator') return 'pin-generator';
+    if (clean === '/neco-admin/centres') return 'centres';
+    if (clean === '/neco-admin/students') return 'students';
+    if (clean === '/neco-admin/transactions') return 'transactions';
+    if (clean === '/neco-admin/settings') return 'settings';
+    if (clean === '/neco-admin/vendors') return 'vendors';
+    return null;
+  };
+  const [necoAdminRouteSection, setNecoAdminRouteSection] = useState<NecoAdminControlSection | null>(() => {
+    try {
+      return parseNecoAdminControlSection(window.location.pathname);
+    } catch {
+      return null;
+    }
+  });
   useEffect(() => {
-    if (adminRouteSection || waecAdminRouteSection) return;
+    if (adminRouteSection || waecAdminRouteSection || necoAdminRouteSection) return;
     const interval = setInterval(() => {
       setLiveUsers(prev => prev + Math.floor(Math.random() * 11) - 5);
     }, 5000);
     return () => clearInterval(interval);
-  }, [adminRouteSection, waecAdminRouteSection]);
+  }, [adminRouteSection, waecAdminRouteSection, necoAdminRouteSection]);
   const [showWaecBuyPinPage, setShowWaecBuyPinPage] = useState<boolean>(() => {
     try {
       return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/waec/buy-pin';
@@ -629,6 +653,28 @@ function AppContent() {
   });
   const [waecMyPinsPrefillPhone, setWaecMyPinsPrefillPhone] = useState<string>('');
   const [waecActivateModalState, setWaecActivateModalState] = useState<{
+    isOpen: boolean;
+    pin: string;
+    name: string;
+    phone: string;
+  }>({ isOpen: false, pin: '', name: '', phone: '' });
+
+  const [showNecoBuyPinPage, setShowNecoBuyPinPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/neco/buy-pin';
+    } catch {
+      return false;
+    }
+  });
+  const [showNecoMyPinsPage, setShowNecoMyPinsPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/neco/my-pins';
+    } catch {
+      return false;
+    }
+  });
+  const [necoMyPinsPrefillPhone, setNecoMyPinsPrefillPhone] = useState<string>('');
+  const [necoActivateModalState, setNecoActivateModalState] = useState<{
     isOpen: boolean;
     pin: string;
     name: string;
@@ -1633,6 +1679,12 @@ function AppContent() {
         setAdminRouteSection(matchedAdminSection);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -1643,6 +1695,12 @@ function AppContent() {
         setShowBuyPinPage(true);
         setShowMyPinsPage(false);
         setAdminRouteSection(null);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -1653,6 +1711,12 @@ function AppContent() {
         setShowMyPinsPage(true);
         setShowBuyPinPage(false);
         setAdminRouteSection(null);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -1664,6 +1728,9 @@ function AppContent() {
         setWaecAdminRouteSection(matchedWaecAdminSection);
         setShowWaecBuyPinPage(false);
         setShowWaecMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1677,6 +1744,9 @@ function AppContent() {
         setShowWaecBuyPinPage(true);
         setShowWaecMyPinsPage(false);
         setWaecAdminRouteSection(null);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1690,6 +1760,58 @@ function AppContent() {
         setShowWaecMyPinsPage(true);
         setShowWaecBuyPinPage(false);
         setWaecAdminRouteSection(null);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      const matchedNecoAdminSection = parseNecoAdminControlSection(cleanRoutePath);
+      if (matchedNecoAdminSection) {
+        setNecoAdminRouteSection(matchedNecoAdminSection);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/neco/buy-pin') {
+        setShowNecoBuyPinPage(true);
+        setShowNecoMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/neco/my-pins') {
+        setShowNecoMyPinsPage(true);
+        setShowNecoBuyPinPage(false);
+        setNecoAdminRouteSection(null);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
@@ -1705,6 +1827,9 @@ function AppContent() {
       setWaecAdminRouteSection(null);
       setShowWaecBuyPinPage(false);
       setShowWaecMyPinsPage(false);
+      setNecoAdminRouteSection(null);
+      setShowNecoBuyPinPage(false);
+      setShowNecoMyPinsPage(false);
 
       // Check for hubs directory: /hubs or #hubs
       if (pathname === '/hubs' || pathname === '/vertical-hubs' || pathname === 'hubs' || rawHash === 'hubs' || rawHash === '/hubs') {
@@ -3056,6 +3181,116 @@ function AppContent() {
     );
   }
 
+  if (necoAdminRouteSection) {
+    return (
+      <NecoAdminPinGeneratorPage
+        activeSection={necoAdminRouteSection}
+        onNavigateSection={(sec) => {
+          setNecoAdminRouteSection(sec);
+          navigate(`/neco-admin/${sec}`);
+        }}
+        user={user}
+        onBack={() => {
+          setNecoAdminRouteSection(null);
+          navigate('/home');
+        }}
+        onLogin={handleLogin}
+      />
+    );
+  }
+
+  if (showNecoBuyPinPage) {
+    return (
+      <>
+        <NecoBuyPinPage
+          onBack={() => {
+            setShowNecoBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenMyPins={(prefillPhone) => {
+            if (prefillPhone) setNecoMyPinsPrefillPhone(prefillPhone);
+            setShowNecoBuyPinPage(false);
+            setShowNecoMyPinsPage(true);
+            navigate('/neco/my-pins');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setNecoActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          defaultName={user?.fullName || user?.displayName || ''}
+        />
+        <NecoEnterPinModal
+          isOpen={necoActivateModalState.isOpen}
+          onClose={() => setNecoActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setNecoActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowNecoBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setNecoActivateModalState((prev) => ({ ...prev, isOpen: false }));
+          }}
+          initialPin={necoActivateModalState.pin}
+          initialName={necoActivateModalState.name}
+          initialPhone={necoActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
+  if (showNecoMyPinsPage) {
+    return (
+      <>
+        <NecoMyPinsPage
+          onBack={() => {
+            setShowNecoMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setShowNecoMyPinsPage(false);
+            setShowNecoBuyPinPage(true);
+            navigate('/neco/buy-pin');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setNecoActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          initialPhone={necoMyPinsPrefillPhone}
+        />
+        <NecoEnterPinModal
+          isOpen={necoActivateModalState.isOpen}
+          onClose={() => setNecoActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setNecoActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowNecoMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setNecoActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowNecoMyPinsPage(false);
+            setShowNecoBuyPinPage(true);
+            navigate('/neco/buy-pin');
+          }}
+          initialPin={necoActivateModalState.pin}
+          initialName={necoActivateModalState.name}
+          initialPhone={necoActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
   if (!user && showEducationHub) {
     const offlinePracticeGuest: UserProfile = {
       uid: 'offline_jamb_student',
@@ -3109,6 +3344,21 @@ function AppContent() {
           setShowEducationHub(false);
           setShowWaecMyPinsPage(true);
           navigate('/waec/my-pins');
+        }}
+        onOpenNecoAdminPinGenerator={() => {
+          setShowEducationHub(false);
+          setNecoAdminRouteSection('pin-generator');
+          navigate('/neco-admin/pin-generator');
+        }}
+        onOpenNecoBuyPinPage={() => {
+          setShowEducationHub(false);
+          setShowNecoBuyPinPage(true);
+          navigate('/neco/buy-pin');
+        }}
+        onOpenNecoMyPinsPage={() => {
+          setShowEducationHub(false);
+          setShowNecoMyPinsPage(true);
+          navigate('/neco/my-pins');
         }}
       />
     );
@@ -4161,6 +4411,21 @@ function AppContent() {
                   setShowEducationHub(false);
                   setShowWaecMyPinsPage(true);
                   navigate('/waec/my-pins');
+                }}
+                onOpenNecoAdminPinGenerator={() => {
+                  setShowEducationHub(false);
+                  setNecoAdminRouteSection('pin-generator');
+                  navigate('/neco-admin/pin-generator');
+                }}
+                onOpenNecoBuyPinPage={() => {
+                  setShowEducationHub(false);
+                  setShowNecoBuyPinPage(true);
+                  navigate('/neco/buy-pin');
+                }}
+                onOpenNecoMyPinsPage={() => {
+                  setShowEducationHub(false);
+                  setShowNecoMyPinsPage(true);
+                  navigate('/neco/my-pins');
                 }}
               />
             )}

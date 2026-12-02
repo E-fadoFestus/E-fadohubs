@@ -112,6 +112,7 @@ import { getBackendUrl } from '../config/backend';
 import { AiStudyPlatform } from './education/AiStudyPlatform';
 import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
 import { WaecHubPage } from './education/waec/WaecHubPage';
+import { NecoHubPage } from './education/neco/NecoHubPage';
 import { AdSenseBanner } from './AdSenseBanner';
 import { HubGuideNote } from './HubGuideNote';
 import { HUB_GUIDES } from '../data/hubGuides';
@@ -370,7 +371,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -463,6 +464,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [showAiStudyPortal, setShowAiStudyPortal] = useState(false);
   const [showWaecCardPortal, setShowWaecCardPortal] = useState(false);
   const [showWaecHub, setShowWaecHub] = useState(false);
+  const [showNecoHub, setShowNecoHub] = useState(false);
   const [activeHubDetails, setActiveHubDetails] = useState<any | null>(null);
   const [activeInteractiveTool, setActiveInteractiveTool] = useState<{ type: string; title: string } | null>(null);
 
@@ -561,6 +563,33 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, [onOpenWaecAdminPinGenerator]);
+
+  const handleOpenNecoBuyPinPage = React.useCallback(() => {
+    if (onOpenNecoBuyPinPage) {
+      onOpenNecoBuyPinPage();
+    } else {
+      window.history.pushState({}, '', '/neco/buy-pin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenNecoBuyPinPage]);
+
+  const handleOpenNecoMyPinsPage = React.useCallback(() => {
+    if (onOpenNecoMyPinsPage) {
+      onOpenNecoMyPinsPage();
+    } else {
+      window.history.pushState({}, '', '/neco/my-pins');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenNecoMyPinsPage]);
+
+  const handleOpenNecoAdminPage = React.useCallback(() => {
+    if (onOpenNecoAdminPinGenerator) {
+      onOpenNecoAdminPinGenerator();
+    } else {
+      window.history.pushState({}, '', '/neco-admin/login');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenNecoAdminPinGenerator]);
 
   React.useEffect(() => {
     if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
@@ -673,14 +702,17 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     {
       id: 'neco',
       title: 'NECO',
-      status: 'Coming Soon',
-      active: false,
-      cardClass: 'bg-[#EE82D9] hover:bg-[#E770D0] border-[#DE64C6] text-[#58124B]',
-      iconWrapClass: 'text-[#58124B]',
-      badgeClass: 'bg-[#F7C6EE] text-[#6B1D5C]',
+      status: 'Active Now',
+      active: true,
+      cardClass: 'bg-[#DDD6FE] hover:bg-[#C4B5FD] border-[#A78BFA] text-[#2E1065]',
+      iconWrapClass: 'text-[#4C1D95]',
+      badgeClass: 'bg-[#4C1D95] text-white',
       pattern: 'none' as const,
       Icon: Pencil,
-      onSelect: () => setComingSoonNotice('NECO is Coming Soon. Tap JAMB to Start now!')
+      onSelect: () => {
+        setComingSoonNotice(null);
+        setShowNecoHub(true);
+      }
     },
     {
       id: 'gce',
@@ -1187,6 +1219,16 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           />
         )}
 
+        {showNecoHub && (
+          <NecoHubPage
+            user={user}
+            onClose={() => setShowNecoHub(false)}
+            onOpenBuyPinPage={handleOpenNecoBuyPinPage}
+            onOpenMyPinsPage={handleOpenNecoMyPinsPage}
+            onOpenNecoAdmin={handleOpenNecoAdminPage}
+          />
+        )}
+
         {/* Academic Hub Detail Overlay */}
         {activeHubDetails && (
           <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
@@ -1264,6 +1306,11 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                       if (sub.examType === 'WAEC') {
                         setActiveHubDetails(null);
                         setShowWaecHub(true);
+                        return;
+                      }
+                      if (sub.examType === 'NECO') {
+                        setActiveHubDetails(null);
+                        setShowNecoHub(true);
                         return;
                       }
                       if (sub.examType) {
