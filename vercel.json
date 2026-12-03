@@ -133,6 +133,10 @@
       "destination": "/api/post-utme-pins-router?__route=/api/post-utme-pins/:path*"
     },
     {
+      "source": "/api/exam-payments/:path*",
+      "destination": "/api/exam-payments-router?__route=/api/exam-payments/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

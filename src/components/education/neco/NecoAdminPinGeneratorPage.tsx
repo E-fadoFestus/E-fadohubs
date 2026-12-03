@@ -27,6 +27,8 @@ import {
   Ban,
   CheckCircle2,
   RotateCw,
+  Ticket,
+  Landmark,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import {
@@ -72,6 +74,7 @@ import {
   NecoAdminStudentsView,
   NecoAdminVendorsView,
 } from './NecoAdminBossTabs';
+import { AdminVoucherAndTransferModule } from '../payments/AdminVoucherAndTransferModule';
 
 interface NecoAdminPinGeneratorPageProps {
   activeSection: NecoAdminControlSection;
@@ -1217,6 +1220,8 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
     { id: 'centres', label: 'Centres', icon: <Building2 className="w-4 h-4" /> },
     { id: 'students', label: 'Students', icon: <Users className="w-4 h-4" /> },
     { id: 'transactions', label: 'Transactions', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'pending-payments', label: 'Pending Payments', icon: <Landmark className="w-4 h-4" /> },
+    { id: 'voucher-generator', label: 'Voucher Generator', icon: <Ticket className="w-4 h-4" /> },
     { id: 'vendors', label: 'Vendors', icon: <Store className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
   ];
@@ -1345,6 +1350,44 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
             pins={pins}
             onCreateVendor={handleCreateVendor}
             onAssignPinsToVendor={handleAssignPinsToVendor}
+          />
+        )}
+
+        {activeSection === 'pending-payments' && (
+          <AdminVoucherAndTransferModule
+            mode="pending-payments"
+            adminToken={adminSession.token}
+            adminEmail={adminSession.adminEmail}
+            defaultExam="NECO"
+            accentTheme="violet"
+            onRequireGoogleSync={() => setNeedsGoogleSync(true)}
+            onToast={(m) => {
+              setAdminToastErr(null);
+              setAdminToast(m);
+            }}
+            onError={(m) => {
+              setAdminToast(null);
+              setAdminToastErr(m);
+            }}
+          />
+        )}
+
+        {activeSection === 'voucher-generator' && (
+          <AdminVoucherAndTransferModule
+            mode="voucher-generator"
+            adminToken={adminSession.token}
+            adminEmail={adminSession.adminEmail}
+            defaultExam="NECO"
+            accentTheme="violet"
+            onRequireGoogleSync={() => setNeedsGoogleSync(true)}
+            onToast={(m) => {
+              setAdminToastErr(null);
+              setAdminToast(m);
+            }}
+            onError={(m) => {
+              setAdminToast(null);
+              setAdminToastErr(m);
+            }}
           />
         )}
 

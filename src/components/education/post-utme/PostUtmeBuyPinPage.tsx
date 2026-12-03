@@ -29,6 +29,11 @@ import {
 } from '../../../constants/postUtmePinConfig';
 import { getBackendUrl } from '../../../config/backend';
 import { useOnlineStatus } from '../../../hooks/useOnlineStatus';
+import { ExamPaymentMethodsModule } from '../payments/ExamPaymentMethodsModule';
+import {
+  getOrCreatePostUtmeDeviceId,
+  saveLocalPostUtmePinActivation,
+} from '../../../utils/postUtmePinActivation';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live bank as JAMB & WAEC)
 
@@ -40,6 +45,7 @@ interface PostUtmeBuyPinPageProps {
   onBack: () => void;
   onOpenMyPins: (prefillPhone?: string) => void;
   onActivatePinNow: (pin: string, name?: string, phone?: string) => void;
+  onOpenNexusConnect?: () => void;
   defaultName?: string;
   initialPackageId?: string;
 }
@@ -112,6 +118,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
   onBack,
   onOpenMyPins,
   onActivatePinNow,
+  onOpenNexusConnect,
   defaultName = '',
   initialPackageId,
 }) => {
@@ -672,7 +679,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handlePayWithPaystack} className="space-y-5">
+            <div className="space-y-5">
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-black uppercase tracking-wider text-slate-600">
@@ -757,7 +764,30 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <ExamPaymentMethodsModule
+                exam="POST_UTME"
+                accentTheme="emerald"
+                selectedPackage={{
+                  id: selectedPackage.id,
+                  type: activeTab,
+                  label: selectedPackage.label,
+                  priceNgn: selectedPackage.priceNgn,
+                  durationDays: selectedPackage.durationDays,
+                  maxStudents: 'maxStudents' in selectedPackage ? selectedPackage.maxStudents : 1,
+                }}
+                buyerName={buyerName}
+                buyerPhone={buyerPhone}
+                buyerEmail={buyerEmail}
+                onBuyerNameChange={setBuyerName}
+                onBuyerPhoneChange={setBuyerPhone}
+                onBuyerEmailChange={setBuyerEmail}
+                getDeviceId={getOrCreatePostUtmeDeviceId}
+                saveLocalActivation={saveLocalPostUtmePinActivation}
+                onVoucherUnlocked={() => onBack()}
+                onOpenNexusConnect={onOpenNexusConnect}
+                renderPaystackCheckout={() => (
+                  <form onSubmit={handlePayWithPaystack} className="space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-extrabold text-slate-700 mb-1">
                     {activeTab === 'CENTRE' ? 'School / Centre Name *' : 'Name *'}
@@ -847,8 +877,11 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                   Secured by Live Paystack (Card • Bank Transfer • USSD • Bank Account)
                 </span>
                 <span>1 Payment = 1 Official PIN (EFADO-PUTM-XXXX-XXXX)</span>
-              </div>
-            </form>
+                    </div>
+                  </form>
+                )}
+              />
+            </div>
           </section>
         )}
       </main>

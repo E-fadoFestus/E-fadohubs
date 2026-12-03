@@ -1,0 +1,306 @@
+export type ExamPaymentType = 'WAEC' | 'NECO' | 'JAMB' | 'POST_UTME';
+
+export type PaymentMethodOption = 'PAYSTACK' | 'BANK_TRANSFER' | 'VOUCHER';
+
+export type VoucherStatus = 'UNUSED' | 'USED' | 'BLOCKED';
+
+export type PendingPaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export const BANK_TRANSFER_DETAILS = {
+  bankName: 'Access Bank',
+  accountName: 'Okhawere Festus Daniel',
+  accountNumber: '0001304979',
+  proofEmail: 'efado228@gmail.com',
+} as const;
+
+export const EXAM_PAYMENT_LABELS: Record<ExamPaymentType, string> = {
+  WAEC: 'WAEC (WASSCE)',
+  NECO: 'NECO (SSCE)',
+  JAMB: 'JAMB UTME',
+  POST_UTME: 'Post-UTME',
+};
+
+export const EXAM_VOUCHER_SHORT_CODE: Record<ExamPaymentType, 'WAEC' | 'NECO' | 'JAMB' | 'PUTM'> = {
+  WAEC: 'WAEC',
+  NECO: 'NECO',
+  JAMB: 'JAMB',
+  POST_UTME: 'PUTM',
+};
+
+export const VOUCHER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+// E-FADO-WAEC-XXXX-XXXX / E-FADO-NECO-XXXX-XXXX / E-FADO-JAMB-XXXX-XXXX / E-FADO-PUTM-XXXX-XXXX
+export const VOUCHER_CODE_REGEX =
+  /^E-FADO-(WAEC|NECO|JAMB|PUTM)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
+export const PENDING_PAYMENT_ID_REGEX = /^EFBT-[0-9]{8}-[A-Z0-9]{6,12}$/;
+
+export const PIN_GENERATION_BATCH_ID_REGEX = /^EFBATCH-[0-9]{8}-[A-Z0-9]{4,12}$/;
+
+export function normalizeVoucherCode(raw: string): string {
+  const cleaned = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .trim();
+  if (VOUCHER_CODE_REGEX.test(cleaned)) return cleaned;
+
+  const compact = cleaned.replace(/-/g, '');
+  for (const shortExam of ['WAEC', 'NECO', 'JAMB', 'PUTM'] as const) {
+    const prefix = `EFADO${shortExam}`;
+    if (compact.startsWith(prefix) && compact.length === prefix.length + 8) {
+      const p1 = compact.slice(prefix.length, prefix.length + 4);
+      const p2 = compact.slice(prefix.length + 4, prefix.length + 8);
+      const candidate = `E-FADO-${shortExam}-${p1}-${p2}`;
+      if (VOUCHER_CODE_REGEX.test(candidate)) return candidate;
+    }
+  }
+  if (compact.startsWith('EFADOPOSTUTME') && compact.length === 'EFADOPOSTUTME'.length + 8) {
+    const p1 = compact.slice(13, 17);
+    const p2 = compact.slice(17, 21);
+    const candidate = `E-FADO-PUTM-${p1}-${p2}`;
+    if (VOUCHER_CODE_REGEX.test(candidate)) return candidate;
+  }
+  return cleaned;
+}
+
+export function extractExamFromVoucherCode(code: string): ExamPaymentType | null {
+  const normalized = normalizeVoucherCode(code);
+  const match = normalized.match(/^E-FADO-(WAEC|NECO|JAMB|PUTM)-/);
+  if (!match) return null;
+  const tag = match[1];
+  if (tag === 'WAEC') return 'WAEC';
+  if (tag === 'NECO') return 'NECO';
+  if (tag === 'JAMB') return 'JAMB';
+  if (tag === 'PUTM') return 'POST_UTME';
+  return null;
+}
+
+export function generatePendingPaymentId(): string {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  let rand = '';
+  for (let i = 0; i < 8; i++) {
+    rand += VOUCHER_ALPHABET[Math.floor(Math.random() * VOUCHER_ALPHABET.length)];
+  }
+  return `EFBT-${y}${m}${d}-${rand}`;
+}
+
+export function generateBatchRecordId(): string {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  let rand = '';
+  for (let i = 0; i < 6; i++) {
+    rand += VOUCHER_ALPHABET[Math.floor(Math.random() * VOUCHER_ALPHABET.length)];
+  }
+  return `EFBATCH-${y}${m}${d}-${rand}`;
+}
+
+export interface VoucherRecord {
+  code: string;
+  exam: ExamPaymentType;
+  priceNgn: number;
+  durationDays: number;
+  durationLabel: string;
+  batchId: string;
+  batchName: string;
+  agentName: string;
+  commissionPerPinNgn: number;
+  status: VoucherStatus;
+  createdAt: string;
+  createdByEmail: string;
+  usedAt: string | null;
+  usedByName: string | null;
+  usedByPhoneMasked: string | null;
+  usedDeviceId: string | null;
+  issuedPin: string | null;
+  blockedAt: string | null;
+  blockedReason: string | null;
+}
+
+export interface PendingPaymentRecord {
+  id: string;
+  exam: ExamPaymentType;
+  packageId: string;
+  packageType: 'SINGLE' | 'CENTRE';
+  packageLabel: string;
+  amountNgn: number;
+  durationDays: number;
+  maxStudents: number;
+  studentName: string;
+  studentPhone: string;
+  studentPhoneMasked: string;
+  studentEmail: string;
+  studentUid: string | null;
+  proofNote: string;
+  transferReference: string;
+  status: PendingPaymentStatus;
+  issuedPin: string | null;
+  reviewedByEmail: string | null;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+  nexusDelivered: boolean;
+  emailDelivered: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PinGenerationBatchRecord {
+  id: string;
+  kind: 'VOUCHER_BATCH' | 'BANK_TRANSFER_APPROVAL';
+  exam: ExamPaymentType;
+  batchName: string;
+  agentName: string;
+  quantity: number;
+  priceNgn: number;
+  commissionPerPinNgn: number;
+  durationDays: number;
+  durationLabel: string;
+  sampleCode?: string | null;
+  createdAt: string;
+  createdByEmail: string;
+}
+
+export interface VoucherSummaryStats {
+  totalGenerated: number;
+  totalUsed: number;
+  totalUnused: number;
+  totalBlocked: number;
+  byBatch: Array<{
+    batchName: string;
+    exam: ExamPaymentType;
+    agentName: string;
+    priceNgn: number;
+    total: number;
+    used: number;
+    unused: number;
+    blocked: number;
+    createdAt: string;
+  }>;
+  byAgent: Array<{
+    agentName: string;
+    batchName: string;
+    exam: ExamPaymentType;
+    pinsGiven: number;
+    pinsUsed: number;
+    pinsUnused: number;
+    pinsBlocked: number;
+    unitPriceNgn: number;
+    commissionPerPinNgn: number;
+    commissionEarnedNgn: number;
+    balanceNgn: number;
+  }>;
+}
+
+export function buildVoucherAnalytics(vouchers: VoucherRecord[]): VoucherSummaryStats {
+  let totalUsed = 0;
+  let totalUnused = 0;
+  let totalBlocked = 0;
+
+  const batchMap = new Map<
+    string,
+    {
+      batchName: string;
+      exam: ExamPaymentType;
+      agentName: string;
+      priceNgn: number;
+      total: number;
+      used: number;
+      unused: number;
+      blocked: number;
+      createdAt: string;
+    }
+  >();
+
+  const agentBatchMap = new Map<
+    string,
+    {
+      agentName: string;
+      batchName: string;
+      exam: ExamPaymentType;
+      pinsGiven: number;
+      pinsUsed: number;
+      pinsUnused: number;
+      pinsBlocked: number;
+      unitPriceNgn: number;
+      commissionPerPinNgn: number;
+      commissionEarnedNgn: number;
+      balanceNgn: number;
+    }
+  >();
+
+  for (const v of vouchers) {
+    if (v.status === 'USED') totalUsed += 1;
+    else if (v.status === 'BLOCKED') totalBlocked += 1;
+    else totalUnused += 1;
+
+    const bKey = `${v.exam}::${v.batchName || 'DEFAULT-BATCH'}`;
+    const existingBatch = batchMap.get(bKey) || {
+      batchName: v.batchName || 'DEFAULT-BATCH',
+      exam: v.exam,
+      agentName: v.agentName || 'Direct / Unassigned',
+      priceNgn: Number(v.priceNgn || 0),
+      total: 0,
+      used: 0,
+      unused: 0,
+      blocked: 0,
+      createdAt: v.createdAt,
+    };
+    existingBatch.total += 1;
+    if (v.status === 'USED') existingBatch.used += 1;
+    else if (v.status === 'BLOCKED') existingBatch.blocked += 1;
+    else existingBatch.unused += 1;
+    if (v.createdAt < existingBatch.createdAt) existingBatch.createdAt = v.createdAt;
+    batchMap.set(bKey, existingBatch);
+
+    const agentLabel = (v.agentName || '').trim() || 'Direct Store / HQ';
+    const aKey = `${agentLabel}::${v.batchName || 'DEFAULT-BATCH'}::${v.exam}`;
+    const commPerPin = Number(v.commissionPerPinNgn || 0);
+    const unitPrice = Number(v.priceNgn || 0);
+    const existingAgent = agentBatchMap.get(aKey) || {
+      agentName: agentLabel,
+      batchName: v.batchName || 'DEFAULT-BATCH',
+      exam: v.exam,
+      pinsGiven: 0,
+      pinsUsed: 0,
+      pinsUnused: 0,
+      pinsBlocked: 0,
+      unitPriceNgn: unitPrice,
+      commissionPerPinNgn: commPerPin,
+      commissionEarnedNgn: 0,
+      balanceNgn: 0,
+    };
+    existingAgent.pinsGiven += 1;
+    if (v.status === 'USED') {
+      existingAgent.pinsUsed += 1;
+      existingAgent.commissionEarnedNgn += commPerPin;
+    } else if (v.status === 'BLOCKED') {
+      existingAgent.pinsBlocked += 1;
+    } else {
+      existingAgent.pinsUnused += 1;
+    }
+    // Balance = (pinsUsed * (unitPrice - commissionPerPin)) i.e. net remittable or net agent balance
+    const netPerUsedPin = Math.max(0, unitPrice - commPerPin);
+    existingAgent.balanceNgn = existingAgent.pinsUsed * netPerUsedPin;
+    agentBatchMap.set(aKey, existingAgent);
+  }
+
+  const byBatch = Array.from(batchMap.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const byAgent = Array.from(agentBatchMap.values()).sort(
+    (a, b) => b.pinsUsed - a.pinsUsed || b.pinsGiven - a.pinsGiven
+  );
+
+  return {
+    totalGenerated: vouchers.length,
+    totalUsed,
+    totalUnused,
+    totalBlocked,
+    byBatch,
+    byAgent,
+  };
+}

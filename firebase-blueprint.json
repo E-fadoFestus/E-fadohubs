@@ -1641,6 +1641,86 @@
         "usedFreeTrial": { "type": "boolean" }
       },
       "required": ["id", "userId", "examType", "schoolId", "schoolShortName", "schoolFullName", "courseId", "courseName", "scorePercent", "correctCount", "totalQuestions", "date"]
+    },
+    "Voucher": {
+      "title": "Store Scratch Card Voucher",
+      "description": "Single-use printed/CSV store voucher PIN (E-FADO-<EXAM>-XXXX-XXXX) valid once for a specific exam.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 21 },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "batchId": { "type": "string", "maxLength": 64 },
+        "batchName": { "type": "string", "maxLength": 80 },
+        "agentName": { "type": "string", "maxLength": 120 },
+        "commissionPerPinNgn": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "USED", "BLOCKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "usedAt": { "type": ["string", "null"] },
+        "usedByName": { "type": ["string", "null"], "maxLength": 120 },
+        "usedByPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "usedDeviceId": { "type": ["string", "null"], "maxLength": 128 },
+        "issuedPin": { "type": ["string", "null"], "maxLength": 20 },
+        "blockedAt": { "type": ["string", "null"] },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["code", "exam", "priceNgn", "durationDays", "durationLabel", "batchId", "batchName", "agentName", "commissionPerPinNgn", "status", "createdAt", "createdByEmail"]
+    },
+    "PendingPayment": {
+      "title": "Pending Bank Transfer Payment",
+      "description": "Student Access Bank transfer submission awaiting Boss Admin Approve/Reject decision and PIN delivery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME"] },
+        "packageId": { "type": "string", "maxLength": 48 },
+        "packageType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageLabel": { "type": "string", "maxLength": 120 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "maxStudents": { "type": "number" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhone": { "type": "string", "maxLength": 40 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "studentEmail": { "type": "string", "maxLength": 160 },
+        "studentUid": { "type": ["string", "null"], "maxLength": 128 },
+        "proofNote": { "type": "string", "maxLength": 400 },
+        "transferReference": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "issuedPin": { "type": ["string", "null"], "maxLength": 20 },
+        "reviewedByEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "reviewedAt": { "type": ["string", "null"] },
+        "rejectionReason": { "type": ["string", "null"], "maxLength": 240 },
+        "nexusDelivered": { "type": "boolean" },
+        "emailDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "exam", "packageId", "packageType", "packageLabel", "amountNgn", "durationDays", "maxStudents", "studentName", "studentPhone", "studentPhoneMasked", "proofNote", "transferReference", "status", "createdAt", "updatedAt"]
+    },
+    "PinGenerationBatch": {
+      "title": "Admin PIN & Voucher Generation Audit Log",
+      "description": "Audit log for Boss Admin scratch card batches and bank-transfer approved PIN issuances.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["VOUCHER_BATCH", "BANK_TRANSFER_APPROVAL"] },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME"] },
+        "batchName": { "type": "string", "maxLength": 80 },
+        "agentName": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "priceNgn": { "type": "number" },
+        "commissionPerPinNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "sampleCode": { "type": ["string", "null"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "kind", "exam", "batchName", "agentName", "quantity", "priceNgn", "commissionPerPinNgn", "durationDays", "durationLabel", "createdAt", "createdByEmail"]
     }
   },
   "firestore": {
@@ -2023,6 +2103,18 @@
     "/post_utme_exam_results/{resultId}": {
       "schema": "PostUtmeExamResult",
       "description": "Candidate Post-UTME CBT practice score history by school and course."
+    },
+    "/vouchers/{voucherCode}": {
+      "schema": "Voucher",
+      "description": "Single-use printed store scratch card vouchers redeemable once for the matching exam."
+    },
+    "/pending_payments/{paymentId}": {
+      "schema": "PendingPayment",
+      "description": "Manual Access Bank transfer submissions awaiting Boss Admin approval or rejection."
+    },
+    "/pin_generation/{batchId}": {
+      "schema": "PinGenerationBatch",
+      "description": "Admin audit trail of store voucher batches and manual transfer PIN issuances."
     }
   }
 }

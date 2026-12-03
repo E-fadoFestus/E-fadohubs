@@ -38,6 +38,7 @@ import { registerJambPinRoutes } from './src/lib/jamb-pin-routes';
 import { registerWaecPinRoutes } from './src/lib/waec-pin-routes';
 import { registerNecoPinRoutes } from './src/lib/neco-pin-routes';
 import { registerPostUtmePinRoutes } from './src/lib/post-utme-pin-routes';
+import { registerPaymentVoucherRoutes } from './src/lib/payment-voucher-routes';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
   try {
@@ -477,6 +478,11 @@ registerNecoPinRoutes(app);
 // EFADO POST-UTME CBT PIN SYSTEM (ONLINE VERIFICATION & CENTRE DASHBOARD)
 // ============================================================================
 registerPostUtmePinRoutes(app);
+
+// ============================================================================
+// EFADO BANK TRANSFER & STORE VOUCHER PAYMENT ROUTES (ALL 4 EXAMS)
+// ============================================================================
+registerPaymentVoucherRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {

@@ -165,6 +165,8 @@ export type WaecAdminControlSection =
   | 'centres'
   | 'students'
   | 'transactions'
+  | 'pending-payments'
+  | 'voucher-generator'
   | 'settings'
   | 'vendors';
 

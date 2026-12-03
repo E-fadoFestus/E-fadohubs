@@ -165,6 +165,8 @@ export type NecoAdminControlSection =
   | 'centres'
   | 'students'
   | 'transactions'
+  | 'pending-payments'
+  | 'voucher-generator'
   | 'settings'
   | 'vendors';
 

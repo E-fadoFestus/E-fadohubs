@@ -188,6 +188,8 @@ export type PostUtmeAdminControlSection =
   | 'centres'
   | 'students'
   | 'transactions'
+  | 'pending-payments'
+  | 'voucher-generator'
   | 'settings'
   | 'vendors';
 

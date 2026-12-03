@@ -564,6 +564,8 @@ function AppContent() {
     if (clean === '/admin/centres') return 'centres';
     if (clean === '/admin/students') return 'students';
     if (clean === '/admin/transactions') return 'transactions';
+    if (clean === '/admin/pending-payments') return 'pending-payments';
+    if (clean === '/admin/voucher-generator') return 'voucher-generator';
     if (clean === '/admin/settings') return 'settings';
     if (clean === '/admin/vendors') return 'vendors';
     return null;
@@ -605,6 +607,8 @@ function AppContent() {
     if (clean === '/waec-admin/centres') return 'centres';
     if (clean === '/waec-admin/students') return 'students';
     if (clean === '/waec-admin/transactions') return 'transactions';
+    if (clean === '/waec-admin/pending-payments') return 'pending-payments';
+    if (clean === '/waec-admin/voucher-generator') return 'voucher-generator';
     if (clean === '/waec-admin/settings') return 'settings';
     if (clean === '/waec-admin/vendors') return 'vendors';
     return null;
@@ -624,6 +628,8 @@ function AppContent() {
     if (clean === '/neco-admin/centres') return 'centres';
     if (clean === '/neco-admin/students') return 'students';
     if (clean === '/neco-admin/transactions') return 'transactions';
+    if (clean === '/neco-admin/pending-payments') return 'pending-payments';
+    if (clean === '/neco-admin/voucher-generator') return 'voucher-generator';
     if (clean === '/neco-admin/settings') return 'settings';
     if (clean === '/neco-admin/vendors') return 'vendors';
     return null;
@@ -643,6 +649,8 @@ function AppContent() {
     if (clean === '/post-utme-admin/centres') return 'centres';
     if (clean === '/post-utme-admin/students') return 'students';
     if (clean === '/post-utme-admin/transactions') return 'transactions';
+    if (clean === '/post-utme-admin/pending-payments') return 'pending-payments';
+    if (clean === '/post-utme-admin/voucher-generator') return 'voucher-generator';
     if (clean === '/post-utme-admin/settings') return 'settings';
     if (clean === '/post-utme-admin/vendors') return 'vendors';
     return null;
@@ -3153,6 +3161,11 @@ function AppContent() {
               phone: phone || '',
             });
           }}
+          onOpenNexusConnect={() => {
+            setShowBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('nexus-hub', false, 'connect');
+          }}
           defaultName={user?.fullName || user?.displayName || ''}
         />
         <EnterPinModal
@@ -3262,6 +3275,11 @@ function AppContent() {
               name: name || '',
               phone: phone || '',
             });
+          }}
+          onOpenNexusConnect={() => {
+            setShowWaecBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('nexus-hub', false, 'connect');
           }}
           defaultName={user?.fullName || user?.displayName || ''}
         />
@@ -3373,6 +3391,11 @@ function AppContent() {
               phone: phone || '',
             });
           }}
+          onOpenNexusConnect={() => {
+            setShowNecoBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('nexus-hub', false, 'connect');
+          }}
           defaultName={user?.fullName || user?.displayName || ''}
         />
         <NecoEnterPinModal
@@ -3483,6 +3506,11 @@ function AppContent() {
               name: name || '',
               phone: phone || '',
             });
+          }}
+          onOpenNexusConnect={() => {
+            setShowPostUtmeBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('nexus-hub', false, 'connect');
           }}
           defaultName={user?.fullName || user?.displayName || ''}
         />

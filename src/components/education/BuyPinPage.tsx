@@ -28,6 +28,8 @@ import {
 } from '../../constants/jambPinConfig';
 import { getBackendUrl } from '../../config/backend';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { ExamPaymentMethodsModule } from './payments/ExamPaymentMethodsModule';
+import { getOrCreateDeviceId, saveLocalPinActivation } from '../../utils/jambPinActivation';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE
 
@@ -39,6 +41,7 @@ interface BuyPinPageProps {
   onBack: () => void;
   onOpenMyPins: (prefillPhone?: string) => void;
   onActivatePinNow: (pin: string, name?: string, phone?: string) => void;
+  onOpenNexusConnect?: () => void;
   defaultName?: string;
 }
 
@@ -111,6 +114,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
   onBack,
   onOpenMyPins,
   onActivatePinNow,
+  onOpenNexusConnect,
   defaultName = '',
 }) => {
   const isOnline = useOnlineStatus();
@@ -401,7 +405,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                 <span>BUY PIN NOW</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
-                EFADO JAMB CBT • Instant Live Paystack PIN Delivery
+                EFADO JAMB CBT • Paystack • Bank Transfer • Scratch Card Voucher
               </p>
             </div>
           </div>
@@ -662,7 +666,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handlePayWithPaystack} className="space-y-5">
+            <div className="space-y-5">
               {/* Plan Selection */}
               <div>
                 <div className="flex items-center justify-between mb-2">
@@ -733,8 +737,31 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                 )}
               </div>
 
-              {/* Buyer Details */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <ExamPaymentMethodsModule
+                exam="JAMB"
+                accentTheme="emerald"
+                selectedPackage={{
+                  id: selectedPackage.id,
+                  type: activeTab,
+                  label: selectedPackage.label,
+                  priceNgn: selectedPackage.priceNgn,
+                  durationDays: selectedPackage.durationDays,
+                  maxStudents: Number((selectedPackage as { maxStudents?: number }).maxStudents || 1),
+                }}
+                buyerName={buyerName}
+                buyerPhone={buyerPhone}
+                buyerEmail={buyerEmail}
+                onBuyerNameChange={setBuyerName}
+                onBuyerPhoneChange={setBuyerPhone}
+                onBuyerEmailChange={setBuyerEmail}
+                getDeviceId={getOrCreateDeviceId}
+                saveLocalActivation={saveLocalPinActivation}
+                onVoucherUnlocked={() => onBack()}
+                onOpenNexusConnect={onOpenNexusConnect}
+                renderPaystackCheckout={() => (
+                  <form onSubmit={handlePayWithPaystack} className="space-y-5">
+                    {/* Buyer Details */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-extrabold text-slate-700 mb-1">
                     {activeTab === 'CENTRE' ? 'Centre Name *' : 'Name *'}
@@ -825,8 +852,11 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                   Secured by Live Paystack (Card • Bank Transfer • USSD • Bank Account)
                 </span>
                 <span>1 Payment = 1 Official PIN (EFADO-JAMB-XXXX-XXXX)</span>
-              </div>
-            </form>
+                    </div>
+                  </form>
+                )}
+              />
+            </div>
           </section>
         )}
       </main>

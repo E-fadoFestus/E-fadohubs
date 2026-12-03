@@ -8,6 +8,7 @@ import {
   releaseInFlightLock,
   verifyBearerUser,
 } from './wallet-security.js';
+import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
   DEFAULT_POST_UTME_PIN_PRICING,
   PAYSTACK_POST_UTME_PIN_REF_REGEX,
@@ -1555,6 +1556,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
 
     return null;
   }
+
+  registerBossAdminSessionVerifier(verifyPutmAdminRequestSession);
 
   function maskSecretLast4Only(secret: string): string {
     if (!secret) return '';

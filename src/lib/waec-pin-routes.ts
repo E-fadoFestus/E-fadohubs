@@ -8,6 +8,7 @@ import {
   releaseInFlightLock,
   verifyBearerUser,
 } from './wallet-security.js';
+import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
   DEFAULT_WAEC_PIN_PRICING,
   PAYSTACK_WAEC_PIN_REF_REGEX,
@@ -1570,6 +1571,8 @@ export function registerWaecPinRoutes(app: express.Application): void {
 
     return null;
   }
+
+  registerBossAdminSessionVerifier(verifyWaecAdminRequestSession);
 
   function maskSecretLast4Only(secret: string): string {
     if (!secret) return '';

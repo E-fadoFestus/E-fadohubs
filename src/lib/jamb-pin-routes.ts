@@ -8,6 +8,7 @@ import {
   releaseInFlightLock,
   verifyBearerUser,
 } from './wallet-security.js';
+import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
   DEFAULT_PIN_PRICING,
   JAMB_PIN_ALPHABET,
@@ -1597,6 +1598,8 @@ export function registerJambPinRoutes(app: express.Application): void {
 
     return null;
   }
+
+  registerBossAdminSessionVerifier(verifyAdminRequestSession);
 
   function maskSecretLast4Only(secret: string): string {
     if (!secret) return '';
