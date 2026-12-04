@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface SchoolCrestLogoProps {
-  schoolId: 'unilag' | 'ui' | 'uniben' | 'oau' | 'uniport' | 'fupre' | string;
+  schoolId: 'unilag' | 'ui' | 'uniben' | 'oau' | 'uniport' | 'fupre' | 'unn' | 'unical' | string;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
@@ -207,6 +207,64 @@ export const SchoolCrestLogo: React.FC<SchoolCrestLogoProps> = ({
             strokeLinejoin="round"
           />
           <path d="M26.5 40H37.5M28.5 35H35.5M21 46H43" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'unn') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#14532D] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="University of Nigeria Nsukka crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#166534"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M22 24L27 18L32 23L37 18L42 24V29H22V24Z"
+            fill="#FDE68A"
+            stroke="#F59E0B"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <circle cx="32" cy="39" r="7" fill="#FEF3C7" stroke="#FBBF24" strokeWidth="2" />
+          <path d="M28 39H36M32 35V43" stroke="#14532D" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'unical') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#78350F] border border-[#FDE68A]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="University of Calabar crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#B45309"
+            stroke="#FEF3C7"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M23 21L41 39M41 21L23 39"
+            stroke="#FDE68A"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+          />
+          <circle cx="32" cy="30" r="5" fill="#FEF3C7" stroke="#78350F" strokeWidth="1.8" />
+          <path
+            d="M24 44H40"
+            stroke="#FDE68A"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
         </svg>
       </div>
     );

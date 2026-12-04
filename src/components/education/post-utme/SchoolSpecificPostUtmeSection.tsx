@@ -250,6 +250,31 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
       };
     }
 
+    // SCORE_60_40 (e.g., UNN: 60% UTME + 40% Screening/O-Level)
+    if (aggMode === 'SCORE_60_40') {
+      const utme60 = Number((jambClamped * 0.15).toFixed(2));
+      const rawPct = Number(calcUiCbtPercent);
+      const pctClamped = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+      const screening40 = Number((pctClamped * 0.4).toFixed(2));
+      const total = Number((utme60 + screening40).toFixed(2));
+      const meets6040Pass = jambClamped >= activeSchool.generalJambCutOff && pctClamped >= 50;
+
+      return {
+        jambClamped,
+        utmeContribution: utme60,
+        postUtmeContribution: screening40,
+        oLevelContribution: 0,
+        total,
+        meetsMinimumThreshold: meets6040Pass,
+        thresholdNote:
+          pctClamped < 50
+            ? `Below 50% screening/O-Level equivalent; strong O-Level/CBT scores are needed for ${activeSchool.shortName} merit lists.`
+            : jambClamped < activeSchool.generalJambCutOff
+            ? `Below ${activeSchool.shortName} ${activeSchool.generalJambCutOff} minimum UTME cut-off.`
+            : `Meets ${activeSchool.shortName} ${activeSchool.generalJambCutOff}+ UTME threshold (${total.toFixed(2)}% = ${(total * 4).toFixed(1)} / 400 scale). Compare against your faculty cut-off.`,
+      };
+    }
+
     // UI_50_50 / SCORE_50_50
     const rawUiPercent = Number(calcUiCbtPercent);
     const uiPercentClamped = Number.isFinite(rawUiPercent)
@@ -364,7 +389,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
               <Landmark className="w-4 h-4" />
               <span>School-Specific Post-UTME Portals</span>
               <span className="text-slate-400">·</span>
-              <span className="text-[#154C9C]">UNILAG, UI, UNIBEN, OAU, UNIPORT &amp; FUPRE</span>
+              <span className="text-[#154C9C]">UNILAG, UI, UNIBEN, OAU, UNIPORT, FUPRE, UNN &amp; UNICAL</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E3A5F] leading-tight">
               Dedicated University Portals (Faculty Combinations, CBT &amp; Aggregate)
@@ -1111,7 +1136,8 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                   />
                   <p className="text-[11px] font-bold text-[#1D6B43] mt-1 tabular-nums">
                     UTME Points ({activeSchool.admissionInfo.aggregate.utmeWeightPct}%):{' '}
-                    {aggregateCalculation.utmeContribution.toFixed(2)} / 50
+                    {aggregateCalculation.utmeContribution.toFixed(2)} /{' '}
+                    {activeSchool.admissionInfo.aggregate.utmeWeightPct}
                   </p>
                 </div>
 
@@ -1171,8 +1197,8 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                   <>
                     <div>
                       <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                        {activeSchool.id === 'fupre'
-                          ? 'FUPRE Screening / O-Level Score (0–100%)'
+                        {activeSchool.id === 'fupre' || activeSchool.id === 'unn'
+                          ? `${activeSchool.shortName} Screening / O-Level Score (0–100%)`
                           : `${activeSchool.shortName} Post-UTME CBT Score (0–100%)`}
                       </label>
                       <input
@@ -1184,8 +1210,11 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-black text-[#1E293B] tabular-nums"
                       />
                       <p className="text-[11px] font-bold text-[#1D6B43] mt-1 tabular-nums">
-                        {activeSchool.id === 'fupre' ? 'Screening Points (50%): ' : 'Post-UTME Points (50%): '}
-                        {aggregateCalculation.postUtmeContribution.toFixed(2)} / 50
+                        {activeSchool.id === 'fupre' || activeSchool.id === 'unn'
+                          ? `Screening Points (${activeSchool.admissionInfo.aggregate.postUtmeWeightPct}%): `
+                          : `Post-UTME Points (${activeSchool.admissionInfo.aggregate.postUtmeWeightPct}%): `}
+                        {aggregateCalculation.postUtmeContribution.toFixed(2)} /{' '}
+                        {activeSchool.admissionInfo.aggregate.postUtmeWeightPct}
                       </p>
                     </div>
 
