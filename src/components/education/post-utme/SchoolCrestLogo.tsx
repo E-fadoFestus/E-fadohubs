@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface SchoolCrestLogoProps {
-  schoolId: 'unilag' | 'ui' | string;
+  schoolId: 'unilag' | 'ui' | 'uniben' | 'oau' | string;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
@@ -72,6 +72,73 @@ export const SchoolCrestLogo: React.FC<SchoolCrestLogoProps> = ({
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'uniben') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#581C87] border border-[#FBBF24]/70 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="University of Benin crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45 32 54 32 54C32 54 12 45 12 33V12Z"
+            fill="#6B21A8"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <path d="M12 23H52" stroke="#FDE68A" strokeWidth="2" />
+          <path
+            d="M32 15L35 20H29L32 15Z"
+            fill="#FDE68A"
+          />
+          <path
+            d="M24 29H40V37C40 41.5 32 46 32 46C32 46 24 41.5 24 37V29Z"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path d="M32 29V45" stroke="#6B21A8" strokeWidth="1.8" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'oau') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#0F2C59] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Obafemi Awolowo University crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V34C52 45.5 32 54 32 54C32 54 12 45.5 12 34V12Z"
+            fill="#163E7A"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <circle cx="32" cy="26" r="7" fill="#FDE68A" stroke="#F59E0B" strokeWidth="1.8" />
+          <path
+            d="M32 14V17M32 35V38M20 26H23M41 26H44M23.5 17.5L25.5 19.5M38.5 32.5L40.5 34.5M40.5 17.5L38.5 19.5M25.5 32.5L23.5 34.5"
+            stroke="#FDE68A"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M22 42H42"
+            stroke="#FEF3C7"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M26 47H38"
+            stroke="#FBBF24"
+            strokeWidth="2"
+            strokeLinecap="round"
           />
         </svg>
       </div>

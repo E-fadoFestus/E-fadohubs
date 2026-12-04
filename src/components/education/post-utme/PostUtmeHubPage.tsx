@@ -48,7 +48,7 @@ import {
   type PostUtmeCourse,
 } from '../../../data/postUtmeExamData';
 import { POST_UTME_QUESTION_BANKS, type PostUtmeQuestion } from '../../../data/postUtmeQuestionBank';
-import { SCHOOL_SPECIFIC_PHASE_1 } from '../../../data/schoolSpecificPostUtmeData';
+import { SCHOOL_SPECIFIC_SCHOOLS } from '../../../data/schoolSpecificPostUtmeData';
 import {
   POST_UTME_SINGLE_PIN_PACKAGES,
   isPostUtmePinAdmin,
@@ -193,6 +193,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
   // Active Simulator View (supports both General Post-UTME & School-Specific 50Q/40m / 20Q/15m modes)
   const [activeSimulator, setActiveSimulator] = useState<{
+    sessionKey?: number;
     view: 'exam' | 'results';
     customSchool?: PostUtmeSchool;
     customCourse?: PostUtmeCourse;
@@ -204,6 +205,15 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
     schoolScope?: PostUtmeSchoolScope | null;
     jambScoreInput?: number;
   } | null>(null);
+
+  const openSimulator = useCallback(
+    (
+      config: Omit<NonNullable<typeof activeSimulator>, 'sessionKey'>
+    ) => {
+      setActiveSimulator({ ...config, sessionKey: Date.now() });
+    },
+    []
+  );
 
   const topHeroRef = useRef<HTMLDivElement | null>(null);
   const schoolsSectionRef = useRef<HTMLElement | null>(null);
@@ -532,7 +542,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveSimulator({ view: 'exam' })}
+              onClick={() => openSimulator({ view: 'exam' })}
               className="px-3.5 py-2 rounded-lg bg-[#35535C] hover:bg-[#294148] text-white text-xs font-bold shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
             >
               Practice
@@ -594,7 +604,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setActiveSimulator({ view: 'exam' })}
+                    onClick={() => openSimulator({ view: 'exam' })}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0F7660] hover:bg-[#0D624F] border border-white/40 text-white text-xs sm:text-sm font-bold shadow-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
                     <PlayCircle className="w-4 h-4 text-white" />
@@ -701,9 +711,9 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           </button>
         </section>
 
-        {/* PHASE 1 SCHOOL-SPECIFIC PORTALS: UNILAG + UI */}
+        {/* PHASE 1 & 2 SCHOOL-SPECIFIC PORTALS: UNILAG, UI, UNIBEN, OAU */}
         <SchoolSpecificPostUtmeSection
-          schools={SCHOOL_SPECIFIC_PHASE_1}
+          schools={SCHOOL_SPECIFIC_SCHOOLS}
           pinRefreshTick={schoolPinRefreshTick}
           joiningNexusId={joiningNexusId}
           onLaunchCbt={({
@@ -725,7 +735,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
               cbtSubjects: faculty.postUtmeTestSubjects,
               recommendedBankIds: ['english', 'aptitude'],
             };
-            setActiveSimulator({
+            openSimulator({
               view: 'exam',
               customSchool: school.baseSchoolRecord,
               customCourse,
@@ -925,7 +935,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveSimulator({ view: 'exam' })}
+              onClick={() => openSimulator({ view: 'exam' })}
               className="rounded-xl bg-[#2E4F9E] hover:bg-[#243E7D] text-white px-4 py-3.5 shadow-sm flex items-center gap-3 text-left transition-colors cursor-pointer"
             >
               <Target className="w-6 h-6 text-sky-100 shrink-0" />
@@ -939,7 +949,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveSimulator({ view: 'results' })}
+              onClick={() => openSimulator({ view: 'results' })}
               className="rounded-xl bg-[#1D6A7E] hover:bg-[#165464] text-white px-4 py-3.5 shadow-sm flex items-center gap-3 text-left transition-colors cursor-pointer"
             >
               <TrendingUp className="w-6 h-6 text-cyan-100 shrink-0" />
@@ -1273,7 +1283,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
-              onClick={() => setActiveSimulator({ view: 'exam' })}
+              onClick={() => openSimulator({ view: 'exam' })}
               className="py-3 px-4 rounded-xl bg-[#1D6B43] hover:bg-[#165334] text-white text-sm font-black flex items-center justify-center gap-2 shadow-xs cursor-pointer"
             >
               <Clock className="w-4 h-4 text-[#FDE68A]" />
@@ -1291,7 +1301,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveSimulator({ view: 'results' })}
+              onClick={() => openSimulator({ view: 'results' })}
               className="py-3 px-4 rounded-xl bg-[#1D6A7E] hover:bg-[#165464] text-white text-sm font-black flex items-center justify-center gap-2 shadow-xs cursor-pointer"
             >
               <BarChart3 className="w-4 h-4" />
@@ -1629,7 +1639,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
         <div className="max-w-5xl mx-auto grid grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={() => setActiveSimulator({ view: 'exam' })}
+            onClick={() => openSimulator({ view: 'exam' })}
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#1D6B43] hover:bg-[#165334] text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
           >
             <Target className="w-4 h-4 shrink-0" />
@@ -1647,7 +1657,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveSimulator({ view: 'results' })}
+            onClick={() => openSimulator({ view: 'results' })}
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#162C5B] hover:bg-[#0F1E40] text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
           >
             <BarChart3 className="w-4 h-4 shrink-0" />
@@ -1738,6 +1748,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
       <AnimatePresence>
         {activeSimulator && (
           <motion.div
+            key={activeSimulator.sessionKey || 'sim'}
             initial={{ opacity: 0, x: 80 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 80 }}

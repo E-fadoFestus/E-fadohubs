@@ -23,7 +23,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import {
-  SCHOOL_SPECIFIC_PHASE_1,
+  SCHOOL_SPECIFIC_SCHOOLS,
   buildSchoolSpecificCbtQuestions,
   type SchoolFacultyCategory,
   type SchoolFacultyCombination,
@@ -73,7 +73,7 @@ const OLEVEL_GRADE_POINTS: Array<{ grade: string; points: number }> = [
 const FREE_PREVIEW_QUESTION_COUNT = 10;
 
 export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSectionProps> = ({
-  schools = SCHOOL_SPECIFIC_PHASE_1,
+  schools = SCHOOL_SPECIFIC_SCHOOLS,
   pinRefreshTick = 0,
   joiningNexusId = null,
   onLaunchCbt,
@@ -219,7 +219,8 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
     const jambClamped = Number.isFinite(rawJamb) ? Math.max(0, Math.min(400, rawJamb)) : 0;
     const utmeContribution = Number((jambClamped / 8).toFixed(2));
 
-    if (activeSchool.admissionInfo.aggregate.mode === 'UNILAG_50_30_20') {
+    const aggMode = activeSchool.admissionInfo.aggregate.mode;
+    if (aggMode === 'UNILAG_50_30_20' || aggMode === 'COMPOSITE_50_30_20') {
       const rawCbt = Number(calcUnilagCbtScore);
       const cbtClamped = Number.isFinite(rawCbt) ? Math.max(0, Math.min(30, rawCbt)) : 0;
       const postUtmeContribution = Number(cbtClamped.toFixed(2));
@@ -244,12 +245,12 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
         meetsMinimumThreshold: jambClamped >= activeSchool.generalJambCutOff,
         thresholdNote:
           jambClamped >= activeSchool.generalJambCutOff
-            ? 'Meets UNILAG 200+ UTME minimum. Check your chosen course aggregate table above.'
-            : 'Below UNILAG 200 minimum UTME cut-off for screening eligibility.',
+            ? `Meets ${activeSchool.shortName} ${activeSchool.generalJambCutOff}+ UTME minimum. Compare your score with your chosen faculty aggregate band above.`
+            : `Below ${activeSchool.shortName} ${activeSchool.generalJambCutOff} minimum UTME cut-off for screening eligibility.`,
       };
     }
 
-    // UI_50_50
+    // UI_50_50 / SCORE_50_50
     const rawUiPercent = Number(calcUiCbtPercent);
     const uiPercentClamped = Number.isFinite(rawUiPercent)
       ? Math.max(0, Math.min(100, rawUiPercent))
@@ -267,10 +268,10 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
       meetsMinimumThreshold: meetsUiPass,
       thresholdNote:
         uiPercentClamped < 50
-          ? 'Below UI 50% minimum Post-UTME CBT pass mark required for merit admission.'
+          ? `Below ${activeSchool.shortName} 50% minimum Post-UTME CBT pass mark required for merit admission.`
           : jambClamped < activeSchool.generalJambCutOff
-          ? 'Below UI 200 minimum UTME cut-off.'
-          : 'Meets both UI 200+ UTME and 50%+ Post-UTME merit screening thresholds.',
+          ? `Below ${activeSchool.shortName} ${activeSchool.generalJambCutOff} minimum UTME cut-off.`
+          : `Meets both ${activeSchool.shortName} ${activeSchool.generalJambCutOff}+ UTME and 50%+ Post-UTME merit screening thresholds.`,
     };
   }, [activeSchool, calcJambScore, calcUnilagCbtScore, calcUiCbtPercent, calcOLevelGrades]);
 
@@ -363,7 +364,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
               <Landmark className="w-4 h-4" />
               <span>School-Specific Post-UTME Portals</span>
               <span className="text-slate-400">·</span>
-              <span className="text-[#154C9C]">Phase 1: UNILAG &amp; UI</span>
+              <span className="text-[#154C9C]">UNILAG, UI, UNIBEN &amp; OAU</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E3A5F] leading-tight">
               Dedicated University Portals (Faculty Combinations, CBT &amp; Aggregate)
@@ -1114,11 +1115,12 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                   </p>
                 </div>
 
-                {activeSchool.admissionInfo.aggregate.mode === 'UNILAG_50_30_20' ? (
+                {activeSchool.admissionInfo.aggregate.mode === 'UNILAG_50_30_20' ||
+                activeSchool.admissionInfo.aggregate.mode === 'COMPOSITE_50_30_20' ? (
                   <>
                     <div>
                       <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                        UNILAG CBT Score (0–30)
+                        {activeSchool.shortName} CBT Score (0–30)
                       </label>
                       <input
                         type="number"
@@ -1136,7 +1138,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
 
                     <div>
                       <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                        5 Core O-Level Grades (1 Sitting)
+                        5 Core O-Level Grades ({activeSchool.id === 'unilag' ? '1 Sitting' : '20-Pt Scale'})
                       </label>
                       <div className="grid grid-cols-5 gap-1">
                         {calcOLevelGrades.map((gradeVal, slotIdx) => (
@@ -1169,7 +1171,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                   <>
                     <div>
                       <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                        UI Post-UTME CBT Score (0–100%)
+                        {activeSchool.shortName} Post-UTME CBT Score (0–100%)
                       </label>
                       <input
                         type="number"
