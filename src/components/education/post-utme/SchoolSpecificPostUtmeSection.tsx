@@ -364,7 +364,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
               <Landmark className="w-4 h-4" />
               <span>School-Specific Post-UTME Portals</span>
               <span className="text-slate-400">·</span>
-              <span className="text-[#154C9C]">UNILAG, UI, UNIBEN &amp; OAU</span>
+              <span className="text-[#154C9C]">UNILAG, UI, UNIBEN, OAU, UNIPORT &amp; FUPRE</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E3A5F] leading-tight">
               Dedicated University Portals (Faculty Combinations, CBT &amp; Aggregate)
@@ -1171,7 +1171,9 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                   <>
                     <div>
                       <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                        {activeSchool.shortName} Post-UTME CBT Score (0–100%)
+                        {activeSchool.id === 'fupre'
+                          ? 'FUPRE Screening / O-Level Score (0–100%)'
+                          : `${activeSchool.shortName} Post-UTME CBT Score (0–100%)`}
                       </label>
                       <input
                         type="number"
@@ -1182,7 +1184,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-black text-[#1E293B] tabular-nums"
                       />
                       <p className="text-[11px] font-bold text-[#1D6B43] mt-1 tabular-nums">
-                        Post-UTME Points (50%):{' '}
+                        {activeSchool.id === 'fupre' ? 'Screening Points (50%): ' : 'Post-UTME Points (50%): '}
                         {aggregateCalculation.postUtmeContribution.toFixed(2)} / 50
                       </p>
                     </div>

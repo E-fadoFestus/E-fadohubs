@@ -115,7 +115,7 @@ export default defineConfig(({mode}) => {
             if (id.includes('/src/data/questions/')) return 'data-jamb';
             if (id.includes('/src/data/waecQuestions/')) return 'data-waec';
             if (id.includes('/src/data/necoQuestions/')) return 'data-neco';
-            if (id.includes('/src/data/schoolSpecificPostUtmeData') || id.includes('/src/data/postUtme')) return 'data-postutme';
+            if (id.includes('/src/data/schoolSpecificPostUtme') || id.includes('/src/data/postUtme')) return 'data-postutme';
             if (id.includes('/src/components/education/')) return 'app-education';
             if (
               id.includes('CeoPortal') ||

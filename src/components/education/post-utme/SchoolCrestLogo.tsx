@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface SchoolCrestLogoProps {
-  schoolId: 'unilag' | 'ui' | 'uniben' | 'oau' | string;
+  schoolId: 'unilag' | 'ui' | 'uniben' | 'oau' | 'uniport' | 'fupre' | string;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
@@ -140,6 +140,73 @@ export const SchoolCrestLogo: React.FC<SchoolCrestLogoProps> = ({
             strokeWidth="2"
             strokeLinecap="round"
           />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'uniport') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#0C4A6E] border border-[#38BDF8]/70 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="University of Port Harcourt crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#0369A1"
+            stroke="#BAE6FD"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M20 24L32 18L44 24L32 30L20 24Z"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M21 35C25 32.5 29 37.5 32 35C35 32.5 39 37.5 43 35"
+            stroke="#7DD3FC"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M23 42C26.5 39.5 29.5 44.5 32 42C34.5 39.5 37.5 44.5 41 42"
+            stroke="#FDE68A"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'fupre') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#115E59] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Federal University of Petroleum Resources Effurun crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#0F766E"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M32 16C34.5 19.5 36 22 36 24.5C36 26.8 34.2 28.5 32 28.5C29.8 28.5 28 26.8 28 24.5C28 22 29.5 19.5 32 16Z"
+            fill="#FDE68A"
+            stroke="#F59E0B"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M24 46L32 29L40 46"
+            stroke="#FEF3C7"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <path d="M26.5 40H37.5M28.5 35H35.5M21 46H43" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
         </svg>
       </div>
     );
