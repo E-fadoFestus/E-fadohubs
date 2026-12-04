@@ -16,7 +16,9 @@ export default defineConfig(({mode}) => {
           enabled: false
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
+          mode: 'development',
+          globPatterns: ['**/*.{js,css,html,ico,woff,woff2}'],
+          globIgnores: ['assets/aistudio/**', 'assets/deepsea-jet.*'],
           maximumFileSizeToCacheInBytes: 25 * 1024 * 1024, // 25MB to precache all 4,800 JAMB CBT questions offline
           cleanupOutdatedCaches: true,
           clientsClaim: true,
@@ -91,6 +93,41 @@ export default defineConfig(({mode}) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+    },
+    build: {
+      reportCompressedSize: false,
+      cssMinify: 'esbuild',
+      chunkSizeWarningLimit: 3000,
+      rollupOptions: {
+        maxParallelFileOps: 2,
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (id.includes('firebase') || id.includes('@firebase')) return 'vendor-firebase';
+              if (id.includes('three') || id.includes('@react-three')) return 'vendor-three';
+              if (id.includes('jspdf') || id.includes('html2canvas')) return 'vendor-pdf';
+              if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+              if (id.includes('lucide-react')) return 'vendor-icons';
+              if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
+              if (id.includes('@google/genai') || id.includes('@google/generative-ai')) return 'vendor-ai';
+              if (id.includes('react-router') || id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+            }
+            if (id.includes('/src/data/questions/')) return 'data-jamb';
+            if (id.includes('/src/data/waecQuestions/')) return 'data-waec';
+            if (id.includes('/src/data/necoQuestions/')) return 'data-neco';
+            if (id.includes('/src/data/schoolSpecificPostUtmeData') || id.includes('/src/data/postUtme')) return 'data-postutme';
+            if (id.includes('/src/components/education/')) return 'app-education';
+            if (
+              id.includes('CeoPortal') ||
+              id.includes('EfadoGistHub') ||
+              id.includes('EfadoDomainHub') ||
+              id.includes('EfadoCommunityHubs')
+            ) {
+              return 'app-hubs';
+            }
+          },
+        },
+      },
     },
   };
 });

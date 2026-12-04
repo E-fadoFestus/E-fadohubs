@@ -60,6 +60,7 @@ export interface EfadoNexusHubViewProps {
   initialPage?: string;
   initialRoomId?: string;
   initialRoomName?: string;
+  initialMessage?: string;
   bargainContext?: any;
   creatorStats?: any;
   onUpdateCreatorStats?: (stats: any) => void;
@@ -103,6 +104,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   initialPage,
   initialRoomId,
   initialRoomName,
+  initialMessage,
   bargainContext,
   creatorStats,
   onOpenProfile,
@@ -356,6 +358,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           bargainContext={bargainContext}
           initialRoomId={initialRoomId}
           initialRoomName={initialRoomName}
+          initialMessage={initialMessage}
         />
       );
     }

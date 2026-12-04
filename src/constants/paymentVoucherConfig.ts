@@ -146,6 +146,8 @@ export interface PendingPaymentRecord {
   emailDelivered: boolean;
   createdAt: string;
   updatedAt: string;
+  schoolId?: string | null;
+  schoolName?: string | null;
 }
 
 export interface PinGenerationBatchRecord {

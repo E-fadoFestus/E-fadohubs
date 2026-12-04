@@ -33,7 +33,9 @@ import { ExamPaymentMethodsModule } from '../payments/ExamPaymentMethodsModule';
 import {
   getOrCreatePostUtmeDeviceId,
   saveLocalPostUtmePinActivation,
+  saveSchoolPostUtmePinActivation,
 } from '../../../utils/postUtmePinActivation';
+import type { PostUtmeSchoolScope } from './PostUtmePinModals';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live bank as JAMB & WAEC)
 
@@ -44,10 +46,11 @@ const POST_UTME_BOUGHT_REFS_STORAGE_KEY = 'efado_post_utme_bought_refs';
 interface PostUtmeBuyPinPageProps {
   onBack: () => void;
   onOpenMyPins: (prefillPhone?: string) => void;
-  onActivatePinNow: (pin: string, name?: string, phone?: string) => void;
+  onActivatePinNow: (pin: string, name?: string, phone?: string, schoolScope?: PostUtmeSchoolScope | null) => void;
   onOpenNexusConnect?: () => void;
   defaultName?: string;
   initialPackageId?: string;
+  schoolScope?: PostUtmeSchoolScope | null;
 }
 
 type CheckoutViewState = 'form' | 'processing' | 'checking_network' | 'success' | 'cancelled' | 'failed';
@@ -121,7 +124,17 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
   onOpenNexusConnect,
   defaultName = '',
   initialPackageId,
+  schoolScope: schoolScopeProp = null,
 }) => {
+  const schoolScope = useMemo<PostUtmeSchoolScope | null>(() => {
+    if (schoolScopeProp) return schoolScopeProp;
+    try {
+      const raw = sessionStorage.getItem('efado_post_utme_buy_school_scope');
+      return raw ? (JSON.parse(raw) as PostUtmeSchoolScope) : null;
+    } catch {
+      return null;
+    }
+  }, [schoolScopeProp]);
   const isOnline = useOnlineStatus();
 
   const [pricing, setPricing] = useState<PostUtmePinPricingSettings>(() =>
@@ -328,6 +341,9 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
           name: cleanName,
           phone: cleanPhone,
           email: cleanEmail,
+          ...(schoolScope
+            ? { schoolId: schoolScope.id, schoolName: schoolScope.shortName }
+            : {}),
         }),
       });
       const prepData = await prepResp.json().catch(() => ({}));
@@ -441,6 +457,21 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
       </header>
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {schoolScope && (
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-300 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-emerald-950">
+            <div>
+              <p className="text-xs sm:text-sm font-black">
+                School-Specific Access: {schoolScope.fullName} ({schoolScope.shortName})
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-800">
+                1 PIN = Access to {schoolScope.shortName} Post-UTME Full Mock, Quick Practice &amp; Past Questions.
+              </p>
+            </div>
+            <span className="text-xs font-black text-[#0A4D2E]">
+              Paystack · Bank Transfer · Voucher
+            </span>
+          </div>
+        )}
         {!isOnline && (
           <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 px-4 py-3 flex items-center gap-2.5 text-amber-950 text-xs sm:text-sm font-black">
             <WifiOff className="w-5 h-5 shrink-0 text-amber-700" />
@@ -519,7 +550,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => onActivatePinNow(issuedPin, buyerName.trim(), buyerPhone.trim())}
+                onClick={() => onActivatePinNow(issuedPin, buyerName.trim(), buyerPhone.trim(), schoolScope)}
                 className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-[#0A4D2E] to-[#116941] hover:from-[#083D24] hover:to-[#0C5232] text-white font-black text-sm sm:text-base shadow-lg cursor-pointer flex items-center justify-center gap-2"
               >
                 <KeyRound className="w-5 h-5 text-[#FDE047]" />
@@ -782,7 +813,16 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                 onBuyerPhoneChange={setBuyerPhone}
                 onBuyerEmailChange={setBuyerEmail}
                 getDeviceId={getOrCreatePostUtmeDeviceId}
-                saveLocalActivation={saveLocalPostUtmePinActivation}
+                saveLocalActivation={(activation) => {
+                  const targetSchool = schoolScope?.id || activation?.schoolId;
+                  if (targetSchool) {
+                    saveSchoolPostUtmePinActivation(targetSchool, activation);
+                  } else {
+                    saveLocalPostUtmePinActivation(activation);
+                  }
+                }}
+                schoolId={schoolScope?.id}
+                schoolName={schoolScope?.shortName}
                 onVoucherUnlocked={() => onBack()}
                 onOpenNexusConnect={onOpenNexusConnect}
                 renderPaystackCheckout={() => (

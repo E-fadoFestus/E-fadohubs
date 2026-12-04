@@ -6,6 +6,8 @@ const POST_UTME_FREE_TRIAL_USED_LS_KEY = 'efado_post_utme_free_trial_tests_used'
 const POST_UTME_IDB_NAME = 'efado_post_utme_cbt_offline_db';
 const POST_UTME_IDB_STORE_META = 'metadata';
 
+const POST_UTME_SCHOOL_PIN_MAP_LS_KEY = 'efado_post_utme_school_pin_activations';
+
 export const POST_UTME_FREE_TRIAL_TEST_LIMIT = 1;
 
 export interface LocalPostUtmePinActivation {
@@ -19,6 +21,8 @@ export interface LocalPostUtmePinActivation {
   activatedAt: string;
   expiresAt: string;
   verifiedOnlineAt: string;
+  schoolId?: string | null;
+  schoolName?: string | null;
 }
 
 export interface PostUtmePinLicenseEvaluation {
@@ -126,6 +130,117 @@ export function readLocalPostUtmePinActivation(): LocalPostUtmePinActivation | n
 
 export function evaluatePostUtmePinLicense(): PostUtmePinLicenseEvaluation {
   const activation = readLocalPostUtmePinActivation();
+  if (!activation) {
+    return {
+      hasActivation: false,
+      isActive: false,
+      isExpired: false,
+      isExpiringSoon: false,
+      daysRemaining: 0,
+      formattedExpiry: '',
+      activation: null,
+    };
+  }
+
+  const nowMs = Date.now();
+  const expiresMs = new Date(activation.expiresAt).getTime();
+  if (!Number.isFinite(expiresMs) || nowMs >= expiresMs) {
+    return {
+      hasActivation: true,
+      isActive: false,
+      isExpired: true,
+      isExpiringSoon: false,
+      daysRemaining: 0,
+      formattedExpiry: new Date(activation.expiresAt).toLocaleDateString('en-NG', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }),
+      activation,
+    };
+  }
+
+  const msLeft = expiresMs - nowMs;
+  const daysRemaining = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
+  const formattedExpiry = new Date(expiresMs).toLocaleDateString('en-NG', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  return {
+    hasActivation: true,
+    isActive: true,
+    isExpired: false,
+    isExpiringSoon: daysRemaining <= 3,
+    daysRemaining,
+    formattedExpiry,
+    activation,
+  };
+}
+
+function readSchoolActivationMap(): Record<string, LocalPostUtmePinActivation> {
+  try {
+    const raw = localStorage.getItem(POST_UTME_SCHOOL_PIN_MAP_LS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveSchoolPostUtmePinActivation(
+  schoolId: string,
+  activation: LocalPostUtmePinActivation
+): void {
+  const cleanId = String(schoolId || '').trim().toLowerCase();
+  if (!cleanId) return;
+  const scopedActivation: LocalPostUtmePinActivation = {
+    ...activation,
+    schoolId: cleanId,
+  };
+  try {
+    const current = readSchoolActivationMap();
+    current[cleanId] = scopedActivation;
+    localStorage.setItem(POST_UTME_SCHOOL_PIN_MAP_LS_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+  writeMetaToIdb(`school_pin_${cleanId}`, scopedActivation);
+}
+
+export function clearSchoolPostUtmePinActivation(schoolId: string): void {
+  const cleanId = String(schoolId || '').trim().toLowerCase();
+  if (!cleanId) return;
+  try {
+    const current = readSchoolActivationMap();
+    delete current[cleanId];
+    localStorage.setItem(POST_UTME_SCHOOL_PIN_MAP_LS_KEY, JSON.stringify(current));
+  } catch {
+    // ignore
+  }
+  writeMetaToIdb(`school_pin_${cleanId}`, null);
+}
+
+export function readSchoolPostUtmePinActivation(schoolId: string): LocalPostUtmePinActivation | null {
+  const cleanId = String(schoolId || '').trim().toLowerCase();
+  if (!cleanId) return null;
+  const map = readSchoolActivationMap();
+  const hit = map[cleanId];
+  const currentDeviceId = getOrCreatePostUtmeDeviceId();
+  if (hit && hit.pin && hit.expiresAt && hit.deviceId === currentDeviceId) {
+    return hit;
+  }
+  const general = readLocalPostUtmePinActivation();
+  if (general && String(general.schoolId || '').trim().toLowerCase() === cleanId) {
+    return general;
+  }
+  return null;
+}
+
+export function evaluatePostUtmePinLicenseForSchool(schoolId: string): PostUtmePinLicenseEvaluation {
+  const activation = readSchoolPostUtmePinActivation(schoolId);
   if (!activation) {
     return {
       hasActivation: false,

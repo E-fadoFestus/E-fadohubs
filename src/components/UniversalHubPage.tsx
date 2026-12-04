@@ -247,6 +247,29 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
           <EfadoEducationHub
             user={effectiveUser}
             onClose={onNavigateHome}
+            onNavigate={(hub, subview, extraProps) => {
+              if (hub === 'nexus-hub' || hub === 'nexus' || hub === 'GIST') {
+                if (extraProps?.discussText) {
+                  try {
+                    sessionStorage.setItem(
+                      'efado_nexus_prefill_discuss',
+                      String(extraProps.discussText)
+                    );
+                  } catch {}
+                }
+                const params = new URLSearchParams();
+                if (extraProps?.roomId) params.set('room', String(extraProps.roomId));
+                if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
+                if (extraProps?.discussText) {
+                  params.set('discuss', String(extraProps.discussText).slice(0, 600));
+                }
+                const sub = String(subview || 'connect').toLowerCase().trim();
+                const qs = params.toString();
+                onNavigateHub(`nexus-hub/${qs ? `${sub}?${qs}` : sub}`);
+              } else {
+                onNavigateHub(String(hub));
+              }
+            }}
           />
         );
 

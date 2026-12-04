@@ -356,6 +356,12 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
       const studentPhone = String(req.body?.studentPhone || req.body?.phone || '').trim().slice(0, 40);
       const studentEmail = String(req.body?.studentEmail || req.body?.email || '').trim().toLowerCase().slice(0, 160);
       const proofNote = String(req.body?.proofNote || '').trim().slice(0, 400);
+      const schoolId = String(req.body?.schoolId || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '')
+        .slice(0, 40);
+      const schoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
 
       if (!exam) {
         return res.status(400).json({ ok: false, message: 'Please select a valid exam.' });
@@ -405,6 +411,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         emailDelivered: false,
         createdAt: nowIso,
         updatedAt: nowIso,
+        ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
       };
 
       await db.collection('pending_payments').doc(paymentId).set(record);
@@ -441,6 +448,12 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
     const studentName = String(req.body?.name || req.body?.studentName || 'EFADO Student').trim().slice(0, 120) || 'EFADO Student';
     const phoneRaw = String(req.body?.phone || req.body?.studentPhone || '').trim().slice(0, 40) || '08000000000';
     const deviceId = sanitizeDeviceId(req.body?.deviceId);
+    const schoolId = String(req.body?.schoolId || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .slice(0, 40);
+    const schoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
 
     if (!exam || !VOUCHER_CODE_REGEX.test(voucherCode)) {
       return res.status(400).json({
@@ -529,6 +542,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           voucherCode,
           buyerName: studentName,
           buyerPhoneMasked: maskedPhone,
+          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
         };
 
         // Mark voucher strictly single-use USED & bind issuedPin
@@ -610,6 +624,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           activatedAt: activatedAtIso,
           expiresAt: expiresAtIso,
           verifiedOnlineAt: activatedAtIso,
+          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
         },
         message: 'Voucher accepted! Exam unlocked immediately.',
       });
@@ -746,6 +761,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         paystackReference: null,
         buyerName: payment.studentName,
         buyerPhoneMasked: payment.studentPhoneMasked || maskPhoneNumber(payment.studentPhone),
+        ...(payment.schoolId
+          ? { schoolId: payment.schoolId, schoolName: payment.schoolName || payment.schoolId.toUpperCase() }
+          : {}),
       };
 
       const preparedBatchLog: PinGenerationBatchRecord = {

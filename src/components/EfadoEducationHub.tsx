@@ -373,7 +373,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string) => void; onOpenPostUtmeMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null) => void; onOpenPostUtmeMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -595,14 +595,27 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     }
   }, [onOpenNecoAdminPinGenerator]);
 
-  const handleOpenPostUtmeBuyPinPage = React.useCallback((pkgId?: string) => {
-    if (onOpenPostUtmeBuyPinPage) {
-      onOpenPostUtmeBuyPinPage(pkgId);
-    } else {
-      window.history.pushState({}, '', '/post-utme/buy-pin');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-  }, [onOpenPostUtmeBuyPinPage]);
+  const handleOpenPostUtmeBuyPinPage = React.useCallback(
+    (
+      pkgId?: string,
+      schoolScope?: { id: string; shortName: string; fullName: string } | null
+    ) => {
+      try {
+        if (schoolScope) {
+          sessionStorage.setItem('efado_post_utme_buy_school_scope', JSON.stringify(schoolScope));
+        } else {
+          sessionStorage.removeItem('efado_post_utme_buy_school_scope');
+        }
+      } catch {}
+      if (onOpenPostUtmeBuyPinPage) {
+        onOpenPostUtmeBuyPinPage(pkgId, schoolScope);
+      } else {
+        window.history.pushState({}, '', '/post-utme/buy-pin');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    },
+    [onOpenPostUtmeBuyPinPage]
+  );
 
   const handleOpenPostUtmeMyPinsPage = React.useCallback(() => {
     if (onOpenPostUtmeMyPinsPage) {
@@ -1151,14 +1164,16 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
       <AnimatePresence>
         {showMarketplace && (
-          <VendorMarketplace 
+          <VendorMarketplace
+            key="edu-marketplace"
             user={user} 
             onClose={() => setShowMarketplace(false)} 
           />
         )}
 
         {showMining && (
-          <EfadoMining 
+          <EfadoMining
+            key="edu-mining"
             user={user}
             onClose={() => setShowMining(false)}
             onUpdateBalance={onUpdateMining}
@@ -1166,7 +1181,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         )}
         
         {activeExam && (
-          <motion.div 
+          <motion.div
+            key="edu-active-exam"
             initial={{ opacity: 0, x: 100 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 100 }}
@@ -1190,7 +1206,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         )}
 
         {showSeminarPortal && (
-          <SeminarPortal 
+          <SeminarPortal
+            key="edu-seminar-portal"
             user={user}
             onClose={() => setShowSeminarPortal(false)}
             onOpenPracticeCBT={() => {
@@ -1205,7 +1222,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         )}
 
         {showJambGuide && (
-          <JambDetailedGuide 
+          <JambDetailedGuide
+            key="edu-jamb-guide"
             onClose={() => setShowJambGuide(false)}
             onOpenLearn={() => {
               setShowJambGuide(false);
@@ -1223,7 +1241,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         )}
 
         {showJambPaymentModal && (
-          <JambPaymentPortal 
+          <JambPaymentPortal
+            key="edu-jamb-payment"
             onClose={() => setShowJambPaymentModal(false)}
             user={user}
             initialMode="agent"
@@ -1231,14 +1250,16 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         )}
 
         {showAiStudyPortal && (
-          <AiStudyPlatform 
+          <AiStudyPlatform
+            key="edu-ai-study"
             user={user}
             onClose={() => setShowAiStudyPortal(false)}
           />
         )}
 
         {showWaecCardPortal && (
-          <WaecScratchCardPortal 
+          <WaecScratchCardPortal
+            key="edu-waec-card"
             user={user}
             onClose={() => setShowWaecCardPortal(false)}
           />
@@ -1246,6 +1267,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {showWaecHub && (
           <WaecHubPage
+            key="edu-waec-hub"
             user={user}
             onClose={() => setShowWaecHub(false)}
             onOpenBuyPinPage={handleOpenWaecBuyPinPage}
@@ -1260,6 +1282,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {showNecoHub && (
           <NecoHubPage
+            key="edu-neco-hub"
             user={user}
             onClose={() => setShowNecoHub(false)}
             onOpenBuyPinPage={handleOpenNecoBuyPinPage}
@@ -1270,19 +1293,26 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {showPostUtmeHub && (
           <PostUtmeHubPage
+            key="edu-post-utme-hub"
             user={user}
             initialGroupFilter={postUtmeGroupFilter}
             onClose={() => setShowPostUtmeHub(false)}
             onOpenPostUtmeBuyPinPage={handleOpenPostUtmeBuyPinPage}
             onOpenPostUtmeMyPinsPage={handleOpenPostUtmeMyPinsPage}
             onOpenPostUtmeAdminPinGenerator={handleOpenPostUtmeAdminPage}
-            onOpenNexusIntegration={(subpage, school) => {
+            onOpenNexusIntegration={(subpage, school, discussText) => {
               setShowPostUtmeHub(false);
               if (onNavigate) {
                 onNavigate(
                   'nexus-hub',
                   subpage,
-                  school ? { roomId: school.nexusGroupId, roomName: school.nexusGroupName } : undefined
+                  school
+                    ? {
+                        roomId: school.nexusGroupId,
+                        roomName: school.nexusGroupName,
+                        discussText,
+                      }
+                    : undefined
                 );
               }
             }}
@@ -1291,7 +1321,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {/* Academic Hub Detail Overlay */}
         {activeHubDetails && (
-          <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
+          <div key="edu-hub-details" className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
             <div className="w-full max-w-4xl bg-slate-900 border border-white/5 rounded-[2.5rem] shadow-2xl overflow-hidden relative p-8 md:p-10 max-h-[85vh] flex flex-col justify-between bg-slate-900">
               
               <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600/10 rounded-full blur-[100px] pointer-events-none -mr-32 -mt-32" />
@@ -1452,7 +1482,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {/* Dynamic Interactive Tool Modal */}
         {activeInteractiveTool && (
-          <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
+          <div key="edu-interactive-tool" className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
             <div className="w-full max-w-4xl bg-slate-900 border border-white/5 rounded-[2.5rem] shadow-2xl overflow-hidden relative">
               <button 
                 onClick={() => setActiveInteractiveTool(null)}
@@ -1478,7 +1508,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {/* 🎙️ Talk to AI Tutor Voice Conversation Modal */}
         {showAiTutor && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+          <div key="edu-ai-tutor" className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -1600,7 +1630,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {/* Student My Schedule & Group Chat Modal */}
         {showStudentScheduleModal && (
-          <div className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
+          <div key="edu-student-schedule" className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
             <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden relative">
               <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 bg-sky-50">
                 <span className="text-sm font-black text-[#0A1D4E]">Student My Schedule &amp; Group Chat</span>
@@ -1623,31 +1653,32 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         {/* REACH Facilitator Dashboard Modal */}
         {showFacilitatorModal && (
           <FacilitatorDashboard
+            key="edu-facilitator-dashboard"
             user={user}
             onClose={() => setShowFacilitatorModal(false)}
           />
         )}
-
-        <EnterPinModal
-          isOpen={showEnterPinModal}
-          onClose={() => setShowEnterPinModal(false)}
-          onActivated={() => refreshPinState()}
-          onOpenBuyPin={() => setShowBuyPinModal(true)}
-          defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
-        />
-
-        <BuyNewPinModal
-          isOpen={showBuyPinModal}
-          onClose={() => setShowBuyPinModal(false)}
-          onOpenEnterPin={() => setShowEnterPinModal(true)}
-          onOpenPaystackBuyPin={handleOpenBuyPinPage}
-        />
-
-        <CentreOwnerDashboardModal
-          isOpen={showCentreDashboardModal}
-          onClose={() => setShowCentreDashboardModal(false)}
-        />
       </AnimatePresence>
+
+      <EnterPinModal
+        isOpen={showEnterPinModal}
+        onClose={() => setShowEnterPinModal(false)}
+        onActivated={() => refreshPinState()}
+        onOpenBuyPin={() => setShowBuyPinModal(true)}
+        defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
+      />
+
+      <BuyNewPinModal
+        isOpen={showBuyPinModal}
+        onClose={() => setShowBuyPinModal(false)}
+        onOpenEnterPin={() => setShowEnterPinModal(true)}
+        onOpenPaystackBuyPin={handleOpenBuyPinPage}
+      />
+
+      <CentreOwnerDashboardModal
+        isOpen={showCentreDashboardModal}
+        onClose={() => setShowCentreDashboardModal(false)}
+      />
     </div>
   );
 };

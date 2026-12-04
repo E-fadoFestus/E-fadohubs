@@ -47,7 +47,8 @@ import {
   type PostUtmeSchool,
   type PostUtmeCourse,
 } from '../../../data/postUtmeExamData';
-import { POST_UTME_QUESTION_BANKS } from '../../../data/postUtmeQuestionBank';
+import { POST_UTME_QUESTION_BANKS, type PostUtmeQuestion } from '../../../data/postUtmeQuestionBank';
+import { SCHOOL_SPECIFIC_PHASE_1 } from '../../../data/schoolSpecificPostUtmeData';
 import {
   POST_UTME_SINGLE_PIN_PACKAGES,
   isPostUtmePinAdmin,
@@ -71,8 +72,10 @@ import {
   PostUtmeEnterPinModal,
   PostUtmeBuyNewPinModal,
   PostUtmeCentreOwnerDashboardModal,
+  type PostUtmeSchoolScope,
 } from './PostUtmePinModals';
 import { PostUtmeExamSimulator } from './PostUtmeExamSimulator';
+import { SchoolSpecificPostUtmeSection } from './SchoolSpecificPostUtmeSection';
 
 export type NexusSubPageId = 'connect' | 'gist-world' | 'assembly' | 'vibes' | 'moments';
 
@@ -81,9 +84,13 @@ export interface PostUtmeHubPageProps {
   onClose: () => void;
   initialGroupFilter?: 'ALL' | PostUtmeInstitutionGroup;
   onOpenPostUtmeAdminPinGenerator?: () => void;
-  onOpenPostUtmeBuyPinPage?: (pkgId?: string) => void;
+  onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: PostUtmeSchoolScope | null) => void;
   onOpenPostUtmeMyPinsPage?: () => void;
-  onOpenNexusIntegration?: (subpage: NexusSubPageId, school?: PostUtmeSchool) => void;
+  onOpenNexusIntegration?: (
+    subpage: NexusSubPageId,
+    school?: PostUtmeSchool,
+    discussText?: string
+  ) => void;
   initialPinAction?: 'ACTIVATE' | 'BUY' | null;
 }
 
@@ -138,9 +145,13 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   );
 
   const [showEnterPinModal, setShowEnterPinModal] = useState(initialPinAction === 'ACTIVATE');
+  const [enterPinSchoolScope, setEnterPinSchoolScope] = useState<PostUtmeSchoolScope | null>(null);
   const [showBuyPinModal, setShowBuyPinModal] = useState(initialPinAction === 'BUY');
+  const [buyPinModalSchoolScope, setBuyPinModalSchoolScope] =
+    useState<PostUtmeSchoolScope | null>(null);
   const [showCentreDashboardModal, setShowCentreDashboardModal] = useState(false);
   const [infoModal, setInfoModal] = useState<InfoModalTopic>(null);
+  const [schoolPinRefreshTick, setSchoolPinRefreshTick] = useState(0);
 
   // School & Course Selection Flow (General Page)
   const [expandedGroups, setExpandedGroups] = useState<Record<PostUtmeInstitutionGroup, boolean>>({
@@ -180,8 +191,19 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({});
   const [joiningNexusId, setJoiningNexusId] = useState<string | null>(null);
 
-  // Active Simulator View
-  const [activeSimulator, setActiveSimulator] = useState<{ view: 'exam' | 'results' } | null>(null);
+  // Active Simulator View (supports both General Post-UTME & School-Specific 50Q/40m / 20Q/15m modes)
+  const [activeSimulator, setActiveSimulator] = useState<{
+    view: 'exam' | 'results';
+    customSchool?: PostUtmeSchool;
+    customCourse?: PostUtmeCourse;
+    cbtModeLabel?: string;
+    durationMinutesOverride?: number;
+    questionCountOverride?: number;
+    customQuestionPool?: PostUtmeQuestion[];
+    schoolScopedPinId?: string;
+    schoolScope?: PostUtmeSchoolScope | null;
+    jambScoreInput?: number;
+  } | null>(null);
 
   const topHeroRef = useRef<HTMLDivElement | null>(null);
   const schoolsSectionRef = useRef<HTMLElement | null>(null);
@@ -194,13 +216,23 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   const refreshPinState = useCallback(() => {
     setPinEval(evaluatePostUtmePinLicense());
     setFreeTestsRemaining(getPostUtmeFreeTestsRemaining());
+    setSchoolPinRefreshTick((t) => t + 1);
   }, []);
 
   const handleOpenBuyPin = useCallback(
-    (pkgId?: string) => {
+    (pkgId?: string, schoolScope: PostUtmeSchoolScope | null = null) => {
       if (onOpenPostUtmeBuyPinPage) {
-        onOpenPostUtmeBuyPinPage(pkgId);
+        onOpenPostUtmeBuyPinPage(pkgId, schoolScope);
       } else {
+        try {
+          if (schoolScope) {
+            sessionStorage.setItem('efado_post_utme_buy_school_scope', JSON.stringify(schoolScope));
+          } else {
+            sessionStorage.removeItem('efado_post_utme_buy_school_scope');
+          }
+        } catch {
+          // ignore
+        }
         window.history.pushState({}, '', '/post-utme/buy-pin');
         window.dispatchEvent(new PopStateEvent('popstate'));
       }
@@ -354,7 +386,11 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
   // EFADO Nexus Integration handler (auto-joins school's Post-UTME group and opens Hub)
   const handleOpenNexusAction = useCallback(
-    async (subpage: NexusSubPageId, targetSchool: PostUtmeSchool = selectedSchool) => {
+    async (
+      subpage: NexusSubPageId,
+      targetSchool: PostUtmeSchool = selectedSchool,
+      discussText?: string
+    ) => {
       setJoiningNexusId(`${subpage}:${targetSchool.id}`);
       try {
         if (subpage === 'connect') {
@@ -366,7 +402,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           });
         }
         if (onOpenNexusIntegration) {
-          onOpenNexusIntegration(subpage, targetSchool);
+          onOpenNexusIntegration(subpage, targetSchool, discussText);
         } else {
           setNotice(
             `Joined ${targetSchool.nexusGroupName}! Open EFADO Nexus Hub from the main navigation.`
@@ -665,6 +701,60 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           </button>
         </section>
 
+        {/* PHASE 1 SCHOOL-SPECIFIC PORTALS: UNILAG + UI */}
+        <SchoolSpecificPostUtmeSection
+          schools={SCHOOL_SPECIFIC_PHASE_1}
+          pinRefreshTick={schoolPinRefreshTick}
+          joiningNexusId={joiningNexusId}
+          onLaunchCbt={({
+            school,
+            faculty,
+            mode,
+            questionCount,
+            durationMinutes,
+            questions,
+            jambScoreInput: schoolJambInput,
+          }) => {
+            const customCourse: PostUtmeCourse = {
+              id: faculty.id,
+              name: `${faculty.facultyCategory} (${faculty.sampleCourses[0]?.name || 'General'})`,
+              faculty: faculty.facultyCategory,
+              jambCutOff: faculty.sampleCourses[0]?.jambCutOff || school.generalJambCutOff,
+              departmentalAggregateNote:
+                faculty.sampleCourses[0]?.meritAggregateNote || school.screeningFormatShort,
+              cbtSubjects: faculty.postUtmeTestSubjects,
+              recommendedBankIds: ['english', 'aptitude'],
+            };
+            setActiveSimulator({
+              view: 'exam',
+              customSchool: school.baseSchoolRecord,
+              customCourse,
+              cbtModeLabel:
+                mode === 'full-mock'
+                  ? `${school.shortName} Full Mock (50Q · 40m)`
+                  : `${school.shortName} Quick Practice (20Q · 15m)`,
+              durationMinutesOverride: durationMinutes,
+              questionCountOverride: questionCount,
+              customQuestionPool: questions,
+              schoolScopedPinId: school.id,
+              schoolScope: {
+                id: school.id,
+                shortName: school.shortName,
+                fullName: school.fullName,
+              },
+              jambScoreInput: schoolJambInput,
+            });
+          }}
+          onOpenBuySchoolPin={(scope) => handleOpenBuyPin(undefined, scope)}
+          onOpenActivateSchoolPin={(scope) => {
+            setEnterPinSchoolScope(scope);
+            setShowEnterPinModal(true);
+          }}
+          onOpenNexusSchoolRoom={(school, discussText) => {
+            void handleOpenNexusAction('connect', school.baseSchoolRecord, discussText);
+          }}
+        />
+
         {/* STEP 2: SELECT SCHOOL CATEGORY — 3 SIDE-BY-SIDE CARDS MATCHING BLUEPRINT */}
         <section ref={schoolsSectionRef} className="space-y-3 pt-1">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -945,7 +1035,10 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowEnterPinModal(true)}
+                    onClick={() => {
+                      setEnterPinSchoolScope(null);
+                      setShowEnterPinModal(true);
+                    }}
                     className="px-3.5 py-2 rounded-xl bg-[#1D6B43] hover:bg-[#165334] text-white text-xs font-black cursor-pointer"
                   >
                     Change / Renew PIN
@@ -999,7 +1092,10 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowEnterPinModal(true)}
+                  onClick={() => {
+                    setEnterPinSchoolScope(null);
+                    setShowEnterPinModal(true);
+                  }}
                   className="flex-1 min-w-[160px] py-2.5 px-4 rounded-xl bg-[#1D6B43] hover:bg-[#165334] text-white text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <KeyRound className="w-4 h-4 text-[#FDE047]" />
@@ -1007,7 +1103,10 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={() => {
+                    setBuyPinModalSchoolScope(null);
+                    setShowBuyPinModal(true);
+                  }}
                   className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#1E3A5F] text-xs font-black cursor-pointer"
                 >
                   PIN PLANS
@@ -1646,17 +1745,23 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           >
             <PostUtmeExamSimulator
               user={user}
-              selectedSchool={selectedSchool}
-              selectedCourse={selectedCourse}
-              jambScoreInput={parsedJambScore ?? undefined}
+              selectedSchool={activeSimulator.customSchool || selectedSchool}
+              selectedCourse={activeSimulator.customCourse || selectedCourse}
+              jambScoreInput={activeSimulator.jambScoreInput ?? parsedJambScore ?? undefined}
               initialView={activeSimulator.view}
+              cbtModeLabel={activeSimulator.cbtModeLabel}
+              durationMinutesOverride={activeSimulator.durationMinutesOverride}
+              questionCountOverride={activeSimulator.questionCountOverride}
+              customQuestionPool={activeSimulator.customQuestionPool}
+              schoolScopedPinId={activeSimulator.schoolScopedPinId}
               onClose={() => {
                 setActiveSimulator(null);
                 refreshPinState();
               }}
               onOpenBuyPinPage={(pkgId) => {
+                const scope = activeSimulator.schoolScope ?? null;
                 setActiveSimulator(null);
-                handleOpenBuyPin(pkgId);
+                handleOpenBuyPin(pkgId, scope);
               }}
               onOpenMyPinsPage={() => {
                 setActiveSimulator(null);
@@ -1666,6 +1771,14 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 setActiveSimulator(null);
                 void handleOpenNexusAction('connect', school);
               }}
+              onDiscussQuestion={(q, sch, courseName) => {
+                const opts = q.options
+                  .map((opt, idx) => `${String.fromCharCode(65 + idx)}. ${opt}`)
+                  .join(' | ');
+                const prompt = `[${sch.shortName} ${courseName} · ${q.subject} (${q.year})] ${q.question}\nOptions: ${opts}\nLet's discuss this Post-UTME question!`;
+                setActiveSimulator(null);
+                void handleOpenNexusAction('connect', sch, prompt);
+              }}
               onPinActivated={refreshPinState}
             />
           </motion.div>
@@ -1674,17 +1787,30 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
       <PostUtmeEnterPinModal
         isOpen={showEnterPinModal}
-        onClose={() => setShowEnterPinModal(false)}
+        onClose={() => {
+          setShowEnterPinModal(false);
+          setEnterPinSchoolScope(null);
+        }}
         onActivated={() => refreshPinState()}
-        onOpenBuyPin={() => setShowBuyPinModal(true)}
+        onOpenBuyPin={() => {
+          setBuyPinModalSchoolScope(enterPinSchoolScope);
+          setShowBuyPinModal(true);
+        }}
         defaultName={user?.displayName || ''}
+        schoolScope={enterPinSchoolScope}
       />
 
       <PostUtmeBuyNewPinModal
         isOpen={showBuyPinModal}
-        onClose={() => setShowBuyPinModal(false)}
-        onOpenEnterPin={() => setShowEnterPinModal(true)}
-        onOpenPaystackBuyPin={() => handleOpenBuyPin()}
+        onClose={() => {
+          setShowBuyPinModal(false);
+          setBuyPinModalSchoolScope(null);
+        }}
+        onOpenEnterPin={() => {
+          setEnterPinSchoolScope(buyPinModalSchoolScope);
+          setShowEnterPinModal(true);
+        }}
+        onOpenPaystackBuyPin={() => handleOpenBuyPin(undefined, buyPinModalSchoolScope)}
       />
 
       <PostUtmeCentreOwnerDashboardModal

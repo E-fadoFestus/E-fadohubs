@@ -721,6 +721,11 @@ function AppContent() {
     }
   });
   const [postUtmeBuyPinPkgId, setPostUtmeBuyPinPkgId] = useState<string | undefined>(undefined);
+  const [postUtmeBuyPinSchool, setPostUtmeBuyPinSchool] = useState<{
+    id: string;
+    shortName: string;
+    fullName: string;
+  } | null>(null);
   const [showPostUtmeMyPinsPage, setShowPostUtmeMyPinsPage] = useState<boolean>(() => {
     try {
       return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/post-utme/my-pins';
@@ -734,7 +739,8 @@ function AppContent() {
     pin: string;
     name: string;
     phone: string;
-  }>({ isOpen: false, pin: '', name: '', phone: '' });
+    schoolScope?: { id: string; shortName: string; fullName: string } | null;
+  }>({ isOpen: false, pin: '', name: '', phone: '', schoolScope: null });
 
   const openEducationHubWithSection = (sectionId?: string) => {
     setEduSectionId(sectionId);
@@ -1047,10 +1053,18 @@ function AppContent() {
             : allowedSubpages.includes(normalizedSub)
               ? normalizedSub
               : undefined;
+      if (extraProps?.discussText) {
+        try {
+          sessionStorage.setItem('efado_nexus_prefill_discuss', String(extraProps.discussText));
+        } catch {}
+      }
       if (extraProps?.roomId) {
         const params = new URLSearchParams();
         params.set('room', String(extraProps.roomId));
         if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
+        if (extraProps?.discussText) {
+          params.set('discuss', String(extraProps.discussText).slice(0, 600));
+        }
         subSlug = `${subSlug || 'connect'}?${params.toString()}`;
       }
       navigateToVerticalHub('nexus-hub', false, subSlug);
@@ -3488,6 +3502,7 @@ function AppContent() {
       <>
         <PostUtmeBuyPinPage
           initialPackageId={postUtmeBuyPinPkgId}
+          schoolScope={postUtmeBuyPinSchool}
           onBack={() => {
             setShowPostUtmeBuyPinPage(false);
             setShowEducationHub(false);
@@ -3499,12 +3514,13 @@ function AppContent() {
             setShowPostUtmeMyPinsPage(true);
             navigate('/post-utme/my-pins');
           }}
-          onActivatePinNow={(pin, name, phone) => {
+          onActivatePinNow={(pin, name, phone, schoolScopeArg) => {
             setPostUtmeActivateModalState({
               isOpen: true,
               pin,
               name: name || '',
               phone: phone || '',
+              schoolScope: schoolScopeArg ?? postUtmeBuyPinSchool,
             });
           }}
           onOpenNexusConnect={() => {
@@ -3529,6 +3545,7 @@ function AppContent() {
           initialPin={postUtmeActivateModalState.pin}
           initialName={postUtmeActivateModalState.name}
           initialPhone={postUtmeActivateModalState.phone}
+          schoolScope={postUtmeActivateModalState.schoolScope ?? postUtmeBuyPinSchool}
         />
       </>
     );
@@ -3655,9 +3672,10 @@ function AppContent() {
           setPostUtmeAdminRouteSection('pin-generator');
           navigate('/post-utme-admin/pin-generator');
         }}
-        onOpenPostUtmeBuyPinPage={(pkgId) => {
+        onOpenPostUtmeBuyPinPage={(pkgId, schoolScope) => {
           setShowEducationHub(false);
           setPostUtmeBuyPinPkgId(pkgId);
+          setPostUtmeBuyPinSchool(schoolScope ?? null);
           setShowPostUtmeBuyPinPage(true);
           navigate('/post-utme/buy-pin');
         }}
@@ -4738,9 +4756,10 @@ function AppContent() {
                   setPostUtmeAdminRouteSection('pin-generator');
                   navigate('/post-utme-admin/pin-generator');
                 }}
-                onOpenPostUtmeBuyPinPage={(pkgId) => {
+                onOpenPostUtmeBuyPinPage={(pkgId, schoolScope) => {
                   setShowEducationHub(false);
                   setPostUtmeBuyPinPkgId(pkgId);
+                  setPostUtmeBuyPinSchool(schoolScope ?? null);
                   setShowPostUtmeBuyPinPage(true);
                   navigate('/post-utme/buy-pin');
                 }}

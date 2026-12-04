@@ -50,6 +50,8 @@ interface ExamPaymentMethodsModuleProps {
   onVoucherUnlocked: (activation: any) => void;
   onOpenNexusConnect?: () => void;
   renderPaystackCheckout: () => React.ReactNode;
+  schoolId?: string;
+  schoolName?: string;
 }
 
 export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> = ({
@@ -67,6 +69,8 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
   onVoucherUnlocked,
   onOpenNexusConnect,
   renderPaystackCheckout,
+  schoolId,
+  schoolName,
 }) => {
   const [method, setMethod] = useState<PaymentMethodOption>('PAYSTACK');
 
@@ -147,6 +151,7 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
           proofNote:
             proofNote.trim() ||
             `Bank Transfer ₦${selectedPackage.priceNgn.toLocaleString()} to ${BANK_TRANSFER_DETAILS.bankName} (${BANK_TRANSFER_DETAILS.accountNumber})`,
+          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -186,6 +191,7 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
           deviceId,
           studentName: buyerName.trim() || 'Student',
           studentPhone: buyerPhone.trim() || '08000000000',
+          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
         }),
       });
       const data = await resp.json().catch(() => ({}));

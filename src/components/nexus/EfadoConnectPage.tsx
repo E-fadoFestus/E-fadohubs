@@ -28,6 +28,7 @@ interface EfadoConnectPageProps {
   bargainContext?: any;
   initialRoomId?: string;
   initialRoomName?: string;
+  initialMessage?: string;
 }
 
 const DEFAULT_ROOMS = [
@@ -44,18 +45,29 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   bargainContext,
   initialRoomId,
   initialRoomName,
+  initialMessage,
 }) => {
   const urlRoom = useMemo(() => {
+    let sessionDiscuss = '';
+    try {
+      sessionDiscuss = sessionStorage.getItem('efado_nexus_prefill_discuss') || '';
+      if (sessionDiscuss) sessionStorage.removeItem('efado_nexus_prefill_discuss');
+    } catch {}
     try {
       const sp = new URLSearchParams(window.location.search);
       return {
         id: (initialRoomId || sp.get('room') || '').trim(),
         name: (initialRoomName || sp.get('roomName') || '').trim(),
+        discuss: (initialMessage || sp.get('discuss') || sessionDiscuss || '').trim(),
       };
     } catch {
-      return { id: (initialRoomId || '').trim(), name: (initialRoomName || '').trim() };
+      return {
+        id: (initialRoomId || '').trim(),
+        name: (initialRoomName || '').trim(),
+        discuss: (initialMessage || sessionDiscuss || '').trim(),
+      };
     }
-  }, [initialRoomId, initialRoomName]);
+  }, [initialRoomId, initialRoomName, initialMessage]);
 
   const [rooms, setRooms] = useState(DEFAULT_ROOMS);
   const [activeRoomId, setActiveRoomId] = useState(
@@ -65,7 +77,9 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   );
   const [messages, setMessages] = useState<any[]>([]);
   const [messageText, setMessageText] = useState(
-    bargainContext ? `Hello! I am interested in "${bargainContext.title}". Can we agree on a price?` : ''
+    bargainContext
+      ? `Hello! I am interested in "${bargainContext.title}". Can we agree on a price?`
+      : urlRoom.discuss || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [disappearingOn, setDisappearingOn] = useState(false);

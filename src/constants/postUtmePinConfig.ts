@@ -144,6 +144,8 @@ export interface PostUtmePinRecord {
   vendorId?: string | null;
   vendorName?: string | null;
   assignedAt?: string | null;
+  schoolId?: string | null;
+  schoolName?: string | null;
 }
 
 export interface PostUtmePinStudentRecord {
@@ -372,6 +374,8 @@ export interface PostUtmePaystackPinOrderRecord {
   createdAt: string;
   paidAt: string | null;
   updatedAt: string;
+  schoolId?: string | null;
+  schoolName?: string | null;
 }
 
 export interface PostUtmeMyPinListItem {
@@ -391,4 +395,6 @@ export interface PostUtmeMyPinListItem {
   paidAt?: string | null;
   createdAt: string;
   webhookDelivered?: boolean;
+  schoolId?: string | null;
+  schoolName?: string | null;
 }

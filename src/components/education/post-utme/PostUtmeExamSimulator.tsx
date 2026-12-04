@@ -38,6 +38,7 @@ import { useOnlineStatus } from '../../../hooks/useOnlineStatus';
 import { loadPostUtmeBanksFromOfflineVault } from '../../../utils/postUtmeOfflineQuestionBank';
 import {
   evaluatePostUtmePinLicense,
+  evaluatePostUtmePinLicenseForSchool,
   hasUsedFreePostUtmeTest,
   markFreePostUtmeTestUsed,
 } from '../../../utils/postUtmePinActivation';
@@ -74,6 +75,16 @@ export interface PostUtmeExamSimulatorProps {
   onOpenMyPinsPage?: () => void;
   onOpenNexusGroup: (school: PostUtmeSchool) => void;
   onPinActivated?: () => void;
+  cbtModeLabel?: string;
+  durationMinutesOverride?: number;
+  questionCountOverride?: number;
+  customQuestionPool?: PostUtmeQuestion[];
+  schoolScopedPinId?: string;
+  onDiscussQuestion?: (
+    question: PostUtmeQuestion,
+    school: PostUtmeSchool,
+    courseName: string
+  ) => void;
 }
 
 const ALLOWED_CURRENCY_CODES = ['NGN', 'USD', 'GBP', 'EUR', 'GHS', 'ZAR', 'KES', 'CAD', 'AUD'];
@@ -153,27 +164,65 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
   onOpenMyPinsPage,
   onOpenNexusGroup,
   onPinActivated,
+  cbtModeLabel,
+  durationMinutesOverride,
+  questionCountOverride,
+  customQuestionPool,
+  schoolScopedPinId,
+  onDiscussQuestion,
 }) => {
   const isOnline = useOnlineStatus();
   const resultStorageKey = `efado_post_utme_results_${user?.uid || 'guest'}`;
 
-  const [pinEval, setPinEval] = useState(() => evaluatePostUtmePinLicense());
+  const evaluateActivePin = useCallback(
+    () =>
+      schoolScopedPinId
+        ? evaluatePostUtmePinLicenseForSchool(schoolScopedPinId)
+        : evaluatePostUtmePinLicense(),
+    [schoolScopedPinId]
+  );
+
+  const resolvedDurationMinutes =
+    typeof durationMinutesOverride === 'number' && durationMinutesOverride > 0
+      ? durationMinutesOverride
+      : selectedSchool.examDurationMinutes;
+
+  const resolvedQuestionCount =
+    typeof questionCountOverride === 'number' && questionCountOverride > 0
+      ? questionCountOverride
+      : 20;
+
+  const [pinEval, setPinEval] = useState(() =>
+    schoolScopedPinId
+      ? evaluatePostUtmePinLicenseForSchool(schoolScopedPinId)
+      : evaluatePostUtmePinLicense()
+  );
   const [trialUsed, setTrialUsed] = useState(() => hasUsedFreePostUtmeTest());
   const [notice, setNotice] = useState<string | null>(null);
 
   const [view, setView] = useState<'locked' | 'exam' | 'results' | 'corrections'>(() => {
     if (initialView === 'results') return 'results';
-    const currentPin = evaluatePostUtmePinLicense();
+    const currentPin = schoolScopedPinId
+      ? evaluatePostUtmePinLicenseForSchool(schoolScopedPinId)
+      : evaluatePostUtmePinLicense();
     const used = hasUsedFreePostUtmeTest();
     return currentPin.isActive || !used ? 'exam' : 'locked';
   });
 
-  const [questions, setQuestions] = useState<PostUtmeQuestion[]>(() =>
-    buildExamQuestionsForSchoolCourse(selectedSchool, selectedCourse, POST_UTME_QUESTION_BANKS, 20)
-  );
+  const [questions, setQuestions] = useState<PostUtmeQuestion[]>(() => {
+    if (customQuestionPool && customQuestionPool.length > 0) {
+      return customQuestionPool.slice(0, resolvedQuestionCount);
+    }
+    return buildExamQuestionsForSchoolCourse(
+      selectedSchool,
+      selectedCourse,
+      POST_UTME_QUESTION_BANKS,
+      resolvedQuestionCount
+    );
+  });
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
-  const [timeLeft, setTimeLeft] = useState(selectedSchool.examDurationMinutes * 60);
+  const [timeLeft, setTimeLeft] = useState(resolvedDurationMinutes * 60);
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -195,20 +244,29 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Refresh question bank from offline vault on mount
+  // Refresh question bank from offline vault on mount (unless custom school-specific pool provided)
   useEffect(() => {
+    if (customQuestionPool && customQuestionPool.length > 0) {
+      setQuestions(customQuestionPool.slice(0, resolvedQuestionCount));
+      return;
+    }
     let active = true;
     (async () => {
       const banks = await loadPostUtmeBanksFromOfflineVault(POST_UTME_QUESTION_BANKS);
       if (!active) return;
       setQuestions(
-        buildExamQuestionsForSchoolCourse(selectedSchool, selectedCourse, banks, 20)
+        buildExamQuestionsForSchoolCourse(
+          selectedSchool,
+          selectedCourse,
+          banks,
+          resolvedQuestionCount
+        )
       );
     })();
     return () => {
       active = false;
     };
-  }, [selectedSchool, selectedCourse]);
+  }, [selectedSchool, selectedCourse, customQuestionPool, resolvedQuestionCount]);
 
   // Sync saved Post-UTME results from Firestore when authenticated
   useEffect(() => {
@@ -248,13 +306,13 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
   }, [user?.uid, resultStorageKey]);
 
   const refreshAccessState = useCallback(() => {
-    const nextPin = evaluatePostUtmePinLicense();
+    const nextPin = evaluateActivePin();
     const nextTrialUsed = hasUsedFreePostUtmeTest();
     setPinEval(nextPin);
     setTrialUsed(nextTrialUsed);
     if (onPinActivated) onPinActivated();
     return nextPin;
-  }, [onPinActivated]);
+  }, [evaluateActivePin, onPinActivated]);
 
   const computeScore = useCallback(() => {
     const total = questions.length;
@@ -267,7 +325,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
   }, [questions, answers]);
 
   const submitExamRun = useCallback(() => {
-    const latestPin = evaluatePostUtmePinLicense();
+    const latestPin = evaluateActivePin();
     const usedTrialHere = !latestPin.isActive;
     if (usedTrialHere) {
       markFreePostUtmeTestUsed();
@@ -323,6 +381,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
     jambScoreInput,
     resultStorageKey,
     user?.uid,
+    evaluateActivePin,
   ]);
 
   // Timer Effect
@@ -370,7 +429,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
   }, [view, currentIdx, questions.length]);
 
   const startFreshExam = () => {
-    const latestPin = evaluatePostUtmePinLicense();
+    const latestPin = evaluateActivePin();
     const used = hasUsedFreePostUtmeTest();
     setPinEval(latestPin);
     setTrialUsed(used);
@@ -380,7 +439,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
     }
     setAnswers({});
     setCurrentIdx(0);
-    setTimeLeft(selectedSchool.examDurationMinutes * 60);
+    setTimeLeft(resolvedDurationMinutes * 60);
     setResultSavedForRun(false);
     setHasSubmittedSession(false);
     setView('exam');
@@ -399,11 +458,15 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
         onClose={() => setShowEnterPinModal(false)}
         onActivated={() => {
           const next = refreshAccessState();
-          setNotice('Post-UTME PIN Activated! Unlimited schools & timed CBT unlocked.');
+          setNotice(
+            schoolScopedPinId
+              ? `${selectedSchool.shortName} PIN Activated! ${selectedSchool.shortName} timed CBT & past questions unlocked.`
+              : 'Post-UTME PIN Activated! Unlimited schools & timed CBT unlocked.'
+          );
           if (next.isActive && view === 'locked') {
             setAnswers({});
             setCurrentIdx(0);
-            setTimeLeft(selectedSchool.examDurationMinutes * 60);
+            setTimeLeft(resolvedDurationMinutes * 60);
             setResultSavedForRun(false);
             setHasSubmittedSession(false);
             setView('exam');
@@ -411,6 +474,15 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
         }}
         onOpenBuyPin={() => setShowBuyPlansModal(true)}
         defaultName={user?.displayName || ''}
+        schoolScope={
+          schoolScopedPinId
+            ? {
+                id: selectedSchool.id,
+                shortName: selectedSchool.shortName,
+                fullName: selectedSchool.fullName,
+              }
+            : null
+        }
       />
 
       <PostUtmeBuyNewPinModal
@@ -551,7 +623,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
             </button>
 
             <h1 className="text-base sm:text-xl font-black tracking-tight text-[#FDE68A] text-center">
-              {selectedSchool.shortName} POST-UTME CBT • {selectedCourse.name}
+              {selectedSchool.shortName} POST-UTME CBT • {cbtModeLabel || selectedCourse.name}
             </h1>
 
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-bold text-white/95">
@@ -758,6 +830,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
         <AnimatePresence>
           {isAutoSubmitting && (
             <motion.div
+              key="auto-submit-overlay"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -775,6 +848,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
 
           {isSubmitModalOpen && (
             <motion.div
+              key="confirm-submit-overlay"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -1162,10 +1236,26 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
               })}
             </div>
 
-            <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-[#065F46]" />
-                <h4 className="text-sm font-black text-[#022C22]">Verified Solution</h4>
+            <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="w-5 h-5 text-[#065F46]" />
+                  <h4 className="text-sm font-black text-[#022C22]">Verified Solution</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onDiscussQuestion) {
+                      onDiscussQuestion(q, selectedSchool, selectedCourse.name);
+                    } else {
+                      onOpenNexusGroup(selectedSchool);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#154C9C] hover:bg-[#0F3A7A] text-white text-xs font-black cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-[#FDE68A]" />
+                  <span>Discuss This Question</span>
+                </button>
               </div>
               <p className="text-sm text-slate-700 leading-relaxed">{q.explanation}</p>
             </div>

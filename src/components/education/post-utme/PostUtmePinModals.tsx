@@ -22,10 +22,17 @@ import {
 import {
   getOrCreatePostUtmeDeviceId,
   saveLocalPostUtmePinActivation,
+  saveSchoolPostUtmePinActivation,
   type LocalPostUtmePinActivation,
 } from '../../../utils/postUtmePinActivation';
 import { getBackendUrl } from '../../../config/backend';
 import { SUPPORT_EMAILS } from '../../../constants/businessProfile';
+
+export interface PostUtmeSchoolScope {
+  id: string;
+  shortName: string;
+  fullName: string;
+}
 
 interface PostUtmeEnterPinModalProps {
   isOpen: boolean;
@@ -36,6 +43,7 @@ interface PostUtmeEnterPinModalProps {
   initialPin?: string;
   initialName?: string;
   initialPhone?: string;
+  schoolScope?: PostUtmeSchoolScope | null;
 }
 
 export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
@@ -47,6 +55,7 @@ export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
   initialPin = '',
   initialName = '',
   initialPhone = '',
+  schoolScope = null,
 }) => {
   const [name, setName] = useState(initialName || defaultName);
   const [phone, setPhone] = useState(initialPhone);
@@ -104,6 +113,9 @@ export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
           phone: cleanPhone,
           pin: formattedPin,
           deviceId,
+          ...(schoolScope
+            ? { schoolId: schoolScope.id, schoolName: schoolScope.shortName }
+            : {}),
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -114,7 +126,12 @@ export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
       }
 
       const activation = data.activation as LocalPostUtmePinActivation;
-      saveLocalPostUtmePinActivation(activation);
+      const targetSchoolId = schoolScope?.id || activation.schoolId;
+      if (targetSchoolId) {
+        saveSchoolPostUtmePinActivation(targetSchoolId, activation);
+      } else {
+        saveLocalPostUtmePinActivation(activation);
+      }
       const formattedDate = new Date(activation.expiresAt).toLocaleDateString('en-NG', {
         day: 'numeric',
         month: 'short',
@@ -122,7 +139,7 @@ export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
       });
       const msg =
         data.welcomeMessage ||
-        `Welcome ${activation.name}. Your Post-UTME PIN is active until ${formattedDate}. Admission Made Easy!`;
+        `Welcome ${activation.name}. Your ${schoolScope ? `${schoolScope.shortName} ` : ''}Post-UTME PIN is active until ${formattedDate}. Admission Made Easy!`;
       setWelcomeMessage(msg);
       onActivated(activation);
     } catch {
@@ -153,9 +170,15 @@ export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
             <KeyRound className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-[#0A1D4E] leading-tight">ENTER POST-UTME PIN TO ACTIVATE</h2>
+            <h2 className="text-xl font-black text-[#0A1D4E] leading-tight">
+              {schoolScope
+                ? `ENTER ${schoolScope.shortName} POST-UTME PIN`
+                : 'ENTER POST-UTME PIN TO ACTIVATE'}
+            </h2>
             <p className="text-xs font-semibold text-slate-600">
-              Unlock all 36 Schools, Past Questions (2020-2025) & Timed CBT offline
+              {schoolScope
+                ? `1 PIN = Access to ${schoolScope.fullName} (${schoolScope.shortName}) Full Mock CBT & Past Questions`
+                : 'Unlock all 36 Schools, Past Questions (2020-2025) & Timed CBT offline'}
             </p>
           </div>
         </div>

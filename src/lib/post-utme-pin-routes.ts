@@ -80,6 +80,12 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
       const pin = normalizePostUtmePin(String(req.body?.pin || ''));
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
+      const requestedSchoolId = String(req.body?.schoolId || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '')
+        .slice(0, 40);
+      const requestedSchoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
 
       if (!name || name.length < 2) {
         return res.status(400).json({ ok: false, message: 'Please enter your full name.' });
@@ -127,6 +133,13 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
       }
 
+      if (prePin.schoolId && requestedSchoolId && prePin.schoolId !== requestedSchoolId) {
+        return res.status(403).json({
+          ok: false,
+          message: `This PIN is locked to ${prePin.schoolName || prePin.schoolId.toUpperCase()}. 1 PIN = Access to 1 School.`,
+        });
+      }
+
       if (prePin.type === 'CENTRE') {
         const existingStudentSnap = await studentRef.get();
         if (docExists(existingStudentSnap)) {
@@ -154,6 +167,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
               activatedAt: existingStudent.activatedAt,
               expiresAt,
               verifiedOnlineAt: new Date(nowMs).toISOString(),
+              schoolId: prePin.schoolId || requestedSchoolId || null,
+              schoolName: prePin.schoolName || requestedSchoolName || null,
             },
             welcomeMessage: `Welcome ${existingStudent.studentName || name}. Your Post-UTME PIN is active until ${formatExpiryDate(expiresAt)}. Admission Made Easy!`,
           });
@@ -187,6 +202,16 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           throw new PostUtmePinVerificationError(403, 'This PIN has expired. Buy new PIN.');
         }
 
+        if (pinData.schoolId && requestedSchoolId && pinData.schoolId !== requestedSchoolId) {
+          throw new PostUtmePinVerificationError(
+            403,
+            `This PIN is locked to ${pinData.schoolName || pinData.schoolId.toUpperCase()}. 1 PIN = Access to 1 School.`
+          );
+        }
+
+        const boundSchoolId = pinData.schoolId || requestedSchoolId || null;
+        const boundSchoolName = pinData.schoolName || requestedSchoolName || null;
+
         if (pinData.type === 'SINGLE') {
           if (pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
@@ -205,6 +230,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
             activatedByPhoneMasked: maskedPhone,
             activatedAt: txNowIso,
             expiresAt,
+            ...(boundSchoolId ? { schoolId: boundSchoolId, schoolName: boundSchoolName } : {}),
           };
 
           const studentRecord: PostUtmePinStudentRecord = {
@@ -255,6 +281,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           activatedByPhoneMasked: pinData.activatedByPhoneMasked || maskedPhone,
           activatedAt: pinData.activatedAt || txNowIso,
           expiresAt,
+          ...(boundSchoolId ? { schoolId: boundSchoolId, schoolName: boundSchoolName } : {}),
         };
 
         const studentRecord: PostUtmePinStudentRecord = {
@@ -288,6 +315,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           activatedAt: txResult.studentRecord.activatedAt,
           expiresAt,
           verifiedOnlineAt: new Date().toISOString(),
+          schoolId: txResult.updatedPin.schoolId || null,
+          schoolName: txResult.updatedPin.schoolName || null,
         },
         welcomeMessage: `Welcome ${txResult.studentRecord.studentName}. Your Post-UTME PIN is active until ${formatExpiryDate(expiresAt)}. Admission Made Easy!`,
       });
@@ -341,6 +370,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         valid: true,
         type: pinData.type,
         expiresAt: pinData.expiresAt,
+        schoolId: pinData.schoolId || null,
+        schoolName: pinData.schoolName || null,
       });
     } catch (err: any) {
       console.error('[Post-UTME PIN Check Error]', err?.message || err);
@@ -754,6 +785,11 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           .trim()
           .slice(0, 160);
 
+        const resolvedSchoolId =
+          String(currentOrder?.schoolId || metadata?.schoolId || '').trim().toLowerCase() || null;
+        const resolvedSchoolName =
+          String(currentOrder?.schoolName || metadata?.schoolName || '').trim() || null;
+
         const completedOrder: PostUtmePaystackPinOrderRecord = {
           reference,
           pin: generatedPin,
@@ -774,6 +810,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           createdAt: currentOrder?.createdAt || nowIso,
           paidAt: verifiedPaidAt || nowIso,
           updatedAt: nowIso,
+          ...(resolvedSchoolId ? { schoolId: resolvedSchoolId, schoolName: resolvedSchoolName } : {}),
         };
 
         const pinDoc: PostUtmePinRecord = {
@@ -797,6 +834,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           paystackReference: reference,
           buyerName: resolvedBuyerName,
           buyerPhoneMasked: resolvedPhoneMasked,
+          ...(resolvedSchoolId ? { schoolId: resolvedSchoolId, schoolName: resolvedSchoolName } : {}),
         };
 
         tx.set(orderRef, completedOrder);
@@ -859,6 +897,12 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       const buyerName = String(req.body?.name || '').trim().slice(0, 120);
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
       const emailRaw = String(req.body?.email || '').trim().toLowerCase().slice(0, 160);
+      const schoolId = String(req.body?.schoolId || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '')
+        .slice(0, 40);
+      const schoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
 
       if (!buyerName || buyerName.length < 2) {
         return res.status(400).json({ ok: false, message: 'Please enter your Name.' });
@@ -914,6 +958,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         createdAt: nowIso,
         paidAt: null,
         updatedAt: nowIso,
+        ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
       };
 
       await db.collection('post_utme_cbt_paystack_orders').doc(reference).set(pendingOrder);
@@ -940,6 +985,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           buyerPhone: phoneRaw,
           buyerEmail: paystackEmail,
           reference,
+          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
         },
       });
     } catch (err: any) {
