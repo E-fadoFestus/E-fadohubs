@@ -389,7 +389,10 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
               <Landmark className="w-4 h-4" />
               <span>School-Specific Post-UTME Portals</span>
               <span className="text-slate-400">·</span>
-              <span className="text-[#154C9C]">UNILAG, UI, UNIBEN, OAU, UNIPORT, FUPRE, UNN &amp; UNICAL</span>
+              <span className="text-[#154C9C]">
+                UNILAG, UI, UNIBEN, OAU, UNIPORT, FUPRE, UNN, UNICAL, ABU, UNILORIN, FUTA, FUTO,
+                DELSU, LASU, RSU &amp; BUK
+              </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E3A5F] leading-tight">
               Dedicated University Portals (Faculty Combinations, CBT &amp; Aggregate)
@@ -1197,7 +1200,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                   <>
                     <div>
                       <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                        {activeSchool.id === 'fupre' || activeSchool.id === 'unn'
+                        {activeSchool.baseSchoolRecord.screeningType !== 'CBT'
                           ? `${activeSchool.shortName} Screening / O-Level Score (0–100%)`
                           : `${activeSchool.shortName} Post-UTME CBT Score (0–100%)`}
                       </label>
@@ -1210,7 +1213,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                         className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-black text-[#1E293B] tabular-nums"
                       />
                       <p className="text-[11px] font-bold text-[#1D6B43] mt-1 tabular-nums">
-                        {activeSchool.id === 'fupre' || activeSchool.id === 'unn'
+                        {activeSchool.baseSchoolRecord.screeningType !== 'CBT'
                           ? `Screening Points (${activeSchool.admissionInfo.aggregate.postUtmeWeightPct}%): `
                           : `Post-UTME Points (${activeSchool.admissionInfo.aggregate.postUtmeWeightPct}%): `}
                         {aggregateCalculation.postUtmeContribution.toFixed(2)} /{' '}

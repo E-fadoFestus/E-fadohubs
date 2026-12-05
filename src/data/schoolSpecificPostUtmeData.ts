@@ -2,6 +2,10 @@ import type { PostUtmeSchool } from './postUtmeExamData';
 import type { PostUtmeQuestion } from './postUtmeQuestionBank';
 import { SCHOOL_SPECIFIC_PHASE_3 } from './schoolSpecificPostUtmePhase3';
 import { SCHOOL_SPECIFIC_PHASE_4 } from './schoolSpecificPostUtmePhase4';
+import { SCHOOL_SPECIFIC_PHASE_5 } from './schoolSpecificPostUtmePhase5';
+import { SCHOOL_SPECIFIC_PHASE_6 } from './schoolSpecificPostUtmePhase6';
+import { SCHOOL_SPECIFIC_PHASE_7 } from './schoolSpecificPostUtmePhase7';
+import { SCHOOL_SPECIFIC_PHASE_8 } from './schoolSpecificPostUtmePhase8';
 
 export type SchoolFacultyCategory =
   | 'Science'
@@ -43,7 +47,24 @@ export interface SchoolAggregateConfig {
 }
 
 export interface SchoolSpecificProfile {
-  id: 'unilag' | 'ui' | 'uniben' | 'oau' | 'uniport' | 'fupre' | 'unn' | 'unical' | string;
+  id:
+    | 'unilag'
+    | 'ui'
+    | 'uniben'
+    | 'oau'
+    | 'uniport'
+    | 'fupre'
+    | 'unn'
+    | 'unical'
+    | 'abu'
+    | 'unilorin'
+    | 'futa'
+    | 'futo'
+    | 'delsu'
+    | 'lasu'
+    | 'rsu'
+    | 'buk'
+    | string;
   shortName: string;
   fullName: string;
   location: string;
@@ -3476,13 +3497,24 @@ export const SCHOOL_SPECIFIC_PHASE_2: SchoolSpecificProfile[] = [
   },
 ];
 
-export { SCHOOL_SPECIFIC_PHASE_3, SCHOOL_SPECIFIC_PHASE_4 };
+export {
+  SCHOOL_SPECIFIC_PHASE_3,
+  SCHOOL_SPECIFIC_PHASE_4,
+  SCHOOL_SPECIFIC_PHASE_5,
+  SCHOOL_SPECIFIC_PHASE_6,
+  SCHOOL_SPECIFIC_PHASE_7,
+  SCHOOL_SPECIFIC_PHASE_8,
+};
 
 export const SCHOOL_SPECIFIC_SCHOOLS: SchoolSpecificProfile[] = [
   ...SCHOOL_SPECIFIC_PHASE_1,
   ...SCHOOL_SPECIFIC_PHASE_2,
   ...SCHOOL_SPECIFIC_PHASE_3,
   ...SCHOOL_SPECIFIC_PHASE_4,
+  ...SCHOOL_SPECIFIC_PHASE_5,
+  ...SCHOOL_SPECIFIC_PHASE_6,
+  ...SCHOOL_SPECIFIC_PHASE_7,
+  ...SCHOOL_SPECIFIC_PHASE_8,
 ];
 
 /**

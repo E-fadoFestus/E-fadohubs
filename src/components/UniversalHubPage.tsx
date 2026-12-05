@@ -259,6 +259,8 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
                 }
                 const params = new URLSearchParams();
                 if (extraProps?.roomId) params.set('room', String(extraProps.roomId));
+                if (extraProps?.questionId) params.set('question', String(extraProps.questionId));
+                if (extraProps?.fromSource) params.set('from', String(extraProps.fromSource));
                 if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
                 if (extraProps?.discussText) {
                   params.set('discuss', String(extraProps.discussText).slice(0, 600));

@@ -46,13 +46,19 @@ const app = initializeApp(firebaseConfig);
 
 const databaseId = (firebaseConfig as any).firestoreDatabaseId || '(default)';
 
-// Initialize Firestore with auto-detected long polling and undefined-property safety for iframe/proxy environments
+// Initialize Firestore with forced long polling in browser iframe/proxy environments and undefined-property safety
 export const db = (() => {
+  const settings =
+    typeof window !== 'undefined'
+      ? {
+          experimentalForceLongPolling: true,
+          ignoreUndefinedProperties: true,
+        }
+      : {
+          ignoreUndefinedProperties: true,
+        };
   try {
-    return initializeFirestore(app, {
-      experimentalAutoDetectLongPolling: true,
-      ignoreUndefinedProperties: true,
-    }, databaseId);
+    return initializeFirestore(app, settings, databaseId);
   } catch (e) {
     return getFirestore(app, databaseId);
   }

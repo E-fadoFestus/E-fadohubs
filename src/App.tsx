@@ -987,12 +987,13 @@ function AppContent() {
       return;
     }
 
-    let baseSlug = slug;
+    const normalizedInput = slug.startsWith('/hub/') ? slug.slice(5) : slug.replace(/^\/+/, '');
+    let baseSlug = normalizedInput;
     let resolvedItemId = itemId;
-    if (slug.includes('/')) {
-      const segs = slug.split('/').filter(Boolean);
-      baseSlug = segs[0] || slug;
-      if (!resolvedItemId && segs[1]) resolvedItemId = segs[1];
+    if (normalizedInput.includes('/')) {
+      const segs = normalizedInput.split('/').filter(Boolean);
+      baseSlug = segs[0] || normalizedInput;
+      if (!resolvedItemId && segs[1]) resolvedItemId = segs.slice(1).join('/');
     }
 
     const matched = getHubBySlug(baseSlug);
@@ -1004,6 +1005,9 @@ function AppContent() {
       return;
     }
 
+    if (targetSlug !== 'education') {
+      setShowEducationHub(false);
+    }
     navigate(url);
     setVerticalHubSlug(targetSlug);
     setHubItemId(cleanItemId || null);
@@ -1058,9 +1062,11 @@ function AppContent() {
           sessionStorage.setItem('efado_nexus_prefill_discuss', String(extraProps.discussText));
         } catch {}
       }
-      if (extraProps?.roomId) {
+      if (extraProps?.roomId || extraProps?.questionId || extraProps?.fromSource) {
         const params = new URLSearchParams();
-        params.set('room', String(extraProps.roomId));
+        if (extraProps?.roomId) params.set('room', String(extraProps.roomId));
+        if (extraProps?.questionId) params.set('question', String(extraProps.questionId));
+        if (extraProps?.fromSource) params.set('from', String(extraProps.fromSource));
         if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
         if (extraProps?.discussText) {
           params.set('discuss', String(extraProps.discussText).slice(0, 600));

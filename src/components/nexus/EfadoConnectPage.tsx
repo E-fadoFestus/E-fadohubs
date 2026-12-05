@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Clock,
@@ -21,6 +22,15 @@ import { db, collection, limit, onSnapshot, query, where } from '../../firebase'
 import { UserProfile } from '../../types';
 import { efadoNexusApi } from '../../services/efadoNexusApi';
 import { fileToSafeDataUrl, formatRelativeTime } from './nexusTypes';
+import {
+  clearNexusDiscussPrefill,
+  clearPrivateNexusReturnContext,
+  markPrivateNexusPendingRestore,
+  normalizeMainNexusRoomId,
+  peekNexusDiscussPrefill,
+  PrivateNexusReturnContext,
+  readPrivateNexusReturnContext,
+} from '../../utils/nexusReturnFlow';
 
 interface EfadoConnectPageProps {
   user: UserProfile;
@@ -39,6 +49,29 @@ const DEFAULT_ROOMS = [
   { id: 'sarah', name: 'EFADO Concierge Desk', kind: 'Direct Chat', badge: 'bg-rose-100 text-rose-800' },
 ];
 
+const COMMUNITY_STUDY_ROOMS = [
+  { id: 'JAMB', name: 'JAMB Aspirants Main Room', kind: 'Exam Community', badge: 'bg-sky-100 text-sky-800' },
+  { id: 'WAEC', name: 'WAEC Candidates Room', kind: 'Exam Community', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'NECO', name: 'NECO Candidates Room', kind: 'Exam Community', badge: 'bg-purple-100 text-purple-800' },
+  { id: 'POST-UTME', name: 'General Post-UTME Hub', kind: 'Post-UTME Aspirants Group', badge: 'bg-amber-100 text-amber-800' },
+  { id: 'putme-2026-unilag', name: 'UNILAG 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-ui', name: 'UI 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-uniben', name: 'UNIBEN 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-oau', name: 'OAU 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-uniport', name: 'UNIPORT 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-fupre', name: 'FUPRE 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-unn', name: 'UNN 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-unical', name: 'UNICAL 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-abu', name: 'ABU 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-unilorin', name: 'UNILORIN 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-futa', name: 'FUTA 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-futo', name: 'FUTO 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-delsu', name: 'DELSU 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-lasu', name: 'LASU 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-rsu', name: 'RSU 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'putme-2026-buk', name: 'BUK 2026 Post-UTME', kind: 'Post-UTME Aspirants Group', badge: 'bg-emerald-100 text-emerald-800' },
+];
+
 export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   user,
   onBack,
@@ -47,29 +80,83 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   initialRoomName,
   initialMessage,
 }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const urlRoom = useMemo(() => {
-    let sessionDiscuss = '';
     try {
-      sessionDiscuss = sessionStorage.getItem('efado_nexus_prefill_discuss') || '';
-      if (sessionDiscuss) sessionStorage.removeItem('efado_nexus_prefill_discuss');
-    } catch {}
-    try {
-      const sp = new URLSearchParams(window.location.search);
+      const sp = new URLSearchParams(location.search || window.location.search);
+      const rawId = initialRoomId || sp.get('room') || '';
+      const rawQuestion = sp.get('question') || '';
+      const rawFrom = sp.get('from') || '';
+      const normalizedId = rawId ? normalizeMainNexusRoomId(rawId) : '';
       return {
-        id: (initialRoomId || sp.get('room') || '').trim(),
+        id: normalizedId,
         name: (initialRoomName || sp.get('roomName') || '').trim(),
-        discuss: (initialMessage || sp.get('discuss') || sessionDiscuss || '').trim(),
+        discuss: (initialMessage || sp.get('discuss') || '').trim(),
+        question: rawQuestion.trim(),
+        from: rawFrom.trim(),
+        hasAnyParams: Boolean(rawId || rawQuestion || rawFrom || sp.get('roomName') || sp.get('discuss')),
       };
     } catch {
+      const rawId = (initialRoomId || '').trim();
       return {
-        id: (initialRoomId || '').trim(),
+        id: rawId ? normalizeMainNexusRoomId(rawId) : '',
         name: (initialRoomName || '').trim(),
-        discuss: (initialMessage || sessionDiscuss || '').trim(),
+        discuss: (initialMessage || '').trim(),
+        question: '',
+        from: '',
+        hasAnyParams: Boolean(rawId),
       };
     }
-  }, [initialRoomId, initialRoomName, initialMessage]);
+  }, [location.search, initialRoomId, initialRoomName, initialMessage]);
 
-  const [rooms, setRooms] = useState(DEFAULT_ROOMS);
+  // Private-only return context (never displayed as origin banner or broadcast)
+  const [privateReturnCtx, setPrivateReturnCtx] = useState<PrivateNexusReturnContext | null>(() => {
+    const sp = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
+    const hasArrivalParams = Boolean(
+      initialRoomId ||
+        bargainContext ||
+        sp.get('room') ||
+        sp.get('question') ||
+        sp.get('from') ||
+        sp.get('discuss')
+    );
+    if (!hasArrivalParams) {
+      clearPrivateNexusReturnContext();
+      return null;
+    }
+    return readPrivateNexusReturnContext();
+  });
+
+  useEffect(() => {
+    if (!urlRoom.hasAnyParams && !initialRoomId && !bargainContext) {
+      clearPrivateNexusReturnContext();
+      setPrivateReturnCtx(null);
+      setActiveRoomId('connect-general');
+      return;
+    }
+    const existing = readPrivateNexusReturnContext();
+    if (existing) {
+      setPrivateReturnCtx(existing);
+    } else if (urlRoom.from) {
+      setPrivateReturnCtx({
+        fromRoute: '/hub/education',
+        examType: 'EDU_HUB',
+        questionId: urlRoom.question || undefined,
+        createdAt: Date.now(),
+      });
+    }
+  }, [urlRoom.hasAnyParams, urlRoom.from, urlRoom.question, initialRoomId, bargainContext]);
+
+  const handlePrivateBack = () => {
+    const marked = markPrivateNexusPendingRestore();
+    const targetRoute = marked?.fromRoute || privateReturnCtx?.fromRoute || '/hub/education';
+    setPrivateReturnCtx(null);
+    navigate(targetRoute);
+  };
+
+  const [rooms, setRooms] = useState([...DEFAULT_ROOMS, ...COMMUNITY_STUDY_ROOMS]);
   const [activeRoomId, setActiveRoomId] = useState(
     bargainContext
       ? `seller-${bargainContext.id || 'deal'}`
@@ -81,6 +168,16 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       ? `Hello! I am interested in "${bargainContext.title}". Can we agree on a price?`
       : urlRoom.discuss || ''
   );
+
+  // Apply question discussion pre-fill strictly in user's own compose input (never auto-post)
+  useEffect(() => {
+    const sessionDiscuss = peekNexusDiscussPrefill();
+    const candidate = (urlRoom.discuss || sessionDiscuss || '').trim();
+    if (candidate) {
+      setMessageText(candidate);
+      if (sessionDiscuss) clearNexusDiscussPrefill();
+    }
+  }, [urlRoom.discuss, urlRoom.id, urlRoom.question]);
   const [searchQuery, setSearchQuery] = useState('');
   const [disappearingOn, setDisappearingOn] = useState(false);
   const [statusNote, setStatusNote] = useState('');
@@ -115,7 +212,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           {
             id: urlRoom.id,
             name: urlRoom.name || urlRoom.id,
-            kind: 'Post-UTME Aspirants Group',
+            kind: 'Study & Community Group',
             badge: 'bg-emerald-100 text-emerald-800',
           },
           ...prev,
@@ -144,6 +241,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
   // Listen to custom groups as rooms too
   useEffect(() => {
+    const baseRooms = [...DEFAULT_ROOMS, ...COMMUNITY_STUDY_ROOMS];
     const unsubGroups = onSnapshot(query(collection(db, 'gist_groups'), limit(50)), (snap) => {
       const custom = snap.docs.map((d) => ({
         id: d.id,
@@ -151,15 +249,23 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         kind: d.data().category === 'Post-UTME Admissions' ? 'Post-UTME Aspirants Group' : 'Group Chat',
         badge: d.data().category === 'Post-UTME Admissions' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800',
       }));
-      const injected = urlRoom.id && !DEFAULT_ROOMS.some((d) => d.id === urlRoom.id) && !custom.some((c) => c.id === urlRoom.id)
+      const injected = urlRoom.id && !baseRooms.some((d) => d.id === urlRoom.id) && !custom.some((c) => c.id === urlRoom.id)
         ? [{
             id: urlRoom.id,
             name: urlRoom.name || urlRoom.id,
-            kind: 'Post-UTME Aspirants Group',
+            kind: 'Study & Community Group',
             badge: 'bg-emerald-100 text-emerald-800',
           }]
         : [];
-      setRooms([...injected, ...DEFAULT_ROOMS, ...custom.filter((c) => !DEFAULT_ROOMS.some((d) => d.id === c.id))]);
+      const seen = new Set<string>();
+      const merged: typeof baseRooms = [];
+      for (const r of [...injected, ...DEFAULT_ROOMS, ...custom, ...COMMUNITY_STUDY_ROOMS]) {
+        if (!seen.has(r.id)) {
+          seen.add(r.id);
+          merged.push(r);
+        }
+      }
+      setRooms(merged);
     });
 
     const unsubCalls = onSnapshot(query(collection(db, 'gist_live_rooms'), limit(20)), (snap) => {
@@ -330,6 +436,16 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-emerald-100 px-4 sm:px-6 py-3">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
+            {privateReturnCtx && (
+              <button
+                type="button"
+                onClick={handlePrivateBack}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-semibold text-xs flex items-center gap-1 cursor-pointer"
+                aria-label="Back"
+              >
+                <span>← Back</span>
+              </button>
+            )}
             <button
               onClick={onBack}
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold text-sm flex items-center gap-2"

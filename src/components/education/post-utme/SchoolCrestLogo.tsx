@@ -1,7 +1,24 @@
 import React from 'react';
 
 interface SchoolCrestLogoProps {
-  schoolId: 'unilag' | 'ui' | 'uniben' | 'oau' | 'uniport' | 'fupre' | 'unn' | 'unical' | string;
+  schoolId:
+    | 'unilag'
+    | 'ui'
+    | 'uniben'
+    | 'oau'
+    | 'uniport'
+    | 'fupre'
+    | 'unn'
+    | 'unical'
+    | 'abu'
+    | 'unilorin'
+    | 'futa'
+    | 'futo'
+    | 'delsu'
+    | 'lasu'
+    | 'rsu'
+    | 'buk'
+    | string;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
@@ -264,6 +281,249 @@ export const SchoolCrestLogo: React.FC<SchoolCrestLogoProps> = ({
             stroke="#FDE68A"
             strokeWidth="2.4"
             strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'abu') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#064E3B] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Ahmadu Bello University Zaria crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#15803D"
+            stroke="#FDE68A"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M22 25C22 20 26.5 17 32 17C37.5 17 42 20 42 25V29H22V25Z"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M22 34H42M24 40H40M28 46H36"
+            stroke="#FDE68A"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'unilorin') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#1E1B4B] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="University of Ilorin crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#312E81"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M32 16L36 24L32 28L28 24L32 16Z"
+            fill="#FDE68A"
+            stroke="#F59E0B"
+            strokeWidth="1.5"
+          />
+          <rect x="28" y="29" width="8" height="15" rx="2" fill="#FEF3C7" stroke="#F59E0B" strokeWidth="1.6" />
+          <path d="M22 46H42" stroke="#FBBF24" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'futa') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#3B0764] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Federal University of Technology Akure crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#4C1D95"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <circle cx="32" cy="30" r="8" fill="#FEF3C7" stroke="#F59E0B" strokeWidth="2" />
+          <path
+            d="M32 18V22M32 38V42M20 30H24M40 30H44M23.5 21.5L26 24M38 36L40.5 38.5M40.5 21.5L38 24M26 36L23.5 38.5"
+            stroke="#FDE68A"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <circle cx="32" cy="30" r="3" fill="#4C1D95" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'futo') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#064E3B] border border-[#FDE68A]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Federal University of Technology Owerri crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#047857"
+            stroke="#FDE68A"
+            strokeWidth="2.5"
+          />
+          <polygon
+            points="32,17 42,24 38,37 26,37 22,24"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M27 28L32 23L37 28L32 33Z"
+            fill="#047857"
+          />
+          <path d="M23 44H41" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'delsu') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#0F4C81] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Delta State University Abraka crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#1D4ED8"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M20 22H44V31C44 36 32 41 32 41C32 41 20 36 20 31V22Z"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M24 28H40M26 33H38"
+            stroke="#0F4C81"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M21 44C25 41.5 29 46.5 32 44C35 41.5 39 46.5 43 44"
+            stroke="#FDE68A"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'lasu') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#7F1D1D] border border-[#FDE68A]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Lagos State University crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#B91C1C"
+            stroke="#FDE68A"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M32 16L36 23H28L32 16Z"
+            fill="#FDE68A"
+          />
+          <rect
+            x="27"
+            y="24"
+            width="10"
+            height="14"
+            rx="2"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path
+            d="M21 43C25 40.5 29 45.5 32 43C35 40.5 39 45.5 43 43"
+            stroke="#FBBF24"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'rsu') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#155E75] border border-[#FBBF24]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Rivers State University crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#0E7490"
+            stroke="#FBBF24"
+            strokeWidth="2.5"
+          />
+          <circle cx="32" cy="24" r="5" fill="#FEF3C7" stroke="#F59E0B" strokeWidth="1.8" />
+          <path
+            d="M32 29V43M23 36C23 41 27 44 32 44C37 44 41 41 41 36"
+            stroke="#FDE68A"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path d="M26 32H38" stroke="#FBBF24" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (schoolId === 'buk') {
+    return (
+      <div
+        className={`${dim} rounded-2xl bg-[#075985] border border-[#FDE68A]/75 flex items-center justify-center shrink-0 shadow-sm ${className}`}
+        aria-label="Bayero University Kano crest"
+      >
+        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" fill="none">
+          <path
+            d="M12 12H52V33C52 45.5 32 54 32 54C32 54 12 45.5 12 33V12Z"
+            fill="#0284C7"
+            stroke="#FDE68A"
+            strokeWidth="2.5"
+          />
+          <path
+            d="M21 22C25 19.5 29 19.5 32 22C35 19.5 39 19.5 43 22V36C39 33.5 35 33.5 32 36C29 33.5 25 33.5 21 36V22Z"
+            fill="#FEF3C7"
+            stroke="#F59E0B"
+            strokeWidth="1.8"
+          />
+          <path d="M32 22V36" stroke="#075985" strokeWidth="1.8" />
+          <path
+            d="M26 43L32 47L38 43"
+            stroke="#FBBF24"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
         </svg>
       </div>
