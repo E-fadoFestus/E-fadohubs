@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Zap,
   ShoppingBag,
@@ -23,9 +23,13 @@ import {
   Compass,
   Wallet,
   Check,
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
+  Building2,
+  CreditCard,
 } from 'lucide-react';
 import { db, collection, query, onSnapshot } from '../firebase';
-import { HubHeroCarousel } from './HubHeroCarousel';
 import { EfadoLogo } from './EfadoLogo';
 import { UniversalSearch } from './UniversalSearch';
 import { EfadoIntelligenceFeed } from './EfadoIntelligenceFeed';
@@ -35,127 +39,265 @@ import { AmlPolicyModal } from './AmlPolicyModal';
 import { AdSenseBanner } from './AdSenseBanner';
 import { AdvertCard } from './AdvertCard';
 
+import heroEcosystemImg from '../assets/images/home_hero_ecosystem_1796495229351.jpg';
+import bentoEducationImg from '../assets/images/home_bento_education_1796495229261.jpg';
+import bentoCommerceImg from '../assets/images/shops_business_group_1795528310576.jpg';
+import bentoCommunityImg from '../assets/images/home_bento_community_1796495230472.jpg';
+
 interface EfadoHomePageProps {
   user: UserProfile;
   onNavigate: (hub: any, subview?: string) => void;
   onOpenMining: () => void;
 }
 
-const HUBS_DATA = [
+type HubCategoryFilter =
+  | 'ALL'
+  | 'Money & Bills'
+  | 'Shopping & Trade'
+  | 'Learning & Community'
+  | 'Business & Partners';
+
+interface HomeHubItem {
+  id: string;
+  subview?: string;
+  title: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+  cardGradient: string;
+  iconBg: string;
+  category: Exclude<HubCategoryFilter, 'ALL'>;
+  tag: string;
+}
+
+const HUB_CATEGORY_FILTERS: HubCategoryFilter[] = [
+  'ALL',
+  'Money & Bills',
+  'Shopping & Trade',
+  'Learning & Community',
+  'Business & Partners',
+];
+
+const HUBS_DATA: HomeHubItem[] = [
   {
-    id: 'GAMES',
-    title: 'Game Arena',
-    description: 'Play 6 interactive games with instant rewards sent straight to your Winning Wallet.',
-    icon: Gamepad2,
-    color: 'from-indigo-600 to-purple-600',
-    tag: 'Games',
+    id: 'EDUCATION',
+    title: 'Education & Job CBT Hub',
+    description:
+      'Practice JAMB, WAEC, NECO, 16 Post-UTME portals, and real Job Aptitude CBTs for Banking, Oil & Gas, and Civil Service.',
+    icon: GraduationCap,
+    cardGradient: 'from-[#0369A1] via-[#1D4ED8] to-[#1E3A8A]',
+    iconBg: 'bg-white/20',
+    category: 'Learning & Community',
+    tag: 'Exams & Careers',
   },
   {
     id: 'MARKET',
     title: 'Market Hubs',
-    description: 'Buy and sell new or fairly used items from verified sellers with buyer protection.',
+    description:
+      'Buy and sell verified new or fairly used electronics, phones, fashion, and home essentials with buyer protection.',
     icon: ShoppingBag,
-    color: 'from-emerald-600 to-teal-600',
-    tag: 'Shopping',
+    cardGradient: 'from-[#047857] via-[#059669] to-[#0D9488]',
+    iconBg: 'bg-white/20',
+    category: 'Shopping & Trade',
+    tag: 'Marketplace',
   },
   {
-    id: 'ADVERTISING',
-    title: 'Advertising & Sales',
-    description: 'Promote your products, properties, hotels, farm produce, or services to more buyers.',
-    icon: Megaphone,
-    color: 'from-orange-500 to-rose-600',
-    tag: 'Promote',
+    id: 'GAMES',
+    title: 'Game Arena',
+    description:
+      'Play 6 fast, transparent interactive games from your Deposit Pocket with instant payouts to your Winning Wallet.',
+    icon: Gamepad2,
+    cardGradient: 'from-[#EA580C] via-[#DC2626] to-[#BE123C]',
+    iconBg: 'bg-white/20',
+    category: 'Learning & Community',
+    tag: 'Interactive Play',
   },
   {
     id: 'DIGITAL_SERVICES_HUB',
     subview: 'vending',
-    title: 'Airtime & Data',
-    description: 'Recharge airtime and mobile data bundles quickly from your main account wallet.',
+    title: 'Airtime & Data Bundles',
+    description:
+      'Recharge airtime and mobile data bundles across major networks directly from your central EFADO wallet.',
     icon: Zap,
-    color: 'from-amber-500 to-orange-500',
-    tag: 'Bills',
+    cardGradient: 'from-[#D97706] via-[#EA580C] to-[#B45309]',
+    iconBg: 'bg-white/20',
+    category: 'Money & Bills',
+    tag: 'Utility Bills',
+  },
+  {
+    id: 'GIST',
+    title: 'EFADO Nexus & Reels',
+    description:
+      'Discuss exam and job CBT questions in real study rooms, watch short product reels, and chat directly with sellers.',
+    icon: MessageSquare,
+    cardGradient: 'from-[#4F46E5] via-[#6D28D9] to-[#4C1D95]',
+    iconBg: 'bg-white/20',
+    category: 'Learning & Community',
+    tag: 'Community & Chat',
   },
   {
     id: 'DIGITAL_SERVICES_HUB',
     subview: 'crypto',
     title: 'Crypto OTC & Exchange',
-    description: 'Convert currencies and exchange supported digital assets with transparent rates.',
+    description:
+      'Convert currencies and exchange supported digital assets with clear live rates and straightforward settlement.',
     icon: Coins,
-    color: 'from-teal-500 to-indigo-600',
-    tag: 'Exchange',
+    cardGradient: 'from-[#0F766E] via-[#0E7490] to-[#155E75]',
+    iconBg: 'bg-white/20',
+    category: 'Money & Bills',
+    tag: 'Digital Exchange',
   },
   {
-    id: 'GIST',
-    title: 'EFADO Social & Reels',
-    description: 'Chat with community members, watch short product videos, and message sellers directly.',
-    icon: MessageSquare,
-    color: 'from-indigo-600 to-cyan-600',
-    tag: 'Community',
-  },
-  {
-    id: 'SERVICE_CORPS',
-    title: 'Service Corps',
-    description: 'Hire trusted artisans, technicians, builders, and professional service providers.',
-    icon: HardHat,
-    color: 'from-slate-600 to-slate-800',
-    tag: 'Services',
+    id: 'ADVERTISING',
+    title: 'Advertising & Sales',
+    description:
+      'Promote properties, hotels, farm produce, vehicles, and services to thousands of active buyers across Nigeria.',
+    icon: Megaphone,
+    cardGradient: 'from-[#E11D48] via-[#DB2777] to-[#9D174D]',
+    iconBg: 'bg-white/20',
+    category: 'Business & Partners',
+    tag: 'Promotions',
   },
   {
     id: 'COMMUNITY_HUBS',
     title: 'Community Savings',
-    description: 'Join organized group savings cycles with clear schedules and rotating payouts.',
+    description:
+      'Join structured UnityHub group savings cycles with clear payout schedules, transparent records, and accountability.',
     icon: Users,
-    color: 'from-purple-600 to-pink-600',
-    tag: 'Savings',
+    cardGradient: 'from-[#7C3AED] via-[#9333EA] to-[#6B21A8]',
+    iconBg: 'bg-white/20',
+    category: 'Money & Bills',
+    tag: 'Group Savings',
   },
   {
     id: 'HEPIHANDS_LOAN',
     title: 'HEPIHANDS Loan',
-    description: 'Apply for transparent member loans with clear terms and straightforward repayments.',
+    description:
+      'Apply for transparent member loans with clear terms, predictable schedules, and direct wallet disbursement.',
     icon: HandCoins,
-    color: 'from-emerald-600 to-green-700',
-    tag: 'Loans',
-  },
-  {
-    id: 'EDUCATION',
-    title: 'Education Hub',
-    description: 'Exam prep, study materials, and academic guides from primary school to postgraduate.',
-    icon: GraduationCap,
-    color: 'from-sky-600 to-blue-700',
-    tag: 'Learning',
+    cardGradient: 'from-[#15803D] via-[#166534] to-[#064E3B]',
+    iconBg: 'bg-white/20',
+    category: 'Money & Bills',
+    tag: 'Member Credit',
   },
   {
     id: 'DOMAIN_HUB',
     subview: 'sourcing',
     title: 'China Sourcing Hub',
-    description: 'Connect with factory suppliers, request wholesale quotes, and arrange direct shipping.',
+    description:
+      'Connect with vetted factory suppliers, request wholesale quotes, and coordinate direct international shipping.',
     icon: Package,
-    color: 'from-rose-600 to-red-700',
-    tag: 'Wholesale',
+    cardGradient: 'from-[#BE123C] via-[#9F1239] to-[#881337]',
+    iconBg: 'bg-white/20',
+    category: 'Shopping & Trade',
+    tag: 'Global Wholesale',
+  },
+  {
+    id: 'SERVICE_CORPS',
+    title: 'Service Corps',
+    description:
+      'Hire vetted artisans, technicians, engineers, builders, and professional tradespeople for residential or business projects.',
+    icon: HardHat,
+    cardGradient: 'from-[#334155] via-[#1E293B] to-[#0F172A]',
+    iconBg: 'bg-white/20',
+    category: 'Business & Partners',
+    tag: 'Trusted Pros',
   },
   {
     id: 'DOMAIN_HUB',
     title: 'Domains & Business Mail',
-    description: 'Search and register domain names and set up a custom business email address.',
+    description:
+      'Search and register custom domain names and set up branded company email addresses in minutes.',
     icon: Globe,
-    color: 'from-blue-600 to-indigo-700',
-    tag: 'Domains',
+    cardGradient: 'from-[#0284C7] via-[#0891B2] to-[#0E7490]',
+    iconBg: 'bg-white/20',
+    category: 'Business & Partners',
+    tag: 'Web & Mail',
   },
   {
     id: 'PARTNER_HUB',
     title: 'Partner & Affiliate Hub',
-    description: 'Share EFADO with friends and businesses and earn commissions on referrals.',
+    description:
+      'Invite friends, tutors, and businesses to EFADO and earn ongoing commissions across ecosystem transactions.',
     icon: UserPlus,
-    color: 'from-amber-500 to-yellow-600',
-    tag: 'Partners',
+    cardGradient: 'from-[#B45309] via-[#92400E] to-[#78350F]',
+    iconBg: 'bg-white/20',
+    category: 'Business & Partners',
+    tag: 'Referral Rewards',
   },
   {
     id: 'DASHBOARD',
     title: 'My Wallet & Account',
-    description: 'Fund your Deposit Pocket, check your winnings, withdraw funds, and track transactions.',
+    description:
+      'Fund your Deposit Pocket, track Winning Wallet payouts, review transaction receipts, and withdraw anytime.',
     icon: Wallet,
-    color: 'from-slate-700 to-indigo-700',
-    tag: 'Account',
+    cardGradient: 'from-[#312E81] via-[#3730A3] to-[#1E1B4B]',
+    iconBg: 'bg-white/20',
+    category: 'Money & Bills',
+    tag: 'Central Vault',
+  },
+];
+
+interface HeroSpotlightSlide {
+  id: string;
+  kicker: string;
+  title: string;
+  summary: string;
+  ctaLabel: string;
+  hubAction: string;
+  subview?: string;
+  image: string;
+  imageAlt: string;
+  accentCardClass: string;
+}
+
+const HERO_SPOTLIGHTS: HeroSpotlightSlide[] = [
+  {
+    id: 'ecosystem',
+    kicker: 'Central Wallet · Instant Payments',
+    title: 'One EFADO Account for Daily Living, Trade & Study',
+    summary:
+      'Manage your wallet, pay bills, shop verified sellers, and prepare for exams or job tests from one secure place.',
+    ctaLabel: 'Open My Wallet',
+    hubAction: 'DASHBOARD',
+    image: heroEcosystemImg,
+    imageAlt: 'EFADO member using smartphone in sunlit modern workspace',
+    accentCardClass: 'from-[#0F172A] via-[#1E3A8A] to-[#0F172A]',
+  },
+  {
+    id: 'education',
+    kicker: 'JAMB · WAEC · NECO · Post-UTME · Job CBT',
+    title: 'Pass Your Exams & Corporate Aptitude CBTs Faster',
+    summary:
+      'Prepare across 16 Post-UTME portals plus real Banking, Oil & Gas, and Civil Service job aptitude simulations.',
+    ctaLabel: 'Open Education Hub',
+    hubAction: 'EDUCATION',
+    image: bentoEducationImg,
+    imageAlt: 'Candidate studying on laptop and tablet at oak desk',
+    accentCardClass: 'from-[#0C4A6E] via-[#1D4ED8] to-[#0F172A]',
+  },
+  {
+    id: 'commerce',
+    kicker: 'Verified Sellers · China Factory Direct',
+    title: 'Shop Protected Deals & Wholesale Inventory',
+    summary:
+      'Order electronics, fashion, and retail stock locally or source direct from verified overseas manufacturers.',
+    ctaLabel: 'Visit Market Hubs',
+    hubAction: 'MARKET',
+    image: bentoCommerceImg,
+    imageAlt: 'Curated modern electronics and packaged retail goods on showroom table',
+    accentCardClass: 'from-[#064E3B] via-[#047857] to-[#0F172A]',
+  },
+  {
+    id: 'community',
+    kicker: 'Nexus Study Rooms · Live Classes',
+    title: 'Learn Live & Discuss Tricky Questions Together',
+    summary:
+      'Join active EFADO Nexus communities, share insights with peers, or host live classes on EFADO Zoom.',
+    ctaLabel: 'Open Nexus Hub',
+    hubAction: 'GIST',
+    image: bentoCommunityImg,
+    imageAlt: 'Team collaborating in a bright live stream and discussion studio',
+    accentCardClass: 'from-[#3B0764] via-[#4F46E5] to-[#0F172A]',
   },
 ];
 
@@ -199,6 +341,8 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
   const [showAmlModal, setShowAmlModal] = useState(false);
   const [emailCopied, setEmailCopied] = useState(false);
   const [freshAdverts, setFreshAdverts] = useState<AdListing[]>([]);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [selectedCategory, setSelectedCategory] = useState<HubCategoryFilter>('ALL');
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -223,6 +367,20 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
     return () => unsub();
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % HERO_SPOTLIGHTS.length);
+    }, 6500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const filteredHubs = useMemo(() => {
+    if (selectedCategory === 'ALL') return HUBS_DATA;
+    return HUBS_DATA.filter((h) => h.category === selectedCategory);
+  }, [selectedCategory]);
+
+  const activeSpotlight = HERO_SPOTLIGHTS[heroIndex] || HERO_SPOTLIGHTS[0];
+
   const handleCopyEmail = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(SUPPORT_EMAILS.DEFAULT).catch(() => {});
@@ -232,54 +390,418 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
   };
 
   return (
-    <div className="space-y-10 sm:space-y-14 pb-24 sm:pb-28">
-      {/* News & Platform Updates */}
+    <div className="space-y-12 sm:space-y-16 pb-24 sm:pb-28">
+      {/* 1. Platform Updates Ticker */}
       <EfadoIntelligenceFeed mode="ticker-only" />
 
-      {/* Main Hero Slider */}
-      <section>
-        <HubHeroCarousel hubType="HOME" onAction={(view, subview) => onNavigate(view as any, subview)} />
-      </section>
+      {/* 2. Split Visual Hero Showcase */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div
+          className={`rounded-3xl bg-gradient-to-br ${activeSpotlight.accentCardClass} border border-white/15 overflow-hidden shadow-2xl transition-colors duration-500`}
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+            {/* Hero Copy & Quick Tasks */}
+            <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-8">
+              <div className="space-y-4">
+                <p className="text-xs sm:text-sm font-semibold text-amber-300 tracking-wide">
+                  {activeSpotlight.kicker}
+                </p>
 
-      {/* Simple Welcome Overview + 3 Trust Pillars */}
-      <section className="max-w-7xl mx-auto px-3 sm:px-4">
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="max-w-2xl space-y-2">
-            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Everything You Need in One Place
-            </h2>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Use one EFADO account and wallet to shop, play games, buy airtime and data, apply for member loans, study, and promote your business.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
-            <div className="px-4 py-3 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2.5">
-              <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="text-xs font-semibold text-slate-100">One Central Wallet</span>
+                <h1
+                  className="font-black text-white tracking-tight leading-[1.12] max-w-2xl"
+                  style={{
+                    fontSize: 'clamp(1.85rem, 3.6vw, 3.15rem)',
+                    textWrap: 'balance',
+                  }}
+                >
+                  {activeSpotlight.title}
+                </h1>
+
+                <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl">
+                  {activeSpotlight.summary}
+                </p>
+
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(activeSpotlight.hubAction, activeSpotlight.subview)}
+                    className="min-h-[44px] px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm inline-flex items-center gap-2 shadow-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>{activeSpotlight.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowUniversalSearch(true)}
+                    className="min-h-[44px] px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Search className="w-4 h-4 text-sky-300" />
+                    <span>Search All Hubs</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Clean Quick-Launch Action Strip */}
+              <div className="pt-6 border-t border-white/15 space-y-3">
+                <p className="text-xs font-semibold text-slate-300">
+                  Direct Quick Shortcuts
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('EDUCATION')}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <GraduationCap className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
+                      Study &amp; Job CBT
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('DIGITAL_SERVICES_HUB', 'vending')}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
+                      Airtime &amp; Data
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('GAMES')}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Gamepad2 className="w-4 h-4 text-rose-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
+                      Play &amp; Win
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('ADVERTISING', 'ADVERT')}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Megaphone className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
+                      Post an Advert
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
-            <div className="px-4 py-3 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" />
-              <span className="text-xs font-semibold text-slate-100">Protected Orders</span>
-            </div>
-            <div className="px-4 py-3 rounded-xl bg-white/5 border border-white/10 flex items-center gap-2.5">
-              <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="text-xs font-semibold text-slate-100">Easy Mobile Access</span>
+
+            {/* Visual Stage Column */}
+            <div className="lg:col-span-5 relative min-h-[280px] sm:min-h-[340px] lg:min-h-full bg-slate-900 overflow-hidden">
+              <img
+                src={activeSpotlight.image}
+                alt={activeSpotlight.imageAlt}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-700"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent" />
+
+              {/* Clean Slide Controls at Bottom of Photo */}
+              <div className="absolute bottom-5 inset-x-5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {HERO_SPOTLIGHTS.map((slide, idx) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      onClick={() => setHeroIndex(idx)}
+                      aria-label={`View spotlight ${idx + 1}: ${slide.title}`}
+                      className={`h-2 rounded-full transition-all cursor-pointer ${
+                        idx === heroIndex
+                          ? 'w-8 bg-amber-400'
+                          : 'w-2.5 bg-white/45 hover:bg-white/75'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHeroIndex(
+                        (prev) => (prev - 1 + HERO_SPOTLIGHTS.length) % HERO_SPOTLIGHTS.length
+                      )
+                    }
+                    aria-label="Previous spotlight"
+                    className="w-9 h-9 rounded-xl bg-slate-950/75 hover:bg-slate-950 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHeroIndex((prev) => (prev + 1) % HERO_SPOTLIGHTS.length)
+                    }
+                    aria-label="Next spotlight"
+                    className="w-9 h-9 rounded-xl bg-slate-950/75 hover:bg-slate-950 border border-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Hubs Directory Grid */}
-      <section className="max-w-7xl mx-auto px-3 sm:px-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-4 border-b border-white/10">
+      {/* 3. Trust & Platform Capabilities Strip (Open Whitespace, Zero Clustering) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="rounded-2xl bg-slate-900/85 border border-white/10 px-6 py-6 sm:px-8 sm:py-7">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-0 lg:divide-x lg:divide-white/10">
+            <div className="lg:pr-6 flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-white">One Central Wallet</h2>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Deposit once and spend across bills, games, market orders, and study PINs.
+                </p>
+              </div>
+            </div>
+
+            <div className="lg:px-6 flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-white">Buyer-Protected Orders</h2>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Verified sellers, transparent receipts, and active mediation across purchases.
+                </p>
+              </div>
+            </div>
+
+            <div className="lg:px-6 flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+                <CreditCard className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-white">Instant Pay &amp; Bank PINs</h2>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Checkout smoothly via Paystack, Flutterwave, bank transfer, or scratch vouchers.
+                </p>
+              </div>
+            </div>
+
+            <div className="lg:pl-6 flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-white">Real Offices &amp; Desk</h2>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Backed by physical head and branch offices plus responsive support lines.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Flagship Bento Spotlight (4 Distinctly Coloured Showcase Cards) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
+            <p className="text-xs font-semibold text-cyan-300 mb-1">
+              Featured Destinations
+            </p>
             <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-              Explore EFADO Hubs
+              Start with Our Flagship Hubs
             </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Choose any service below to open it right away.
+          </div>
+          <p className="text-sm text-slate-300 max-w-md">
+            Jump straight into EFADO’s most visited learning, commerce, entertainment, and live community spaces.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Flagship 1: Education & Job CBT (Cobalt / Navy) */}
+          <div className="lg:col-span-7 rounded-3xl bg-gradient-to-br from-[#0284C7] via-[#1D4ED8] to-[#1E3A8A] border border-white/15 overflow-hidden shadow-xl grid grid-cols-1 sm:grid-cols-12 items-stretch">
+            <div className="sm:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-sky-100">
+                  JAMB · WAEC · NECO · 16 Post-UTME · Job CBT
+                </p>
+                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug">
+                  Education &amp; Job Interview CBT Hub
+                </h3>
+                <p className="text-sm text-sky-50/90 leading-relaxed">
+                  Study past questions, sit realistic mock exams, and prepare for Banking, Oil &amp; Gas, and Civil Service job tests.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('EDUCATION')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-sky-50 text-[#0A1D4E] font-black text-xs sm:text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Briefcase className="w-4 h-4 text-[#1D4ED8]" />
+                  <span>Open Education &amp; Job CBT</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="sm:col-span-5 min-h-[210px] sm:min-h-full relative overflow-hidden">
+              <img
+                src={bentoEducationImg}
+                alt="Student preparing with laptop and notebook"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+
+          {/* Flagship 2: Marketplace & China Sourcing (Emerald / Teal) */}
+          <div className="lg:col-span-5 rounded-3xl bg-gradient-to-br from-[#047857] via-[#059669] to-[#0F766E] border border-white/15 overflow-hidden shadow-xl flex flex-col justify-between">
+            <div className="h-44 sm:h-48 w-full relative overflow-hidden">
+              <img
+                src={bentoCommerceImg}
+                alt="Curated marketplace products on display counter"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#047857] via-transparent to-transparent" />
+            </div>
+
+            <div className="p-6 sm:p-7 pt-4 flex-1 flex flex-col justify-between gap-5">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-emerald-100">
+                  Retail · Fairly Used · Factory Sourcing
+                </p>
+                <h3 className="text-xl font-black text-white leading-snug">
+                  Market Hubs &amp; Global Sourcing
+                </h3>
+                <p className="text-sm text-emerald-50/90 leading-relaxed">
+                  Shop trusted vendors locally or order wholesale batches directly from verified overseas suppliers.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('MARKET')}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-emerald-50 text-[#064E3B] font-black text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Shop Market</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('DOMAIN_HUB', 'sourcing')}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-black/25 hover:bg-black/35 border border-white/25 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>China Sourcing</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Flagship 3: Game Arena & Instant Payouts (Sunset Coral / Crimson) */}
+          <div className="lg:col-span-5 rounded-3xl bg-gradient-to-br from-[#EA580C] via-[#DC2626] to-[#9F1239] border border-white/15 p-6 sm:p-8 shadow-xl flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-white">
+                <Gamepad2 className="w-6 h-6" />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-orange-100">
+                  6 Live Games · Instant Winning Wallet Credit
+                </p>
+                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug">
+                  EFADO Game Arena
+                </h3>
+                <p className="text-sm text-orange-50/90 leading-relaxed">
+                  Compete across interactive arcade, spin, and tactical prediction games with transparent rules and instant cash-out readiness.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => onNavigate('GAMES')}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Enter Game Arena</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Flagship 4: Nexus Community & Live Classes (Royal Violet / Indigo) */}
+          <div className="lg:col-span-7 rounded-3xl bg-gradient-to-br from-[#5B21B6] via-[#4338CA] to-[#312E81] border border-white/15 overflow-hidden shadow-xl grid grid-cols-1 sm:grid-cols-12 items-stretch">
+            <div className="sm:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-6">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-violet-100">
+                  Study Rooms · Product Reels · EFADO Live Classes
+                </p>
+                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug">
+                  EFADO Nexus Hub &amp; Live Sessions
+                </h3>
+                <p className="text-sm text-violet-50/90 leading-relaxed">
+                  Connect with peers in dedicated exam and job prep chat rooms, watch short reels, message vendors, or launch live video meetings.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('GIST')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-violet-50 text-[#312E81] font-black text-xs sm:text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>Open Nexus Hub</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ZOOM')}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-black/25 hover:bg-black/35 border border-white/25 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Video className="w-4 h-4 text-amber-300" />
+                  <span>Live Classes</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="sm:col-span-5 min-h-[210px] sm:min-h-full relative overflow-hidden">
+              <img
+                src={bentoCommunityImg}
+                alt="Professionals collaborating in studio live session"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Distinctly Coloured Full Hubs Directory + Clean Category Filter */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-white/10">
+          <div>
+            <p className="text-xs font-semibold text-amber-300 mb-1">
+              Complete Ecosystem · 14 Active Services
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Explore Every EFADO Hub
+            </h2>
+            <p className="text-sm text-slate-300 mt-1">
+              Every hub is colour-coded and organized for quick access—select a category or open any service directly.
             </p>
           </div>
+
           <a
             href="/hubs"
             onClick={(e) => {
@@ -287,7 +809,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
               window.history.pushState({}, '', '/hubs');
               window.dispatchEvent(new PopStateEvent('popstate'));
             }}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs sm:text-sm rounded-xl transition-colors self-start sm:self-auto"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl transition-colors self-start lg:self-auto whitespace-nowrap shrink-0"
           >
             <Compass className="w-4 h-4" />
             <span>View Full Directory</span>
@@ -295,14 +817,36 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
           </a>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {HUBS_DATA.map((hub, i) => {
-            const routeSlug = getHubRoute(hub.id, (hub as any).subview);
+        {/* Interactive Category Tabs */}
+        <div className="flex flex-wrap items-center gap-2">
+          {HUB_CATEGORY_FILTERS.map((cat) => {
+            const isActive = selectedCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-white text-slate-950 shadow-md'
+                    : 'bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-white/15'
+                }`}
+              >
+                {cat === 'ALL' ? `All Hubs (${HUBS_DATA.length})` : cat}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Generously Spaced 3-Column Colourful Cards (No Clustering) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          {filteredHubs.map((hub, i) => {
+            const routeSlug = getHubRoute(hub.id, hub.subview);
             const targetUrl = `/hub/${routeSlug}`;
             const Icon = hub.icon;
             return (
               <a
-                key={`${hub.id}-${i}`}
+                key={`${hub.id}-${hub.subview || i}`}
                 href={targetUrl}
                 onClick={(e) => {
                   if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
@@ -310,32 +854,35 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                     onNavigate(routeSlug);
                   }
                 }}
-                className="group bg-slate-900/85 hover:bg-slate-900 border border-white/10 hover:border-indigo-400/50 rounded-2xl p-5 flex flex-col justify-between h-full transition-all shadow-md no-underline text-inherit"
+                className={`group rounded-2xl bg-gradient-to-br ${hub.cardGradient} border border-white/20 p-6 flex flex-col justify-between min-h-[215px] shadow-lg hover:-translate-y-1 hover:shadow-2xl transition-all duration-200 no-underline text-white`}
               >
-                <div>
-                  <div className="flex items-center justify-between gap-3 mb-4">
-                    <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${hub.color} flex items-center justify-center text-white shrink-0`}>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div
+                      className={`w-11 h-11 rounded-xl ${hub.iconBg} backdrop-blur-sm flex items-center justify-center text-white shrink-0`}
+                    >
                       <Icon className="w-5 h-5" />
                     </div>
-                    <span className="text-xs font-medium text-indigo-300 bg-indigo-950/70 border border-indigo-500/25 px-2.5 py-0.5 rounded-lg">
-                      {hub.tag}
+                    <span className="text-xs font-semibold text-white/85 truncate">
+                      {hub.category} · {hub.tag}
                     </span>
                   </div>
 
-                  <h3 className="text-base sm:text-lg font-bold text-white group-hover:text-indigo-300 transition-colors mb-1.5">
-                    {hub.title}
-                  </h3>
-
-                  <p className="text-sm text-slate-300 leading-relaxed line-clamp-2">
-                    {hub.description}
-                  </p>
+                  <div>
+                    <h3 className="text-lg font-black text-white leading-snug mb-1.5">
+                      {hub.title}
+                    </h3>
+                    <p className="text-sm text-white/90 leading-relaxed line-clamp-2">
+                      {hub.description}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-4 mt-4 border-t border-white/10">
-                  <span className="text-xs font-semibold text-indigo-400 group-hover:text-indigo-300">
-                    Open Hub
+                <div className="flex items-center justify-between pt-4 mt-5 border-t border-white/20">
+                  <span className="text-xs font-extrabold text-white">
+                    Open {hub.title.split(' ')[0]}
                   </span>
-                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-300 group-hover:translate-x-0.5 transition-all" />
+                  <ArrowRight className="w-4 h-4 text-white group-hover:translate-x-1 transition-transform" />
                 </div>
               </a>
             );
@@ -343,28 +890,28 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
         </div>
       </section>
 
-      {/* Two Clear Action Cards: Advertise / Sell + Live Classes / Partners */}
-      <section className="max-w-7xl mx-auto px-3 sm:px-4">
+      {/* 6. Business Growth & Live Teaching Showcase */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Card 1: Advertise & Sell */}
-          <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 flex flex-col justify-between space-y-6">
+          {/* Card 1: Clean Light Architectural Card */}
+          <div className="bg-white rounded-3xl p-7 sm:p-9 border border-slate-200 flex flex-col justify-between gap-7 shadow-lg">
             <div className="space-y-3">
-              <span className="inline-block px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold">
-                For Sellers &amp; Businesses
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              <p className="text-xs font-bold text-indigo-700">
+                For Sellers, Landlords &amp; Businesses
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
                 Advertise or Sell on EFADO
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                List hotels, farm produce, land, vehicles, services, or everyday items and connect directly with interested buyers.
+                List hotels, farm produce, land, vehicles, electronics, or services in minutes and receive inquiries directly from verified shoppers.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onNavigate('ADVERTISING', 'ADVERT')}
-                className="min-h-[44px] py-3 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[46px] py-3 px-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Megaphone className="w-4 h-4" />
                 <span>Post an Ad</span>
@@ -372,33 +919,33 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
               <button
                 type="button"
                 onClick={() => onNavigate('ADVERTISING', 'SELL')}
-                className="min-h-[44px] py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[46px] py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4 text-indigo-300" />
+                <ShoppingBag className="w-4 h-4 text-amber-300" />
                 <span>Sell an Item</span>
               </button>
             </div>
           </div>
 
-          {/* Card 2: Live Video Classes & Partner Program */}
-          <div className="bg-slate-900/90 rounded-2xl p-6 sm:p-8 border border-white/10 flex flex-col justify-between space-y-6">
+          {/* Card 2: Deep Teal & Emerald Card */}
+          <div className="bg-gradient-to-br from-[#064E3B] via-[#0F172A] to-[#1E1B4B] rounded-3xl p-7 sm:p-9 border border-emerald-400/25 flex flex-col justify-between gap-7 shadow-lg">
             <div className="space-y-3">
-              <span className="inline-block px-3 py-1 bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 rounded-lg text-xs font-semibold">
-                Live Sessions &amp; Partnerships
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              <p className="text-xs font-bold text-emerald-300">
+                Live Video Classes &amp; Referral Partnerships
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
                 Host Live Classes or Partner With Us
               </h2>
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                Run online classes and group meetings on EFADO Live, or join the Partner Hub to invite new members and earn rewards.
+              <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                Run online tutorials and group workshops on EFADO Live, or join our Partner Hub to onboard businesses and earn commissions.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onNavigate('ZOOM')}
-                className="min-h-[44px] py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-slate-950 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[46px] py-3 px-4 bg-emerald-400 hover:bg-emerald-300 text-slate-950 rounded-xl font-black text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Video className="w-4 h-4" />
                 <span>Open Live Classes</span>
@@ -406,7 +953,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
               <button
                 type="button"
                 onClick={() => onNavigate('PARTNER_HUB')}
-                className="min-h-[44px] py-3 px-4 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="min-h-[46px] py-3 px-4 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <UserPlus className="w-4 h-4 text-amber-300" />
                 <span>Partner Hub</span>
@@ -416,29 +963,32 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
         </div>
       </section>
 
-      {/* Live Promoted Adverts & Products */}
+      {/* 7. Live Promoted Adverts & Items for Sale */}
       {freshAdverts.length > 0 && (
-        <section className="max-w-7xl mx-auto px-3 sm:px-4 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3 border-b border-white/10">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-white/10">
             <div>
+              <p className="text-xs font-semibold text-emerald-300 mb-1">
+                Verified Seller Listings
+              </p>
               <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
                 Fresh Adverts &amp; Items for Sale
               </h2>
-              <p className="text-sm text-slate-400 mt-1">
-                Explore real offers posted by EFADO sellers and businesses
+              <p className="text-sm text-slate-300 mt-1">
+                Explore real offers posted directly by EFADO sellers and local businesses.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('ADVERTISING', 'ADVERT')}
-              className="min-h-[44px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 self-start sm:self-auto whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Megaphone className="w-4 h-4" />
               <span>Promote or Sell Yours</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {freshAdverts.map((ad) => (
               <AdvertCard
                 key={ad.id}
@@ -455,8 +1005,8 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
         </section>
       )}
 
-      {/* Sponsored Placement */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-4">
+      {/* 8. Sponsored Placement */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <AdSenseBanner label="Sponsored Partners" />
       </div>
 
@@ -471,9 +1021,9 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
         <Search className="w-6 h-6" />
       </button>
 
-      {/* Clean Footer */}
+      {/* 9. Clean Contact & Legal Footer */}
       <footer className="bg-slate-950 pt-14 pb-10 border-t border-white/10">
-        <div className="max-w-7xl mx-auto px-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-10 mb-10">
             {/* Brand & Quick Contact */}
             <div className="space-y-4">
@@ -482,13 +1032,13 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                 <h3 className="text-lg font-bold text-white">EFADO Hubs Connect</h3>
               </div>
               <p className="text-sm text-slate-400 leading-relaxed">
-                One connected platform for shopping, games, bill payments, education, and business services.
+                One connected platform for shopping, games, bill payments, education, job CBTs, and business services.
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 {PHONE_NUMBERS.CONTACT_1 && (
                   <a
                     href={`tel:${PHONE_NUMBERS.CONTACT_1}`}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-xs font-semibold text-slate-200 border border-white/10 transition-colors"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-xs font-semibold text-slate-200 border border-white/10 transition-colors"
                   >
                     <Phone className="w-4 h-4 text-emerald-400" />
                     <span>Call Support</span>
@@ -497,7 +1047,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                 <button
                   type="button"
                   onClick={handleCopyEmail}
-                  className="inline-flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-xs font-semibold text-slate-200 border border-white/10 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-xs font-semibold text-slate-200 border border-white/10 transition-colors cursor-pointer"
                 >
                   {emailCopied ? (
                     <>
@@ -541,15 +1091,21 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl flex items-center justify-between gap-2">
                   <span className="text-slate-400">CEO Desk</span>
-                  <span className="font-mono font-semibold text-white">{PHONE_NUMBERS.CONSULTANCY_CEO}</span>
+                  <span className="font-mono font-semibold text-white tabular-nums">
+                    {PHONE_NUMBERS.CONSULTANCY_CEO}
+                  </span>
                 </div>
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl flex items-center justify-between gap-2">
                   <span className="text-slate-400">Support Line 1</span>
-                  <span className="font-mono font-semibold text-white">{PHONE_NUMBERS.CONTACT_2}</span>
+                  <span className="font-mono font-semibold text-white tabular-nums">
+                    {PHONE_NUMBERS.CONTACT_2}
+                  </span>
                 </div>
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl flex items-center justify-between gap-2">
                   <span className="text-slate-400">Support Line 2</span>
-                  <span className="font-mono font-semibold text-white">{PHONE_NUMBERS.CONTACT_3}</span>
+                  <span className="font-mono font-semibold text-white tabular-nums">
+                    {PHONE_NUMBERS.CONTACT_3}
+                  </span>
                 </div>
               </div>
             </div>
@@ -558,16 +1114,32 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
           <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
             <p>&copy; {new Date().getFullYear()} EFADO Hubs Connect. All rights reserved.</p>
             <div className="flex flex-wrap items-center gap-6">
-              <button type="button" onClick={() => setShowAmlModal(true)} className="text-amber-400 hover:text-amber-300 font-semibold">
+              <button
+                type="button"
+                onClick={() => setShowAmlModal(true)}
+                className="text-amber-400 hover:text-amber-300 font-semibold cursor-pointer"
+              >
                 AML Policy
               </button>
-              <button type="button" onClick={() => onNavigate('GIST')} className="hover:text-white transition-colors">
+              <button
+                type="button"
+                onClick={() => onNavigate('GIST')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
                 Privacy Policy
               </button>
-              <button type="button" onClick={() => onNavigate('GIST')} className="hover:text-white transition-colors">
+              <button
+                type="button"
+                onClick={() => onNavigate('GIST')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
                 Terms of Use
               </button>
-              <button type="button" onClick={() => onNavigate('GIST')} className="hover:text-white transition-colors">
+              <button
+                type="button"
+                onClick={() => onNavigate('GIST')}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
                 Buyer Protection
               </button>
             </div>
