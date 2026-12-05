@@ -114,7 +114,10 @@ import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
 import { WaecHubPage } from './education/waec/WaecHubPage';
 import { NecoHubPage } from './education/neco/NecoHubPage';
 import { PostUtmeHubPage } from './education/post-utme/PostUtmeHubPage';
+import { JobCbtHubPage } from './education/job-cbt/JobCbtHubPage';
 import type { PostUtmeInstitutionGroup } from '../data/postUtmeExamData';
+import { efadoNexusApi } from '../services/efadoNexusApi';
+import { buildMainNexusConnectUrl, storeNexusDiscussPrefill } from '../utils/nexusReturnFlow';
 import { AdSenseBanner } from './AdSenseBanner';
 import { HubGuideNote } from './HubGuideNote';
 import { HUB_GUIDES } from '../data/hubGuides';
@@ -468,6 +471,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [showWaecHub, setShowWaecHub] = useState(false);
   const [showNecoHub, setShowNecoHub] = useState(false);
   const [showPostUtmeHub, setShowPostUtmeHub] = useState(false);
+  const [showJobCbtHub, setShowJobCbtHub] = useState(false);
   const [postUtmeGroupFilter, setPostUtmeGroupFilter] = useState<'ALL' | PostUtmeInstitutionGroup>('ALL');
   const [activeHubDetails, setActiveHubDetails] = useState<any | null>(null);
   const [activeInteractiveTool, setActiveInteractiveTool] = useState<{ type: string; title: string } | null>(null);
@@ -767,16 +771,21 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       }
     },
     {
-      id: 'gce',
-      title: 'GCE',
-      status: 'Coming Soon',
-      active: false,
+      id: 'job_cbt',
+      title: 'EFADO JOB CBT HUB',
+      caption: 'Practice Real Job CBTs - Banking, Oil & Gas, Civil Service, Tech + Interview Prep. Get Hired Faster.',
+      slogan: 'From Classroom To Paycheck.',
+      status: 'Active Now',
+      active: true,
       cardClass: 'bg-[#674CF3] hover:bg-[#5A3EEB] border-[#593CE7] text-white',
-      iconWrapClass: 'text-white',
-      badgeClass: 'bg-[#A597F9] text-white',
+      iconWrapClass: 'text-[#FDE047]',
+      badgeClass: 'bg-[#FDE047] text-[#1E1B4B]',
       pattern: 'circles' as const,
-      Icon: Globe,
-      onSelect: () => setComingSoonNotice('GCE is Coming Soon. Tap JAMB to Start now!')
+      Icon: Briefcase,
+      onSelect: () => {
+        setComingSoonNotice(null);
+        setShowJobCbtHub(true);
+      }
     }
   ];
 
@@ -1101,22 +1110,29 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                       <Building2 className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
                       <Cog className="w-5 h-5 sm:w-6 sm:h-6 -ml-2 mt-4 bg-white rounded-full p-0.5 stroke-[2.2]" />
                     </div>
-                  ) : card.id === 'gce' ? (
+                  ) : card.id === 'job_cbt' ? (
                     <div className="relative flex items-center justify-center">
-                      <Globe className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
-                      <span className="absolute -top-1 -right-1.5 w-5 h-5 rounded-full bg-white text-[#674CF3] flex items-center justify-center text-[10px] font-black shadow">
-                        ●
-                      </span>
+                      <Briefcase className="w-9 h-9 sm:w-10 sm:h-10 stroke-[1.9]" />
                     </div>
                   ) : (
                     <Icon className="w-11 h-11 sm:w-12 sm:h-12 stroke-[1.8]" />
                   )}
                 </div>
 
-                <div className="relative z-10 my-2">
-                  <span className="block text-base sm:text-xl font-black leading-tight tracking-tight">
+                <div className="relative z-10 my-1.5 space-y-1">
+                  <span className="block text-sm sm:text-lg font-black leading-tight tracking-tight">
                     {card.title}
                   </span>
+                  {'caption' in card && card.caption && (
+                    <span className="block text-[10px] sm:text-[11px] font-medium leading-snug text-white/90">
+                      {card.caption}
+                    </span>
+                  )}
+                  {'slogan' in card && card.slogan && (
+                    <span className="block text-[10px] sm:text-xs font-extrabold text-[#FDE047]">
+                      {card.slogan}
+                    </span>
+                  )}
                 </div>
 
                 <span
@@ -1314,6 +1330,56 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                       }
                     : undefined
                 );
+              }
+            }}
+          />
+        )}
+
+        {showJobCbtHub && (
+          <JobCbtHubPage
+            key="edu-job-cbt-hub"
+            user={user}
+            onClose={() => {
+              setShowJobCbtHub(false);
+              refreshPinState();
+            }}
+            pinEval={pinEval}
+            onRefreshPinState={refreshPinState}
+            onOpenBuyPinPage={handleOpenBuyPinPage}
+            onOpenMyPinsPage={handleOpenMyPinsPage}
+            onOpenEnterPinModal={() => setShowEnterPinModal(true)}
+            onOpenBuyPinModal={() => setShowBuyPinModal(true)}
+            onOpenCentreDashboardModal={() => setShowCentreDashboardModal(true)}
+            onOpenNexusDiscuss={(discussText, questionId) => {
+              storeNexusDiscussPrefill(discussText);
+              void efadoNexusApi.feed
+                .ensureAndJoinGroup(user, {
+                  groupId: 'JOB-CBT',
+                  name: 'Job Interview & CBT Prep Room',
+                  description:
+                    'Official EFADO Job Interview & CBT room for Dragnet, Banking, Oil & Gas, and Civil Service aptitude prep.',
+                  category: 'Career & Aptitude',
+                })
+                .catch(() => {});
+              setShowJobCbtHub(false);
+              if (onNavigate) {
+                onNavigate('nexus-hub', 'connect', {
+                  roomId: 'JOB-CBT',
+                  roomName: 'Job Interview & CBT Prep Room',
+                  questionId,
+                  fromSource: 'job-cbt',
+                  discussText,
+                });
+              } else {
+                const url = buildMainNexusConnectUrl({
+                  room: 'JOB-CBT',
+                  roomName: 'Job Interview & CBT Prep Room',
+                  question: questionId,
+                  from: 'job-cbt',
+                  discuss: discussText,
+                });
+                window.history.pushState({}, '', url);
+                window.dispatchEvent(new PopStateEvent('popstate'));
               }
             }}
           />

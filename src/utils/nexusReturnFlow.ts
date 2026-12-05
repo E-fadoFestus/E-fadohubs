@@ -3,6 +3,7 @@ export type NexusReturnExamType =
   | 'WAEC'
   | 'NECO'
   | 'POST_UTME'
+  | 'JOB_CBT'
   | 'EDU_HUB'
   | 'MINIHUB';
 
@@ -11,6 +12,7 @@ export interface RestorableEducationOverlay {
   showWaecHub?: boolean;
   showNecoHub?: boolean;
   showPostUtmeHub?: boolean;
+  showJobCbtHub?: boolean;
   postUtmeGroupFilter?: string;
   showStudentScheduleModal?: boolean;
 }
@@ -107,6 +109,9 @@ export function normalizeMainNexusRoomId(rawRoom?: string | null): string {
   if (upper === 'NECO') return 'NECO';
   if (upper === 'POST-UTME' || upper === 'POST_UTME' || upper === 'GENERAL-POST-UTME') {
     return 'POST-UTME';
+  }
+  if (upper === 'JOB-CBT' || upper === 'JOB_CBT') {
+    return 'JOB-CBT';
   }
   if (upper === 'GENERAL' || upper === 'CONNECT-GENERAL') {
     return 'connect-general';

@@ -50,6 +50,7 @@ const DEFAULT_ROOMS = [
 ];
 
 const COMMUNITY_STUDY_ROOMS = [
+  { id: 'JOB-CBT', name: 'Job Interview & CBT Prep Room', kind: 'Career & Aptitude Room', badge: 'bg-indigo-100 text-indigo-800' },
   { id: 'JAMB', name: 'JAMB Aspirants Main Room', kind: 'Exam Community', badge: 'bg-sky-100 text-sky-800' },
   { id: 'WAEC', name: 'WAEC Candidates Room', kind: 'Exam Community', badge: 'bg-emerald-100 text-emerald-800' },
   { id: 'NECO', name: 'NECO Candidates Room', kind: 'Exam Community', badge: 'bg-purple-100 text-purple-800' },
