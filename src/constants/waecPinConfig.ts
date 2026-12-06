@@ -23,8 +23,8 @@ export const WAEC_SINGLE_PIN_PACKAGES: WaecSinglePinPackage[] = [
   {
     id: 'single_season',
     priceNgn: 5000,
-    durationDays: 180,
-    label: 'Until WAEC Exam - Full Season',
+    durationDays: 365,
+    label: '12 Months of WAEC Mock / Practice',
   },
 ];
 
@@ -97,6 +97,9 @@ export function generateSingleWaecPinCodeBrowser(): string {
 
 export interface WaecPinRecord {
   pin: string;
+  pinCode?: string;
+  sector?: 'WAEC';
+  isUsed?: boolean;
   type: WaecPinType;
   priceNgn: number;
   durationDays: number;

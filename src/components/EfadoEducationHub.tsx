@@ -101,6 +101,11 @@ import {
   BuyNewPinModal,
   CentreOwnerDashboardModal,
 } from './education/JambPinModals';
+import {
+  JobEnterPinModal,
+  JobBuyNewPinModal,
+  JobCentreOwnerDashboardModal,
+} from './education/job-cbt/JobPinModals';
 import { isJambPinAdmin } from '../constants/jambPinConfig';
 import {
   DEMO_FREE_QUESTION_LIMIT,
@@ -108,6 +113,7 @@ import {
   evaluatePinLicense,
   getDemoRemainingCount,
 } from '../utils/jambPinActivation';
+import { evaluateJobPinLicense } from '../utils/jobPinActivation';
 import { getBackendUrl } from '../config/backend';
 import { AiStudyPlatform } from './education/AiStudyPlatform';
 import { WaecScratchCardPortal } from './education/WaecScratchCardPortal';
@@ -376,7 +382,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null) => void; onOpenPostUtmeMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -516,14 +522,19 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [isSyncingVault, setIsSyncingVault] = useState(false);
 
   const [pinEval, setPinEval] = useState(() => evaluatePinLicense());
+  const [jobPinEval, setJobPinEval] = useState(() => evaluateJobPinLicense());
   const [demoRemaining, setDemoRemaining] = useState(() => getDemoRemainingCount());
   const [showEnterPinModal, setShowEnterPinModal] = useState(false);
   const [showBuyPinModal, setShowBuyPinModal] = useState(false);
   const [showCentreDashboardModal, setShowCentreDashboardModal] = useState(false);
+  const [showJobEnterPinModal, setShowJobEnterPinModal] = useState(false);
+  const [showJobBuyPinModal, setShowJobBuyPinModal] = useState(false);
+  const [showJobCentreDashboardModal, setShowJobCentreDashboardModal] = useState(false);
   const isPinAdmin = isJambPinAdmin(user);
 
   const refreshPinState = React.useCallback(() => {
     setPinEval(evaluatePinLicense());
+    setJobPinEval(evaluateJobPinLicense());
     setDemoRemaining(getDemoRemainingCount());
   }, []);
 
@@ -638,6 +649,24 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, [onOpenPostUtmeAdminPinGenerator]);
+
+  const handleOpenJobBuyPinPage = React.useCallback(() => {
+    if (onOpenJobBuyPinPage) {
+      onOpenJobBuyPinPage();
+    } else {
+      window.history.pushState({}, '', '/job-cbt/buy-pin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenJobBuyPinPage]);
+
+  const handleOpenJobMyPinsPage = React.useCallback(() => {
+    if (onOpenJobMyPinsPage) {
+      onOpenJobMyPinsPage();
+    } else {
+      window.history.pushState({}, '', '/job-cbt/my-pins');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [onOpenJobMyPinsPage]);
 
   React.useEffect(() => {
     if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
@@ -1343,13 +1372,13 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               setShowJobCbtHub(false);
               refreshPinState();
             }}
-            pinEval={pinEval}
+            pinEval={jobPinEval}
             onRefreshPinState={refreshPinState}
-            onOpenBuyPinPage={handleOpenBuyPinPage}
-            onOpenMyPinsPage={handleOpenMyPinsPage}
-            onOpenEnterPinModal={() => setShowEnterPinModal(true)}
-            onOpenBuyPinModal={() => setShowBuyPinModal(true)}
-            onOpenCentreDashboardModal={() => setShowCentreDashboardModal(true)}
+            onOpenBuyPinPage={handleOpenJobBuyPinPage}
+            onOpenMyPinsPage={handleOpenJobMyPinsPage}
+            onOpenEnterPinModal={() => setShowJobEnterPinModal(true)}
+            onOpenBuyPinModal={() => setShowJobBuyPinModal(true)}
+            onOpenCentreDashboardModal={() => setShowJobCentreDashboardModal(true)}
             onOpenNexusDiscuss={(discussText, questionId) => {
               storeNexusDiscussPrefill(discussText);
               void efadoNexusApi.feed
@@ -1744,6 +1773,26 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       <CentreOwnerDashboardModal
         isOpen={showCentreDashboardModal}
         onClose={() => setShowCentreDashboardModal(false)}
+      />
+
+      <JobEnterPinModal
+        isOpen={showJobEnterPinModal}
+        onClose={() => setShowJobEnterPinModal(false)}
+        onActivated={() => refreshPinState()}
+        onOpenBuyPin={() => setShowJobBuyPinModal(true)}
+        defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
+      />
+
+      <JobBuyNewPinModal
+        isOpen={showJobBuyPinModal}
+        onClose={() => setShowJobBuyPinModal(false)}
+        onOpenEnterPin={() => setShowJobEnterPinModal(true)}
+        onOpenPaystackBuyPin={handleOpenJobBuyPinPage}
+      />
+
+      <JobCentreOwnerDashboardModal
+        isOpen={showJobCentreDashboardModal}
+        onClose={() => setShowJobCentreDashboardModal(false)}
       />
     </div>
   );

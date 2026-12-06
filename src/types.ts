@@ -61,6 +61,10 @@ export interface UserProfile {
     expiry: number;
   };
   hasReceivedSignupBonus?: boolean;
+  efadoId?: string;
+  emailLower?: string;
+  profileCompleted?: boolean;
+  lastLoginUid?: string;
 }
 
 export interface UserWallet {

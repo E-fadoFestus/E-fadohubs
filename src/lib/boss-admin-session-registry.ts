@@ -37,7 +37,8 @@ function passesCsrfCheck(req: express.Request): boolean {
     xrw === 'EFADO-Admin' ||
     xrw === 'EFADO-WAEC-Admin' ||
     xrw === 'EFADO-NECO-Admin' ||
-    xrw === 'EFADO-PostUtme-Admin'
+    xrw === 'EFADO-PostUtme-Admin' ||
+    xrw === 'EFADO-Job-Admin'
   ) {
     return true;
   }
@@ -53,7 +54,7 @@ function passesCsrfCheck(req: express.Request): boolean {
   return false;
 }
 
-function derivePortalSecret(portal: 'jamb' | 'waec' | 'neco' | 'putm'): string {
+function derivePortalSecret(portal: 'jamb' | 'waec' | 'neco' | 'putm' | 'job'): string {
   if (portal === 'jamb') {
     const explicit = String(process.env.ADMIN_SESSION_SECRET || '').trim();
     if (explicit) return explicit;
@@ -109,6 +110,25 @@ function derivePortalSecret(portal: 'jamb' | 'waec' | 'neco' | 'putm'): string {
     return seed ? crypto.createHash('sha256').update(`efado_neco_admin_sess:${seed}`).digest('hex') : '';
   }
 
+  if (portal === 'job') {
+    const explicit = String(process.env.JOB_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || '').trim();
+    if (explicit) return explicit;
+    const seed = [
+      process.env.JOB_ADMIN_PASSWORD,
+      process.env.JOB_ADMIN_SECRET_CODE,
+      process.env.WAEC_ADMIN_PASSWORD,
+      process.env.JAMB_ADMIN_PASSWORD,
+      process.env.JAMB_PIN_ADMIN_PASSWORD,
+      process.env.JAMB_ADMIN_SECRET_CODE,
+      process.env.SECRET_ADMIN_CODE,
+      process.env.PAYSTACK_SECRET_KEY,
+      process.env.FIREBASE_PROJECT_ID,
+    ]
+      .filter(Boolean)
+      .join(':');
+    return seed ? crypto.createHash('sha256').update(`efado_job_admin_sess:${seed}`).digest('hex') : '';
+  }
+
   const explicit = String(
     process.env.POST_UTME_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || ''
   ).trim();
@@ -135,6 +155,7 @@ function verifyStatelessToken(rawToken: string): { email: string; exp: number; j
     { prefix: 'efwadm_', portal: 'waec' as const, role: 'waec_boss_admin' },
     { prefix: 'efnadm_', portal: 'neco' as const, role: 'neco_boss_admin' },
     { prefix: 'efpadm_', portal: 'putm' as const, role: 'post_utme_boss_admin' },
+    { prefix: 'efjadm_', portal: 'job' as const, role: 'job_boss_admin' },
   ];
 
   for (const cfg of prefixes) {
@@ -196,6 +217,7 @@ export async function verifyAnyBossAdminRequest(
     'efado_waec_admin_session',
     'efado_neco_admin_session',
     'efado_post_utme_admin_session',
+    'efado_job_admin_session',
   ];
   for (const cname of cookieNames) {
     const token = extractCookie(req, cname);

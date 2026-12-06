@@ -37,7 +37,7 @@ import {
 } from '../../../utils/postUtmePinActivation';
 import type { PostUtmeSchoolScope } from './PostUtmePinModals';
 
-// LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live bank as JAMB & WAEC)
+// LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live bank configuration)
 
 const POST_UTME_PENDING_REF_STORAGE_KEY = 'efado_post_utme_pending_paystack_ref';
 const POST_UTME_BUYER_PHONE_STORAGE_KEY = 'efado_post_utme_buyer_phone';
@@ -440,7 +440,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                 <span>BUY POST-UTME PIN NOW</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
-                EFADO Post-UTME / Screening CBT &amp; JAMB Bundles • Instant Live Paystack Delivery
+                EFADO POST UTME / Screening CBT &amp; UTME Bundles • Instant Live Paystack Delivery
               </p>
             </div>
           </div>
@@ -683,7 +683,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                 </div>
                 <div>
                   <p className="text-sm font-black text-[#0A1D4E]">TAB A — SINGLE &amp; BUNDLE PIN</p>
-                  <p className="text-xs font-semibold text-slate-600">Standard &amp; JAMB + Post-UTME Bundles</p>
+                  <p className="text-xs font-semibold text-slate-600">Standard &amp; UTME + Post-UTME Bundles</p>
                 </div>
               </button>
 
@@ -715,8 +715,8 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-black uppercase tracking-wider text-slate-600">
                     {activeTab === 'SINGLE'
-                      ? 'Choose Single or JAMB + Post-UTME Bundle Plan'
-                      : 'Choose Post-UTME Centre PIN Plan (Bulk Aspirants)'}
+                      ? 'Choose Single or UTME + Post-UTME Bundle Plan'
+                      : 'Choose POST UTME Centre PIN Plan (Bulk Aspirants)'}
                   </label>
                   {loadingConfig && (
                     <span className="text-[11px] font-bold text-slate-400">Syncing live prices...</span>
@@ -745,7 +745,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-black text-[#0A1D4E] flex items-center gap-1.5">
                               {pkg.isBundle && <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
-                              {pkg.id.includes('season') ? 'Full Admission Season' : `${pkg.durationDays} Days`}
+                              {pkg.id.includes('season') ? '12 Months of POST UTME Mock / Practice' : `${pkg.durationDays} Days`}
                             </span>
                             <div className="text-right">
                               {pkg.originalPriceNgn && (
@@ -916,7 +916,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   Secured by Live Paystack (Card • Bank Transfer • USSD • Bank Account)
                 </span>
-                <span>1 Payment = 1 Official PIN (EFADO-PUTM-XXXX-XXXX)</span>
+                <span>1 Payment = 1 Official PIN (EFADO-POSTUTME-XXXX-XXXX)</span>
                     </div>
                   </form>
                 )}

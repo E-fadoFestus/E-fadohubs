@@ -1663,7 +1663,7 @@ export const PostUtmeAdminPinGeneratorPage: React.FC<PostUtmeAdminPinGeneratorPa
                   Post-UTME &amp; Bundle Pin Prices Settings
                 </h2>
                 <p className="text-xs font-medium text-slate-600">
-                  Edit Single Post-UTME PIN, JAMB + Post-UTME Bundle, and Centre PIN prices anytime.
+                  Edit Single Post-UTME PIN, UTME + Post-UTME Bundle, and Centre PIN prices anytime.
                   Changes reflect immediately on /post-utme/buy-pin and Paystack checkout.
                 </p>
               </div>
@@ -1671,7 +1671,7 @@ export const PostUtmeAdminPinGeneratorPage: React.FC<PostUtmeAdminPinGeneratorPa
               <form onSubmit={handleSavePricingSettings} className="space-y-6">
                 <div className="space-y-3">
                   <h3 className="text-sm font-black text-[#0A4D2E] uppercase tracking-wider">
-                    Single &amp; JAMB Bundle Post-UTME PIN Prices
+                    Single &amp; UTME Bundle Post-UTME PIN Prices
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {POST_UTME_SINGLE_PIN_PACKAGES.map((pkg) => {
@@ -1764,7 +1764,7 @@ export const PostUtmeAdminPinGeneratorPage: React.FC<PostUtmeAdminPinGeneratorPa
               </form>
             </section>
 
-            {/* LIVE PAYSTACK - REUSES SAME BANK AS WAEC & JAMB */}
+            {/* LIVE PAYSTACK - REUSES SHARED LIVE BANK */}
             <section className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-7 shadow-sm space-y-5">
               <div>
                 <h2 className="text-xl font-black text-[#0A1D4E] flex items-center gap-2">
@@ -1781,7 +1781,7 @@ export const PostUtmeAdminPinGeneratorPage: React.FC<PostUtmeAdminPinGeneratorPa
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                   <p className="text-xs font-bold text-slate-500">Public Key (pk_live_...)</p>
                   <p className="text-sm font-mono font-black text-[#0A1D4E] mt-1 break-all">
-                    {paystackPublicKeyInput || 'Using shared JAMB / e-fado.com Live key'}
+                    {paystackPublicKeyInput || 'Using shared e-fado.com Live key'}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
@@ -1889,7 +1889,7 @@ export const PostUtmeAdminPinGeneratorPage: React.FC<PostUtmeAdminPinGeneratorPa
                   Generate New Post-UTME PIN Batch
                 </h2>
                 <p className="text-xs font-medium text-slate-500">
-                  EFADO-PUTM-XXXX-XXXX readable codes (no O, 0, I, 1). Saved directly to
+                  EFADO-POSTUTME-XXXX-XXXX readable codes (no O, 0, I, 1). Saved directly to
                   post_utme_cbt_pins with status UNUSED.
                 </p>
               </div>
@@ -1910,10 +1910,10 @@ export const PostUtmeAdminPinGeneratorPage: React.FC<PostUtmeAdminPinGeneratorPa
                     </div>
                     <div>
                       <p className="text-sm font-black text-[#0A1D4E]">
-                        SINGLE POST-UTME / BUNDLE PIN (1 Student / 1 Phone)
+                        SINGLE POST UTME / BUNDLE PIN (1 Student / 1 Phone)
                       </p>
                       <p className="text-xs text-slate-600 mt-0.5">
-                        ₦500 to ₦7,500 • Includes JAMB + Post-UTME Bundles
+                        ₦500 to ₦7,500 • Includes UTME + Post-UTME Bundles
                       </p>
                     </div>
                   </button>

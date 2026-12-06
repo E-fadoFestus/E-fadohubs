@@ -10,6 +10,11 @@ import {
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
+  checkCrossSectorPinFormat,
+  findForeignSectorPinInCollections,
+  verifyPinRecordSector,
+} from './cbt-sector-pin-helper.js';
+import {
   DEFAULT_NECO_PIN_PRICING,
   PAYSTACK_NECO_PIN_REF_REGEX,
   NECO_PIN_ALPHABET,
@@ -78,7 +83,7 @@ export function registerNecoPinRoutes(app: express.Application): void {
 
       const name = String(req.body?.name || '').trim().slice(0, 120);
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
-      const pin = normalizeNecoPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
 
       if (!name || name.length < 2) {
@@ -87,6 +92,13 @@ export function registerNecoPinRoutes(app: express.Application): void {
       if (!phoneRaw || phoneRaw.length < 7) {
         return res.status(400).json({ ok: false, message: 'Please enter a valid phone number.' });
       }
+
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'NECO');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeNecoPin(rawPinInput);
       if (!NECO_PIN_REGEX.test(pin)) {
         return res.status(400).json({ ok: false, message: 'Invalid NECO PIN. Check and try again.' });
       }
@@ -111,9 +123,18 @@ export function registerNecoPinRoutes(app: express.Application): void {
 
       const prePinSnap = await pinRef.get();
       if (!docExists(prePinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'NECO');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, message: 'Invalid NECO PIN. Check and try again.' });
       }
       const prePin = prePinSnap.data() as NecoPinRecord;
+
+      const preSectorCheck = verifyPinRecordSector(prePin, 'NECO');
+      if (!preSectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: preSectorCheck.message });
+      }
 
       if (prePin.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, message: 'This NECO PIN has been blocked by Admin.' });
@@ -174,6 +195,11 @@ export function registerNecoPinRoutes(app: express.Application): void {
         }
 
         const pinData = pinSnap.data() as NecoPinRecord;
+        const txSectorCheck = verifyPinRecordSector(pinData, 'NECO');
+        if (!txSectorCheck.ok) {
+          throw new NecoPinVerificationError(403, txSectorCheck.message);
+        }
+
         const txNowMs = Date.now();
         const txNowIso = new Date(txNowMs).toISOString();
 
@@ -188,7 +214,7 @@ export function registerNecoPinRoutes(app: express.Application): void {
         }
 
         if (pinData.type === 'SINGLE') {
-          if (pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
+          if (pinData.isUsed === true || pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
               throw new NecoPinVerificationError(403, 'This PIN is already used on another device.');
             }
@@ -198,6 +224,9 @@ export function registerNecoPinRoutes(app: express.Application): void {
           const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 30) * 86_400_000).toISOString();
           const updatedPin: NecoPinRecord = {
             ...pinData,
+            pinCode: pin,
+            sector: 'NECO',
+            isUsed: true,
             status: 'ACTIVE',
             usedCount: 1,
             deviceId,
@@ -250,6 +279,9 @@ export function registerNecoPinRoutes(app: express.Application): void {
 
         const updatedPin: NecoPinRecord = {
           ...pinData,
+          pinCode: pin,
+          sector: 'NECO',
+          isUsed: nextSlot >= maxStudents,
           status: 'ACTIVE',
           usedCount: nextSlot,
           activatedByName: pinData.activatedByName || name,
@@ -307,7 +339,13 @@ export function registerNecoPinRoutes(app: express.Application): void {
   // 2. Online NECO PIN Status Check
   app.post('/api/neco-pins/check-status', async (req: express.Request, res: express.Response) => {
     try {
-      const pin = normalizeNecoPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'NECO');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, valid: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeNecoPin(rawPinInput);
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
       if (!NECO_PIN_REGEX.test(pin) || !deviceId) {
         return res.status(400).json({ ok: false, valid: false, message: 'Invalid NECO PIN. Check and try again.' });
@@ -320,10 +358,18 @@ export function registerNecoPinRoutes(app: express.Application): void {
         db.collection('neco_cbt_pin_students').doc(`${pin}_${deviceId}`).get().catch(() => null),
       ]);
       if (!docExists(pinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'NECO');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, valid: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, valid: false, message: 'Invalid NECO PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as NecoPinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'NECO');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, valid: false, message: sectorCheck.message });
+      }
       if (pinData.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, valid: false, blocked: true, message: 'This NECO PIN has been blocked by Admin.' });
       }
@@ -361,7 +407,13 @@ export function registerNecoPinRoutes(app: express.Application): void {
         });
       }
 
-      const pin = normalizeNecoPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'NECO');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeNecoPin(rawPinInput);
       if (!NECO_PIN_REGEX.test(pin)) {
         return res.status(400).json({ ok: false, message: 'Invalid NECO PIN. Check and try again.' });
       }
@@ -369,10 +421,18 @@ export function registerNecoPinRoutes(app: express.Application): void {
       const db = getServerDb();
       const pinSnap = await db.collection('neco_cbt_pins').doc(pin).get();
       if (!docExists(pinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'NECO');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, message: 'Invalid NECO PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as NecoPinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'NECO');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: sectorCheck.message });
+      }
       if (pinData.type !== 'CENTRE') {
         return res.status(400).json({
           ok: false,
@@ -790,6 +850,9 @@ export function registerNecoPinRoutes(app: express.Application): void {
 
         const pinDoc: NecoPinRecord = {
           pin: generatedPin,
+          pinCode: generatedPin,
+          sector: 'NECO',
+          isUsed: false,
           type: resolvedType,
           priceNgn: expectedPriceNgn,
           durationDays: resolvedDurationDays,
@@ -1942,6 +2005,9 @@ export function registerNecoPinRoutes(app: express.Application): void {
         seen.add(candidate);
         generated.push({
           pin: candidate,
+          pinCode: candidate,
+          sector: 'NECO',
+          isUsed: false,
           type: pinType,
           priceNgn,
           durationDays,

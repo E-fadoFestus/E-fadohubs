@@ -10,6 +10,11 @@ import {
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
+  checkCrossSectorPinFormat,
+  findForeignSectorPinInCollections,
+  verifyPinRecordSector,
+} from './cbt-sector-pin-helper.js';
+import {
   DEFAULT_POST_UTME_PIN_PRICING,
   PAYSTACK_POST_UTME_PIN_REF_REGEX,
   POST_UTME_PIN_ALPHABET,
@@ -78,7 +83,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
 
       const name = String(req.body?.name || '').trim().slice(0, 120);
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
-      const pin = normalizePostUtmePin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
       const requestedSchoolId = String(req.body?.schoolId || '')
         .trim()
@@ -93,6 +98,13 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       if (!phoneRaw || phoneRaw.length < 7) {
         return res.status(400).json({ ok: false, message: 'Please enter a valid phone number.' });
       }
+
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'POSTUTME');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizePostUtmePin(rawPinInput);
       if (!POST_UTME_PIN_REGEX.test(pin)) {
         return res.status(400).json({ ok: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
       }
@@ -117,9 +129,18 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
 
       const prePinSnap = await pinRef.get();
       if (!docExists(prePinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'POSTUTME');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
       }
       const prePin = prePinSnap.data() as PostUtmePinRecord;
+
+      const preSectorCheck = verifyPinRecordSector(prePin, 'POSTUTME');
+      if (!preSectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: preSectorCheck.message });
+      }
 
       if (prePin.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, message: 'This Post-UTME PIN has been blocked by Admin.' });
@@ -189,6 +210,11 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         }
 
         const pinData = pinSnap.data() as PostUtmePinRecord;
+        const txSectorCheck = verifyPinRecordSector(pinData, 'POSTUTME');
+        if (!txSectorCheck.ok) {
+          throw new PostUtmePinVerificationError(403, txSectorCheck.message);
+        }
+
         const txNowMs = Date.now();
         const txNowIso = new Date(txNowMs).toISOString();
 
@@ -213,7 +239,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         const boundSchoolName = pinData.schoolName || requestedSchoolName || null;
 
         if (pinData.type === 'SINGLE') {
-          if (pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
+          if (pinData.isUsed === true || pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
               throw new PostUtmePinVerificationError(403, 'This PIN is already used on another device.');
             }
@@ -223,6 +249,9 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 30) * 86_400_000).toISOString();
           const updatedPin: PostUtmePinRecord = {
             ...pinData,
+            pinCode: pin,
+            sector: 'POSTUTME',
+            isUsed: true,
             status: 'ACTIVE',
             usedCount: 1,
             deviceId,
@@ -275,6 +304,9 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
 
         const updatedPin: PostUtmePinRecord = {
           ...pinData,
+          pinCode: pin,
+          sector: 'POSTUTME',
+          isUsed: nextSlot >= maxStudents,
           status: 'ACTIVE',
           usedCount: nextSlot,
           activatedByName: pinData.activatedByName || name,
@@ -335,7 +367,13 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
   // 2. Online Post-UTME PIN Status Check
   app.post('/api/post-utme-pins/check-status', async (req: express.Request, res: express.Response) => {
     try {
-      const pin = normalizePostUtmePin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'POSTUTME');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, valid: false, message: crossCheck.message });
+      }
+
+      const pin = normalizePostUtmePin(rawPinInput);
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
       if (!POST_UTME_PIN_REGEX.test(pin) || !deviceId) {
         return res.status(400).json({ ok: false, valid: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
@@ -348,10 +386,18 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         db.collection('post_utme_cbt_pin_students').doc(`${pin}_${deviceId}`).get().catch(() => null),
       ]);
       if (!docExists(pinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'POSTUTME');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, valid: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, valid: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as PostUtmePinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'POSTUTME');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, valid: false, message: sectorCheck.message });
+      }
       if (pinData.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, valid: false, blocked: true, message: 'This Post-UTME PIN has been blocked by Admin.' });
       }
@@ -391,7 +437,13 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         });
       }
 
-      const pin = normalizePostUtmePin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'POSTUTME');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizePostUtmePin(rawPinInput);
       if (!POST_UTME_PIN_REGEX.test(pin)) {
         return res.status(400).json({ ok: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
       }
@@ -399,10 +451,18 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       const db = getServerDb();
       const pinSnap = await db.collection('post_utme_cbt_pins').doc(pin).get();
       if (!docExists(pinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'POSTUTME');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as PostUtmePinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'POSTUTME');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: sectorCheck.message });
+      }
       if (pinData.type !== 'CENTRE') {
         return res.status(400).json({
           ok: false,
@@ -519,7 +579,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       seg1 += POST_UTME_PIN_ALPHABET[bytes[i] % POST_UTME_PIN_ALPHABET.length];
       seg2 += POST_UTME_PIN_ALPHABET[bytes[i + 4] % POST_UTME_PIN_ALPHABET.length];
     }
-    return `EFADO-PUTM-${seg1}-${seg2}`;
+    return `EFADO-POSTUTME-${seg1}-${seg2}`;
   }
 
   function generatePaystackPostUtmeRefServer(): string {
@@ -532,7 +592,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
     for (let i = 0; i < 6; i++) {
       rand += POST_UTME_PIN_ALPHABET[bytes[i] % POST_UTME_PIN_ALPHABET.length];
     }
-    return `EFADO-PUTM-${y}${m}${d}-${rand}`;
+    return `EFADO-POSTUTME-${y}${m}${d}-${rand}`;
   }
 
   function hashPhoneLookup(digits: string): string {
@@ -815,6 +875,9 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
 
         const pinDoc: PostUtmePinRecord = {
           pin: generatedPin,
+          pinCode: generatedPin,
+          sector: 'POSTUTME',
+          isUsed: false,
           type: resolvedType,
           priceNgn: expectedPriceNgn,
           durationDays: resolvedDurationDays,
@@ -1958,6 +2021,9 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         seen.add(candidate);
         generated.push({
           pin: candidate,
+          pinCode: candidate,
+          sector: 'POSTUTME',
+          isUsed: false,
           type: pinType,
           priceNgn,
           durationDays,

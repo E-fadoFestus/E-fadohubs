@@ -536,10 +536,10 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
             <div className="rounded-2xl bg-[#FFFBEB] border border-[#F59E0B] p-4 text-left space-y-2">
               <p className="text-xs font-black text-[#92400E] uppercase tracking-wider flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-[#D97706]" />
-                <span>Recommended: JAMB + Post-UTME Bundle (Save 25%)</span>
+                <span>Recommended: UTME + Post-UTME Bundle (Save 25%)</span>
               </p>
               <p className="text-xs font-semibold text-slate-700">
-                Get 30 Days combined bundle for ₦1,500 instead of ₦2,000, or Full Season Bundle for
+                Get 30 Days combined bundle for ₦1,500 instead of ₦2,000, or 12 Months Bundle for
                 ₦7,500 instead of ₦10,000.
               </p>
             </div>
@@ -551,7 +551,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
                 className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] hover:from-[#D97706] hover:to-[#F59E0B] text-[#022C22] text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>BUY JAMB + POST-UTME BUNDLE (₦1,500)</span>
+                <span>BUY UTME + POST-UTME BUNDLE (₦1,500)</span>
               </button>
 
               <button
@@ -771,7 +771,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
                   <h4 className="text-sm font-black">{selectedSchool.shortName} Cut-Off Info</h4>
                 </div>
                 <p className="text-xs font-bold text-[#022C22]">
-                  {selectedCourse.name}: Min JAMB {selectedCourse.jambCutOff} •{' '}
+                  {selectedCourse.name}: Min UTME {selectedCourse.jambCutOff} •{' '}
                   {selectedCourse.departmentalAggregateNote}
                 </p>
               </div>
@@ -1033,11 +1033,11 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
             {estAggregate !== null && (
               <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-1">
                 <p className="text-xs font-black text-[#064E3B] uppercase tracking-wider">
-                  Combined Screening Estimate (JAMB {jambScoreInput} + Post-UTME {pct}%)
+                  Combined Screening Estimate (UTME {jambScoreInput} + Post-UTME {pct}%)
                 </p>
                 <p className="text-xl font-black text-[#022C22] tabular-nums">
                   Aggregate: {estAggregate}% • Departmental Cut-Off Benchmark:{' '}
-                  {selectedCourse.jambCutOff} JAMB
+                  {selectedCourse.jambCutOff} UTME
                 </p>
                 <p className="text-xs font-semibold text-slate-600">
                   {selectedCourse.departmentalAggregateNote}
@@ -1067,7 +1067,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
                     </h3>
                     <p className="text-xs font-semibold text-amber-900 mt-0.5">
                       Unlock unlimited CBT tests across all 36 schools, full 2020-2025 past
-                      questions &amp; JAMB + Post-UTME Bundle savings.
+                      questions &amp; UTME + Post-UTME Bundle savings.
                     </p>
                   </div>
                 </div>

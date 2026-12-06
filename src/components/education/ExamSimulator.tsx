@@ -263,8 +263,8 @@ export const ExamSimulator: React.FC<{
   const [uploadedMaterials, setUploadedMaterials] = useState<{name: string, type: string, size: string}[]>(() => {
     const saved = localStorage.getItem('efado_uploaded_materials');
     return saved ? JSON.parse(saved) : [
-      { name: 'EFADO_JAMB_Study_Package.pdf', type: 'PDF', size: '4.8 MB' },
-      { name: 'JAMB_Speed_Methods.pptx', type: 'PPTX', size: '12.4 MB' },
+      { name: `EFADO_${examType}_Study_Package.pdf`, type: 'PDF', size: '4.8 MB' },
+      { name: `${examType}_Speed_Methods.pptx`, type: 'PPTX', size: '12.4 MB' },
       { name: 'CBT_Shortcut_Guide.xlsx', type: 'Excel', size: '1.2 MB' },
     ];
   });
@@ -983,7 +983,7 @@ export const ExamSimulator: React.FC<{
                 {[
                   '40 Questions (10 per subject)',
                   '30 Minutes Timed',
-                  'Only high-repeat topics JAMB asks every year'
+                  `Only high-repeat topics ${examType} asks every year`
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2.5 text-sm sm:text-base font-semibold text-[#78350F]">
                     <CheckCircle2 className="w-5 h-5 text-[#B45309] shrink-0" />
@@ -1008,7 +1008,7 @@ export const ExamSimulator: React.FC<{
                   CBT MOCK (180 Qs)
                 </h2>
                 <span className="px-2.5 py-1 rounded-full bg-white/80 text-[#0A1D4E] text-[11px] font-black shrink-0">
-                  {pinEval.isActive ? 'PIN ACTIVE' : 'REAL JAMB'}
+                  {pinEval.isActive ? 'PIN ACTIVE' : `REAL ${examType}`}
                 </span>
               </div>
 
@@ -1804,7 +1804,7 @@ export const ExamSimulator: React.FC<{
           {showZoomHub && (
             <EfadoZoom
               seminarId="sem_maths"
-              sessionName="JAMB Success Seminar"
+              sessionName={`${examType} Success Seminar`}
               category="Educational Excellence"
               hostName="EFADO Strategic Faculty"
               user={user}
@@ -2924,8 +2924,8 @@ export const ExamSimulator: React.FC<{
               <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 flex items-center justify-between gap-2">
                 <p className="text-xs sm:text-sm font-black text-amber-950 leading-snug">
                   🔥 {mode === 'likely_repeated'
-                    ? 'You practiced 20 Likely Repeated Topics that JAMB asks every year'
-                    : `Includes ${new Set(currentExamSubjects.flatMap(s => s.questions.filter(q => q.likelyRepeated && q.topic).map(q => q.topic))).size} Likely Repeated JAMB Topics`}
+                    ? `You practiced 20 Likely Repeated Topics that ${examType} asks every year`
+                    : `Includes ${new Set(currentExamSubjects.flatMap(s => s.questions.filter(q => q.likelyRepeated && q.topic).map(q => q.topic))).size} Likely Repeated ${examType} Topics`}
                 </p>
                 <button
                   type="button"

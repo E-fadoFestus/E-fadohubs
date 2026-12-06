@@ -459,8 +459,9 @@ service cloud.firestore {
 
     function isValidVoucherCode(code) {
       return code is string
-        && code.size() == 21
-        && code.matches('^E-FADO-(WAEC|NECO|JAMB|PUTM)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$');
+        && code.size() >= 20
+        && code.size() <= 25
+        && code.matches('^E-FADO-(WAEC|NECO|JAMB|PUTM|POSTUTME|JOB)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$');
     }
 
     function isValidVoucherIssuedPinCreate(data, expectedExam) {
@@ -478,6 +479,9 @@ service cloud.firestore {
     function isValidJambPin(data) {
       return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
         && isValidPinId(data.pin)
+        && (!('pinCode' in data) || data.pinCode == data.pin)
+        && (!('sector' in data) || data.sector == 'JAMB')
+        && (!('isUsed' in data) || data.isUsed is bool)
         && data.type in ['SINGLE', 'CENTRE']
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
@@ -509,6 +513,8 @@ service cloud.firestore {
       return oldData.status != 'BLOCKED'
         && oldData.status != 'EXPIRED'
         && newData.pin == oldData.pin
+        && newData.get('pinCode', oldData.pin) == oldData.get('pinCode', oldData.pin)
+        && newData.get('sector', 'JAMB') == oldData.get('sector', 'JAMB')
         && newData.type == oldData.type
         && newData.priceNgn == oldData.priceNgn
         && newData.durationDays == oldData.durationDays
@@ -529,9 +535,11 @@ service cloud.firestore {
           (
             oldData.type == 'SINGLE'
             && oldData.status == 'UNUSED'
+            && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
             && newData.status == 'ACTIVE'
+            && newData.get('isUsed', true) == true
             && newData.usedCount == 1
             && newData.deviceId is string
             && newData.deviceId.size() >= 6
@@ -746,6 +754,9 @@ service cloud.firestore {
     function isValidWaecCbtPin(data) {
       return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
         && isValidWaecPinId(data.pin)
+        && (!('pinCode' in data) || data.pinCode == data.pin)
+        && (!('sector' in data) || data.sector == 'WAEC')
+        && (!('isUsed' in data) || data.isUsed is bool)
         && data.type in ['SINGLE', 'CENTRE']
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
@@ -777,6 +788,8 @@ service cloud.firestore {
       return oldData.status != 'BLOCKED'
         && oldData.status != 'EXPIRED'
         && newData.pin == oldData.pin
+        && newData.get('pinCode', oldData.pin) == oldData.get('pinCode', oldData.pin)
+        && newData.get('sector', 'WAEC') == oldData.get('sector', 'WAEC')
         && newData.type == oldData.type
         && newData.priceNgn == oldData.priceNgn
         && newData.durationDays == oldData.durationDays
@@ -797,9 +810,11 @@ service cloud.firestore {
           (
             oldData.type == 'SINGLE'
             && oldData.status == 'UNUSED'
+            && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
             && newData.status == 'ACTIVE'
+            && newData.get('isUsed', true) == true
             && newData.usedCount == 1
             && newData.deviceId is string
             && newData.deviceId.size() >= 6
@@ -1021,6 +1036,9 @@ service cloud.firestore {
     function isValidNecoCbtPin(data) {
       return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
         && isValidNecoPinId(data.pin)
+        && (!('pinCode' in data) || data.pinCode == data.pin)
+        && (!('sector' in data) || data.sector == 'NECO')
+        && (!('isUsed' in data) || data.isUsed is bool)
         && data.type in ['SINGLE', 'CENTRE']
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
@@ -1052,6 +1070,8 @@ service cloud.firestore {
       return oldData.status != 'BLOCKED'
         && oldData.status != 'EXPIRED'
         && newData.pin == oldData.pin
+        && newData.get('pinCode', oldData.pin) == oldData.get('pinCode', oldData.pin)
+        && newData.get('sector', 'NECO') == oldData.get('sector', 'NECO')
         && newData.type == oldData.type
         && newData.priceNgn == oldData.priceNgn
         && newData.durationDays == oldData.durationDays
@@ -1072,9 +1092,11 @@ service cloud.firestore {
           (
             oldData.type == 'SINGLE'
             && oldData.status == 'UNUSED'
+            && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
             && newData.status == 'ACTIVE'
+            && newData.get('isUsed', true) == true
             && newData.usedCount == 1
             && newData.deviceId is string
             && newData.deviceId.size() >= 6
@@ -1282,20 +1304,25 @@ service cloud.firestore {
 
     function isValidPostUtmePinId(pinCode) {
       return pinCode is string
-        && pinCode.size() == 20
-        && pinCode.matches('^EFADO-PUTM-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$');
+        && (
+          (pinCode.size() == 24 && pinCode.matches('^EFADO-POSTUTME-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+          || (pinCode.size() == 20 && pinCode.matches('^EFADO-PUTM-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+        );
     }
 
     function isValidPostUtmePaystackOrderId(reference) {
       return reference is string
         && reference.size() >= 16
         && reference.size() <= 64
-        && reference.matches('^EFADO-PUTM-[0-9]{4,8}-[A-Z0-9]{4,12}$');
+        && reference.matches('^EFADO-(POSTUTME|PUTM)-[0-9]{4,8}-[A-Z0-9]{4,12}$');
     }
 
     function isValidPostUtmeCbtPin(data) {
       return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
         && isValidPostUtmePinId(data.pin)
+        && (!('pinCode' in data) || data.pinCode == data.pin)
+        && (!('sector' in data) || data.sector == 'POSTUTME')
+        && (!('isUsed' in data) || data.isUsed is bool)
         && data.type in ['SINGLE', 'CENTRE']
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
@@ -1327,6 +1354,8 @@ service cloud.firestore {
       return oldData.status != 'BLOCKED'
         && oldData.status != 'EXPIRED'
         && newData.pin == oldData.pin
+        && newData.get('pinCode', oldData.pin) == oldData.get('pinCode', oldData.pin)
+        && newData.get('sector', 'POSTUTME') == oldData.get('sector', 'POSTUTME')
         && newData.type == oldData.type
         && newData.priceNgn == oldData.priceNgn
         && newData.durationDays == oldData.durationDays
@@ -1347,9 +1376,11 @@ service cloud.firestore {
           (
             oldData.type == 'SINGLE'
             && oldData.status == 'UNUSED'
+            && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
             && newData.status == 'ACTIVE'
+            && newData.get('isUsed', true) == true
             && newData.usedCount == 1
             && newData.deviceId is string
             && newData.deviceId.size() >= 6
@@ -1560,13 +1591,273 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
     }
 
+    function isValidJobPinId(pinCode) {
+      return pinCode is string
+        && pinCode.size() == 19
+        && pinCode.matches('^EFADO-JOB-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$');
+    }
+
+    function isValidJobPaystackOrderId(reference) {
+      return reference is string
+        && reference.size() >= 16
+        && reference.size() <= 64
+        && reference.matches('^EFADO-JOB-[0-9]{4,8}-[A-Z0-9]{4,12}$');
+    }
+
+    function isValidJobCbtPin(data) {
+      return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
+        && isValidJobPinId(data.pin)
+        && (!('pinCode' in data) || data.pinCode == data.pin)
+        && (!('sector' in data) || data.sector == 'JOB')
+        && (!('isUsed' in data) || data.isUsed is bool)
+        && data.type in ['SINGLE', 'CENTRE']
+        && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
+        && data.durationLabel is string && data.durationLabel.size() <= 120
+        && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
+        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED', 'BLOCKED']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160
+        && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
+        && (data.activatedByName == null || (data.activatedByName is string && data.activatedByName.size() <= 120))
+        && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
+        && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
+        && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
+        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'VOUCHER', 'BANK_TRANSFER'])
+        && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
+        && (!('paystackReference' in data) || data.paystackReference == null || isValidJobPaystackOrderId(data.paystackReference))
+        && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
+        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
+        && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
+        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
+        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
+        && (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 64))
+        && (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120))
+        && (!('assignedAt' in data) || data.assignedAt == null || (data.assignedAt is string && data.assignedAt.size() <= 64));
+    }
+
+    function isValidJobStudentPinClaim(oldData, newData) {
+      return oldData.status != 'BLOCKED'
+        && oldData.status != 'EXPIRED'
+        && newData.pin == oldData.pin
+        && newData.get('pinCode', oldData.pin) == oldData.get('pinCode', oldData.pin)
+        && newData.get('sector', 'JOB') == oldData.get('sector', 'JOB')
+        && newData.type == oldData.type
+        && newData.priceNgn == oldData.priceNgn
+        && newData.durationDays == oldData.durationDays
+        && newData.durationLabel == oldData.durationLabel
+        && newData.maxStudents == oldData.maxStudents
+        && newData.createdAt == oldData.createdAt
+        && newData.createdByEmail == oldData.createdByEmail
+        && newData.get('source', null) == oldData.get('source', null)
+        && newData.get('paymentStatus', null) == oldData.get('paymentStatus', null)
+        && newData.get('paystackReference', null) == oldData.get('paystackReference', null)
+        && newData.get('voucherCode', null) == oldData.get('voucherCode', null)
+        && newData.get('vendorId', null) == oldData.get('vendorId', null)
+        && newData.get('vendorName', null) == oldData.get('vendorName', null)
+        && newData.get('assignedAt', null) == oldData.get('assignedAt', null)
+        && newData.get('blockedAt', null) == oldData.get('blockedAt', null)
+        && newData.get('blockedReason', null) == oldData.get('blockedReason', null)
+        && (
+          (
+            oldData.type == 'SINGLE'
+            && oldData.status == 'UNUSED'
+            && oldData.get('isUsed', false) == false
+            && oldData.usedCount == 0
+            && oldData.deviceId == null
+            && newData.status == 'ACTIVE'
+            && newData.get('isUsed', true) == true
+            && newData.usedCount == 1
+            && newData.deviceId is string
+            && newData.deviceId.size() >= 6
+            && newData.activatedAt is string
+            && newData.expiresAt is string
+          ) || (
+            oldData.type == 'CENTRE'
+            && oldData.usedCount < oldData.maxStudents
+            && newData.status == 'ACTIVE'
+            && newData.usedCount == oldData.usedCount + 1
+            && newData.activatedAt is string
+            && newData.expiresAt is string
+          )
+        );
+    }
+
+    function isValidJobPaystackIssuedPinCreate(data) {
+      return data.source == 'PAYSTACK'
+        && data.paymentStatus == 'PAID'
+        && data.paystackReference is string
+        && isValidJobPaystackOrderId(data.paystackReference)
+        && getAfter(/databases/$(database)/documents/job_cbt_paystack_orders/$(data.paystackReference)).data.status == 'SUCCESS'
+        && getAfter(/databases/$(database)/documents/job_cbt_paystack_orders/$(data.paystackReference)).data.pin == data.pin;
+    }
+
+    function isValidJobPinStudent(data) {
+      return data.keys().hasAll(['id', 'pinCode', 'pinType', 'studentName', 'studentPhoneMasked', 'deviceId', 'slotNumber', 'activatedAt', 'expiresAt'])
+        && isValidPinStudentId(data.id)
+        && isValidJobPinId(data.pinCode)
+        && data.pinType in ['SINGLE', 'CENTRE']
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && data.studentPhoneMasked is string && data.studentPhoneMasked.size() <= 40
+        && isValidDeviceId(data.deviceId)
+        && data.slotNumber is number && data.slotNumber >= 1 && data.slotNumber <= 5000
+        && data.activatedAt is string && data.activatedAt.size() <= 64
+        && data.expiresAt is string && data.expiresAt.size() <= 64
+        && (!('blocked' in data) || data.blocked is bool)
+        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
+        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+    }
+
+    function isValidJobPaystackPinOrder(data) {
+      return data.keys().hasAll(['reference', 'type', 'packageId', 'amountNgn', 'durationDays', 'durationLabel', 'maxStudents', 'buyerName', 'buyerPhoneMasked', 'status', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && isValidJobPaystackOrderId(data.reference)
+        && (data.pin == null || isValidJobPinId(data.pin))
+        && data.type in ['SINGLE', 'CENTRE']
+        && data.packageId is string && data.packageId.size() >= 3 && data.packageId.size() <= 32
+        && data.amountNgn is number && data.amountNgn >= 100 && data.amountNgn <= 1000000
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
+        && data.durationLabel is string && data.durationLabel.size() <= 120
+        && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
+        && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 120
+        && data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40
+        && (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
+        && data.status in ['PENDING', 'SUCCESS', 'FAILED']
+        && data.paymentStatus in ['UNPAID', 'PAID', 'FAILED']
+        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 240))
+        && (!('webhookDelivered' in data) || data.webhookDelivered is bool)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidJobVendor(data) {
+      return data.keys().hasAll(['id', 'vendorName', 'phone', 'location', 'accessCode', 'createdAt', 'updatedAt', 'createdByEmail'])
+        && isValidVendorId(data.id)
+        && data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 120
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 40
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 160
+        && data.accessCode is string && data.accessCode.size() >= 4 && data.accessCode.size() <= 32
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.createdByEmail is string && data.createdByEmail.size() <= 160;
+    }
+
+    function isValidJobBlockedDevice(data) {
+      return data.keys().hasAll(['deviceId', 'blockedAt', 'blockedByEmail'])
+        && isValidDeviceId(data.deviceId)
+        && (!('pinCode' in data) || data.pinCode == null || isValidJobPinId(data.pinCode))
+        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && data.blockedAt is string && data.blockedAt.size() <= 64
+        && data.blockedByEmail is string && data.blockedByEmail.size() <= 160;
+    }
+
+    match /job_cbt_pins/{pinCode} {
+      allow list: if isAdmin();
+      allow get: if isValidJobPinId(pinCode);
+      allow create: if isValidJobPinId(pinCode)
+        && isValidJobCbtPin(request.resource.data)
+        && request.resource.data.pin == pinCode
+        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.usedCount == 0
+        && (isAdmin() || isValidJobPaystackIssuedPinCreate(request.resource.data) || isValidVoucherIssuedPinCreate(request.resource.data, 'JOB'));
+      allow update: if isValidJobPinId(pinCode)
+        && isValidJobCbtPin(request.resource.data)
+        && (isAdmin() || isValidJobStudentPinClaim(resource.data, request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    match /job_cbt_pin_students/{recordId} {
+      allow get: if isValidPinStudentId(recordId);
+      allow list: if isAdmin() || resource.data.pinType == 'CENTRE';
+      allow create: if isValidPinStudentId(recordId)
+        && isValidJobPinStudent(request.resource.data)
+        && request.resource.data.id == recordId
+        && exists(/databases/$(database)/documents/job_cbt_pins/$(request.resource.data.pinCode))
+        && get(/databases/$(database)/documents/job_cbt_pins/$(request.resource.data.pinCode)).data.status != 'BLOCKED'
+        && !exists(/databases/$(database)/documents/job_cbt_blocked_devices/$(request.resource.data.deviceId));
+      allow update: if isAdmin() && isValidPinStudentId(recordId) && isValidJobPinStudent(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /job_cbt_blocked_devices/{deviceId} {
+      allow get: if isValidDeviceId(deviceId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidDeviceId(deviceId)
+        && isValidJobBlockedDevice(request.resource.data)
+        && request.resource.data.deviceId == deviceId;
+      allow delete: if isAdmin();
+    }
+
+    match /job_cbt_vendors/{vendorId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidVendorId(vendorId)
+        && isValidJobVendor(request.resource.data)
+        && request.resource.data.id == vendorId;
+      allow delete: if isAdmin();
+    }
+
+    match /job_cbt_settings/pin_pricing {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidPinPricing(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /job_cbt_settings/paystack_config {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidPaystackPublicConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /job_cbt_settings/{otherSettingId} {
+      allow read, write: if false;
+    }
+
+    match /job_cbt_paystack_orders/{reference} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() || isValidJobPaystackOrderId(reference);
+      allow create: if isValidJobPaystackOrderId(reference)
+        && isValidJobPaystackPinOrder(request.resource.data)
+        && request.resource.data.reference == reference;
+      allow update: if isValidJobPaystackOrderId(reference)
+        && isValidJobPaystackPinOrder(request.resource.data)
+        && request.resource.data.reference == reference
+        && (
+          isAdmin() ||
+          (
+            resource.data.pin == null
+            && resource.data.status != 'SUCCESS'
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /job_cbt_phone_pins/{phoneHash} {
+      allow list: if false;
+      allow get: if isValidPhoneHashId(phoneHash);
+      allow create, update: if isValidPhoneHashId(phoneHash)
+        && request.resource.data.keys().hasAll(['phoneHash', 'references', 'updatedAt'])
+        && request.resource.data.phoneHash == phoneHash
+        && request.resource.data.references is list
+        && request.resource.data.references.size() <= 100
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 64;
+      allow delete: if isAdmin();
+    }
+
     // =========================================================================
     // Store Vouchers, Manual Bank Transfers (Pending Payments), & PIN Generation Logs
     // =========================================================================
     function isValidVoucherDoc(data) {
       return data.keys().hasAll(['code', 'exam', 'priceNgn', 'durationDays', 'durationLabel', 'batchId', 'batchName', 'agentName', 'commissionPerPinNgn', 'status', 'createdAt', 'createdByEmail'])
         && isValidVoucherCode(data.code)
-        && data.exam in ['WAEC', 'NECO', 'JAMB', 'POST_UTME']
+        && data.exam in ['WAEC', 'NECO', 'JAMB', 'POST_UTME', 'JOB']
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
         && data.durationLabel is string && data.durationLabel.size() <= 120
@@ -1581,7 +1872,7 @@ service cloud.firestore {
         && (!('usedByName' in data) || data.usedByName == null || (data.usedByName is string && data.usedByName.size() <= 120))
         && (!('usedByPhoneMasked' in data) || data.usedByPhoneMasked == null || (data.usedByPhoneMasked is string && data.usedByPhoneMasked.size() <= 40))
         && (!('usedDeviceId' in data) || data.usedDeviceId == null || isValidDeviceId(data.usedDeviceId))
-        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() == 20))
+        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 24))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
     }
@@ -1604,7 +1895,7 @@ service cloud.firestore {
         && newData.get('blockedReason', null) == oldData.get('blockedReason', null)
         && newData.usedAt is string && newData.usedAt.size() <= 64
         && isValidDeviceId(newData.usedDeviceId)
-        && newData.issuedPin is string && newData.issuedPin.size() == 20;
+        && newData.issuedPin is string && newData.issuedPin.size() >= 19 && newData.issuedPin.size() <= 24;
     }
 
     function isValidPendingPaymentId(paymentId) {
@@ -1617,7 +1908,7 @@ service cloud.firestore {
     function isValidPendingPayment(data) {
       return data.keys().hasAll(['id', 'exam', 'packageId', 'packageType', 'packageLabel', 'amountNgn', 'durationDays', 'maxStudents', 'studentName', 'studentPhone', 'studentPhoneMasked', 'proofNote', 'transferReference', 'status', 'createdAt', 'updatedAt'])
         && isValidPendingPaymentId(data.id)
-        && data.exam in ['WAEC', 'NECO', 'JAMB', 'POST_UTME']
+        && data.exam in ['WAEC', 'NECO', 'JAMB', 'POST_UTME', 'JOB']
         && data.packageId is string && data.packageId.size() >= 3 && data.packageId.size() <= 48
         && data.packageType in ['SINGLE', 'CENTRE']
         && data.packageLabel is string && data.packageLabel.size() <= 120
@@ -1631,7 +1922,7 @@ service cloud.firestore {
         && data.proofNote is string && data.proofNote.size() <= 400
         && data.transferReference is string && data.transferReference.size() <= 32
         && data.status in ['PENDING', 'APPROVED', 'REJECTED']
-        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() == 20))
+        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 24))
         && (!('reviewedByEmail' in data) || data.reviewedByEmail == null || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160))
         && (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
         && (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 240))

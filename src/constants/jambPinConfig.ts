@@ -23,8 +23,8 @@ export const SINGLE_PIN_PACKAGES: SinglePinPackage[] = [
   {
     id: 'single_season',
     priceNgn: 5000,
-    durationDays: 180,
-    label: 'Until JAMB Exam - Full Season',
+    durationDays: 365,
+    label: '12 Months of JAMB Mock / Practice',
   },
 ];
 
@@ -94,6 +94,9 @@ export function generateSinglePinCodeBrowser(): string {
 
 export interface JambPinRecord {
   pin: string;
+  pinCode?: string;
+  sector?: 'JAMB';
+  isUsed?: boolean;
   type: JambPinType;
   priceNgn: number;
   durationDays: number;

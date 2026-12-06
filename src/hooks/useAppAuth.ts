@@ -14,6 +14,7 @@ import {
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { UserProfile } from '../types';
 import { ACTIVE_WALLET_CURRENCIES } from '../constants/walletCurrencies';
+import { resolveOrCreateUserProfile } from '../utils/userProfileSync';
 
 export function useAppAuth() {
   const [user, setUser] = useState<UserProfile | null>(() => {
@@ -42,6 +43,7 @@ export function useAppAuth() {
   useEffect(() => {
     let unsubscribeUserDoc: (() => void) | null = null;
     let pocketUnsubs: (() => void)[] = [];
+    let activeAuthEpoch = 0;
 
     const cleanupPockets = () => {
       pocketUnsubs.forEach((u) => {
@@ -51,6 +53,9 @@ export function useAppAuth() {
     };
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
+      activeAuthEpoch += 1;
+      const epoch = activeAuthEpoch;
+
       if (unsubscribeUserDoc) {
         unsubscribeUserDoc();
         unsubscribeUserDoc = null;
@@ -58,22 +63,30 @@ export function useAppAuth() {
       cleanupPockets();
 
       if (firebaseUser) {
-        const userRef = doc(db, 'users', firebaseUser.uid);
-        const livePockets: Record<string, number> = {};
+        const resolved = await resolveOrCreateUserProfile(firebaseUser);
+        if (epoch !== activeAuthEpoch) return;
+
+        const targetUid = resolved.canonicalUid;
+        const userRef = doc(db, 'users', targetUid);
+        const livePockets: Record<string, number> = { ...(resolved.profile.walletPockets || {}) };
         ACTIVE_WALLET_CURRENCIES.forEach((c) => {
-          livePockets[c.code] = 0;
+          if (livePockets[c.code] === undefined) livePockets[c.code] = 0;
         });
+
+        setUser(resolved.profile);
+        localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
+        localStorage.setItem('efado_user_session_exists', 'true');
 
         pocketUnsubs = ACTIVE_WALLET_CURRENCIES.map((cur) =>
           onSnapshot(
-            doc(db, 'wallets', firebaseUser.uid, cur.code, 'depositWallet'),
+            doc(db, 'wallets', targetUid, cur.code, 'depositWallet'),
             (snap) => {
               const bal = snap.exists()
                 ? Number(snap.data()?.balance ?? snap.data()?.depositWallet ?? 0) || 0
                 : 0;
               livePockets[cur.code] = bal;
               setUser((prev) => {
-                if (!prev || prev.uid !== firebaseUser.uid) return prev;
+                if (!prev || prev.uid !== targetUid) return prev;
                 const nextPockets = { ...(prev.walletPockets || {}), ...livePockets };
                 const updated: UserProfile = {
                   ...prev,
@@ -90,14 +103,15 @@ export function useAppAuth() {
           )
         );
 
-        // Listen to Firestore user doc updates in real-time
+        // Listen to canonical Firestore user doc updates in real-time
         unsubscribeUserDoc = onSnapshot(userRef, (docSnap) => {
           if (docSnap.exists()) {
             const data = docSnap.data();
             const ngnBal = livePockets.NGN ?? 0;
             const profile: UserProfile = {
-              uid: firebaseUser.uid,
-              email: firebaseUser.email || '',
+              ...(data as UserProfile),
+              uid: targetUid,
+              email: data.email || firebaseUser.email || '',
               displayName: data.displayName || firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'EFADO Member',
               photoURL: data.photoURL || firebaseUser.photoURL || '',
               playerWallet: data.playerWallet ?? 0,
@@ -117,26 +131,6 @@ export function useAppAuth() {
             setUser(profile);
             localStorage.setItem('efado_cached_user', JSON.stringify(profile));
             localStorage.setItem('efado_user_session_exists', 'true');
-          } else {
-            // New user registration
-            const newProfile: UserProfile = {
-              uid: firebaseUser.uid,
-              email: firebaseUser.email || '',
-              displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'EFADO Member',
-              photoURL: firebaseUser.photoURL || '',
-              playerWallet: 0,
-              depositWallet: livePockets.NGN ?? 0,
-              cashOutWallet: 0,
-              miningWallet: 0,
-              walletPockets: { ...livePockets },
-              miningProgress: { stage: 'E', collectedInStage: 0 },
-              role: (firebaseUser.email === 'efado226@gmail.com' || firebaseUser.email === 'efadofestus@gmail.com') ? 'admin' : 'player',
-              createdAt: new Date().toISOString(),
-              hasReceivedSignupBonus: false
-            };
-            setDoc(userRef, newProfile, { merge: true }).catch(console.error);
-            setUser(newProfile);
-            localStorage.setItem('efado_cached_user', JSON.stringify(newProfile));
           }
           setLoading(false);
         }, (err) => {

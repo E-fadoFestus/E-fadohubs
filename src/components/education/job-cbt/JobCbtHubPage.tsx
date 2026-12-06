@@ -40,7 +40,7 @@ import {
   type JobCbtSectorInfo,
   type JobCbtTopicCategory,
 } from '../../../data/jobCbtQuestionBank';
-import type { PinLicenseEvaluation } from '../../../utils/jambPinActivation';
+import type { JobPinLicenseEvaluation } from '../../../utils/jobPinActivation';
 import {
   canStartJobCbtSession,
   hasUsedFreeCoreCbtTrial,
@@ -53,7 +53,7 @@ import {
 export interface JobCbtHubPageProps {
   user: UserProfile;
   onClose: () => void;
-  pinEval: PinLicenseEvaluation;
+  pinEval: JobPinLicenseEvaluation;
   onRefreshPinState: () => void;
   onOpenBuyPinPage: () => void;
   onOpenMyPinsPage: () => void;
@@ -857,7 +857,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
           </p>
         </section>
 
-        {/* Payment & Trial Status Bar (Reusing JAMB Paystack / Bank Transfer / Voucher PIN System) */}
+        {/* Payment & Trial Status Bar (Dedicated JOB Paystack / Bank Transfer / Voucher PIN System) */}
         <section
           className={`rounded-2xl border p-4 sm:p-5 shadow-sm space-y-3 ${
             pinEval.isActive
@@ -898,7 +898,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
                       : 'Free Core CBT Trial Completed — Activate PIN for Full Access'}
                   </p>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Same PIN system as JAMB: Paystack Instant Checkout, Access Bank Transfer Manual PIN, or Voucher / Scratch Card.
+                    EFADO Job Interview CBT PIN (EFADO-JOB-XXXX-XXXX): Paystack Instant Checkout, Access Bank Transfer Manual PIN, or Voucher / Scratch Card.
                   </p>
                 </div>
               </div>
@@ -1179,7 +1179,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
             </div>
 
             <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              Reuse your active EFADO JAMB / CBT PIN, or unlock immediately with{' '}
+              Activate an official EFADO Job Interview CBT PIN (<span className="font-mono font-bold">EFADO-JOB-XXXX-XXXX</span>), or unlock immediately with{' '}
               <strong>Paystack</strong>, <strong>Access Bank Transfer Manual PIN</strong>, or{' '}
               <strong>Voucher / Scratch Card</strong>.
             </p>

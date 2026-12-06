@@ -26,14 +26,14 @@ export const POST_UTME_SINGLE_PIN_PACKAGES: PostUtmeSinglePinPackage[] = [
   {
     id: 'single_season',
     priceNgn: 5000,
-    durationDays: 180,
-    label: 'Until Admission - Full Post-UTME Season',
+    durationDays: 365,
+    label: '12 Months of POST UTME Mock / Practice',
   },
   {
     id: 'bundle_30d',
     priceNgn: 1500,
     durationDays: 30,
-    label: 'JAMB + Post-UTME Bundle (30 Days)',
+    label: 'UTME + Post-UTME Bundle (30 Days)',
     isBundle: true,
     originalPriceNgn: 2000,
     savingsBadge: 'SAVE ₦500 (25% OFF)',
@@ -41,8 +41,8 @@ export const POST_UTME_SINGLE_PIN_PACKAGES: PostUtmeSinglePinPackage[] = [
   {
     id: 'bundle_season',
     priceNgn: 7500,
-    durationDays: 180,
-    label: 'JAMB + Post-UTME Full Season Bundle',
+    durationDays: 365,
+    label: 'UTME + Post-UTME 12 Months Bundle',
     isBundle: true,
     originalPriceNgn: 10000,
     savingsBadge: 'SAVE ₦2,500 (25% OFF)',
@@ -66,8 +66,14 @@ export const POST_UTME_CENTRE_PIN_PACKAGES: PostUtmeCentrePinPackage[] = [
 // Excludes O, 0, I, 1 for unambiguous reading/typing on printed vendor cards
 export const POST_UTME_PIN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-export const POST_UTME_PIN_REGEX =
+export const POST_UTME_PRIMARY_PIN_REGEX =
+  /^EFADO-POSTUTME-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
+export const POST_UTME_LEGACY_PIN_REGEX =
   /^EFADO-PUTM-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
+export const POST_UTME_PIN_REGEX =
+  /^EFADO-(POSTUTME|PUTM)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
 export const POST_UTME_PIN_ADMIN_EMAILS = new Set([
   'efado226@gmail.com',
@@ -94,6 +100,11 @@ export function normalizePostUtmePin(raw: string): string {
   if (POST_UTME_PIN_REGEX.test(cleaned)) return cleaned;
 
   const alnumOnly = cleaned.replace(/-/g, '');
+  if (alnumOnly.startsWith('EFADOPOSTUTME') && alnumOnly.length === 21) {
+    const p1 = alnumOnly.slice(13, 17);
+    const p2 = alnumOnly.slice(17, 21);
+    return `EFADO-POSTUTME-${p1}-${p2}`;
+  }
   if (alnumOnly.startsWith('EFADOPUTM') && alnumOnly.length === 17) {
     const p1 = alnumOnly.slice(9, 13);
     const p2 = alnumOnly.slice(13, 17);
@@ -115,11 +126,14 @@ export function generateSinglePostUtmePinCodeBrowser(): string {
     seg1 += POST_UTME_PIN_ALPHABET[bytes[i] % POST_UTME_PIN_ALPHABET.length];
     seg2 += POST_UTME_PIN_ALPHABET[bytes[i + 4] % POST_UTME_PIN_ALPHABET.length];
   }
-  return `EFADO-PUTM-${seg1}-${seg2}`;
+  return `EFADO-POSTUTME-${seg1}-${seg2}`;
 }
 
 export interface PostUtmePinRecord {
   pin: string;
+  pinCode?: string;
+  sector?: 'POSTUTME';
+  isUsed?: boolean;
   type: PostUtmePinType;
   priceNgn: number;
   durationDays: number;
@@ -321,7 +335,7 @@ export function findPostUtmePinPackageById(
   return null;
 }
 
-export const PAYSTACK_POST_UTME_PIN_REF_REGEX = /^EFADO-PUTM-[0-9]{4,8}-[A-Z0-9]{4,12}$/;
+export const PAYSTACK_POST_UTME_PIN_REF_REGEX = /^EFADO-(POSTUTME|PUTM)-[0-9]{4,8}-[A-Z0-9]{4,12}$/;
 
 export function generatePaystackPostUtmePinReference(): string {
   const now = new Date();
@@ -334,7 +348,7 @@ export function generatePaystackPostUtmePinReference(): string {
   for (let i = 0; i < 6; i++) {
     rand += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
-  return `EFADO-PUTM-${datePart}-${rand}`;
+  return `EFADO-POSTUTME-${datePart}-${rand}`;
 }
 
 export function normalizePostUtmeNigerianPhoneDigits(raw: string): string {

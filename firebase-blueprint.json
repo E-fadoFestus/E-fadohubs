@@ -1012,6 +1012,9 @@
       "type": "object",
       "properties": {
         "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
         "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "priceNgn": { "type": "number" },
         "durationDays": { "type": "number" },
@@ -1026,9 +1029,10 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1156,6 +1160,9 @@
       "type": "object",
       "properties": {
         "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
         "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "priceNgn": { "type": "number" },
         "durationDays": { "type": "number" },
@@ -1170,9 +1177,10 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1319,6 +1327,9 @@
       "type": "object",
       "properties": {
         "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
         "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "priceNgn": { "type": "number" },
         "durationDays": { "type": "number" },
@@ -1333,9 +1344,10 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1481,7 +1493,10 @@
       "description": "Online-verified Single, Bundle, or Centre activation PIN for EFADO Post-UTME CBT.",
       "type": "object",
       "properties": {
-        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pin": { "type": "string", "minLength": 20, "maxLength": 24 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 24 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
         "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "priceNgn": { "type": "number" },
         "durationDays": { "type": "number" },
@@ -1496,9 +1511,10 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1515,7 +1531,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 160 },
-        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 24 },
         "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "studentName": { "type": "string", "maxLength": 120 },
         "studentPhoneMasked": { "type": "string", "maxLength": 40 },
@@ -1558,7 +1574,7 @@
       "type": "object",
       "properties": {
         "reference": { "type": "string", "maxLength": 64 },
-        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "pin": { "type": ["string", "null"], "maxLength": 24 },
         "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "packageId": { "type": "string", "maxLength": 32 },
         "amountNgn": { "type": "number" },
@@ -1612,7 +1628,7 @@
       "type": "object",
       "properties": {
         "deviceId": { "type": "string", "maxLength": 128 },
-        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 24 },
         "studentName": { "type": ["string", "null"], "maxLength": 120 },
         "reason": { "type": ["string", "null"], "maxLength": 240 },
         "blockedAt": { "type": "string", "format": "date-time" },
@@ -1642,13 +1658,161 @@
       },
       "required": ["id", "userId", "examType", "schoolId", "schoolShortName", "schoolFullName", "courseId", "courseName", "scorePercent", "correctCount", "totalQuestions", "date"]
     },
+    "JobCbtPin": {
+      "title": "EFADO Job Interview CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO Job Interview & CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 19, "maxLength": 19 },
+        "pinCode": { "type": "string", "minLength": 19, "maxLength": 19 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "JobCbtPinStudent": {
+      "title": "EFADO Job Interview CBT PIN Candidate",
+      "description": "Device-bound candidate registration under a Single or Centre Job Interview CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 19, "maxLength": 19 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "JobPinPricingSettings": {
+      "title": "Job Interview CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre Job Interview PIN tiers reflected on /job-cbt/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "JobPaystackPublicConfig": {
+      "title": "Job Interview CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by Job CBT Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "JobPaystackPinOrder": {
+      "title": "Job Interview CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 Job Interview PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 19 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "JobPhonePinIndex": {
+      "title": "Job Interview Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to Job Interview Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "JobVendor": {
+      "title": "Job Interview CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from job_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "JobBlockedDevice": {
+      "title": "Job Interview CBT Blocked Device",
+      "description": "Devices blocked by Job CBT Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 19 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
     "Voucher": {
       "title": "Store Scratch Card Voucher",
       "description": "Single-use printed/CSV store voucher PIN (E-FADO-<EXAM>-XXXX-XXXX) valid once for a specific exam.",
       "type": "object",
       "properties": {
-        "code": { "type": "string", "maxLength": 21 },
-        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME"] },
+        "code": { "type": "string", "maxLength": 25 },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
         "priceNgn": { "type": "number" },
         "durationDays": { "type": "number" },
         "durationLabel": { "type": "string", "maxLength": 120 },
@@ -1663,7 +1827,7 @@
         "usedByName": { "type": ["string", "null"], "maxLength": 120 },
         "usedByPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "usedDeviceId": { "type": ["string", "null"], "maxLength": 128 },
-        "issuedPin": { "type": ["string", "null"], "maxLength": 20 },
+        "issuedPin": { "type": ["string", "null"], "maxLength": 24 },
         "blockedAt": { "type": ["string", "null"] },
         "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
       },
@@ -1675,7 +1839,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 32 },
-        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME"] },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
         "packageId": { "type": "string", "maxLength": 48 },
         "packageType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
         "packageLabel": { "type": "string", "maxLength": 120 },
@@ -1690,7 +1854,7 @@
         "proofNote": { "type": "string", "maxLength": 400 },
         "transferReference": { "type": "string", "maxLength": 32 },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
-        "issuedPin": { "type": ["string", "null"], "maxLength": 20 },
+        "issuedPin": { "type": ["string", "null"], "maxLength": 24 },
         "reviewedByEmail": { "type": ["string", "null"], "maxLength": 160 },
         "reviewedAt": { "type": ["string", "null"] },
         "rejectionReason": { "type": ["string", "null"], "maxLength": 240 },
@@ -1708,7 +1872,7 @@
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "kind": { "type": "string", "enum": ["VOUCHER_BATCH", "BANK_TRANSFER_APPROVAL"] },
-        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME"] },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
         "batchName": { "type": "string", "maxLength": 80 },
         "agentName": { "type": "string", "maxLength": 120 },
         "quantity": { "type": "number" },
@@ -1716,7 +1880,7 @@
         "commissionPerPinNgn": { "type": "number" },
         "durationDays": { "type": "number" },
         "durationLabel": { "type": "string", "maxLength": 120 },
-        "sampleCode": { "type": ["string", "null"], "maxLength": 24 },
+        "sampleCode": { "type": ["string", "null"], "maxLength": 25 },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 }
       },
@@ -2103,6 +2267,38 @@
     "/post_utme_exam_results/{resultId}": {
       "schema": "PostUtmeExamResult",
       "description": "Candidate Post-UTME CBT practice score history by school and course."
+    },
+    "/job_cbt_pins/{pinCode}": {
+      "schema": "JobCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO Job Interview CBT Single and Centre PINs."
+    },
+    "/job_cbt_pin_students/{recordId}": {
+      "schema": "JobCbtPinStudent",
+      "description": "Activated candidate slots and device bindings for EFADO Job Interview CBT PINs."
+    },
+    "/job_cbt_settings/pin_pricing": {
+      "schema": "JobPinPricingSettings",
+      "description": "Dynamic Single and Centre Job Interview PIN prices configured by Admin."
+    },
+    "/job_cbt_settings/paystack_config": {
+      "schema": "JobPaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for Job Interview CBT."
+    },
+    "/job_cbt_paystack_orders/{reference}": {
+      "schema": "JobPaystackPinOrder",
+      "description": "Idempotent Paystack Job Interview PIN purchase transactions and generated PINs."
+    },
+    "/job_cbt_phone_pins/{phoneHash}": {
+      "schema": "JobPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /job-cbt/my-pins."
+    },
+    "/job_cbt_vendors/{vendorId}": {
+      "schema": "JobVendor",
+      "description": "Authorized EFADO Job Interview CBT PIN vendors managed by Admin."
+    },
+    "/job_cbt_blocked_devices/{deviceId}": {
+      "schema": "JobBlockedDevice",
+      "description": "Blocked candidate devices locked out of Job Interview CBT PIN activation."
     },
     "/vouchers/{voucherCode}": {
       "schema": "Voucher",

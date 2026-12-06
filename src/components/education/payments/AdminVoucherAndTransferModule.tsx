@@ -66,6 +66,7 @@ const EXAM_COLLECTION_MAP: Record<
   NECO: { pinsCollection: 'neco_cbt_pins' },
   JAMB: { pinsCollection: 'jamb_cbt_pins' },
   POST_UTME: { pinsCollection: 'post_utme_cbt_pins' },
+  JOB: { pinsCollection: 'job_cbt_pins' },
 };
 
 async function loadLogoDataUrl(): Promise<string | null> {
@@ -922,7 +923,8 @@ export const AdminVoucherAndTransferModule: React.FC<AdminVoucherAndTransferModu
                 <option value="WAEC">WAEC</option>
                 <option value="NECO">NECO</option>
                 <option value="JAMB">JAMB</option>
-                <option value="POST_UTME">Post-UTME</option>
+                <option value="POST_UTME">POST UTME</option>
+                <option value="JOB">Job Interview &amp; CBT</option>
               </select>
               <select
                 value={statusFilterPending}
@@ -1202,7 +1204,8 @@ export const AdminVoucherAndTransferModule: React.FC<AdminVoucherAndTransferModu
                 <option value="WAEC">WAEC (WASSCE)</option>
                 <option value="NECO">NECO (SSCE)</option>
                 <option value="JAMB">JAMB UTME</option>
-                <option value="POST_UTME">Post-UTME</option>
+                <option value="POST_UTME">POST UTME</option>
+                <option value="JOB">Job Interview &amp; CBT</option>
               </select>
             </div>
 
@@ -1548,7 +1551,8 @@ export const AdminVoucherAndTransferModule: React.FC<AdminVoucherAndTransferModu
               <option value="WAEC">WAEC</option>
               <option value="NECO">NECO</option>
               <option value="JAMB">JAMB</option>
-              <option value="POST_UTME">Post-UTME</option>
+              <option value="POST_UTME">POST UTME</option>
+              <option value="JOB">Job Interview &amp; CBT</option>
             </select>
             <select
               value={vFilterBatch}

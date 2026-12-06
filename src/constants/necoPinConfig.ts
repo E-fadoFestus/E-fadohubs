@@ -23,8 +23,8 @@ export const NECO_SINGLE_PIN_PACKAGES: NecoSinglePinPackage[] = [
   {
     id: 'single_season',
     priceNgn: 5000,
-    durationDays: 180,
-    label: 'Until NECO Exam - Full Season',
+    durationDays: 365,
+    label: '12 Months of NECO Mock / Practice',
   },
 ];
 
@@ -97,6 +97,9 @@ export function generateSingleNecoPinCodeBrowser(): string {
 
 export interface NecoPinRecord {
   pin: string;
+  pinCode?: string;
+  sector?: 'NECO';
+  isUsed?: boolean;
   type: NecoPinType;
   priceNgn: number;
   durationDays: number;

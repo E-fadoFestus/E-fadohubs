@@ -38,6 +38,7 @@ import { registerJambPinRoutes } from './src/lib/jamb-pin-routes';
 import { registerWaecPinRoutes } from './src/lib/waec-pin-routes';
 import { registerNecoPinRoutes } from './src/lib/neco-pin-routes';
 import { registerPostUtmePinRoutes } from './src/lib/post-utme-pin-routes';
+import { registerJobPinRoutes } from './src/lib/job-pin-routes';
 import { registerPaymentVoucherRoutes } from './src/lib/payment-voucher-routes';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
@@ -480,7 +481,12 @@ registerNecoPinRoutes(app);
 registerPostUtmePinRoutes(app);
 
 // ============================================================================
-// EFADO BANK TRANSFER & STORE VOUCHER PAYMENT ROUTES (ALL 4 EXAMS)
+// EFADO JOB INTERVIEW & CBT PIN SYSTEM (ONLINE VERIFICATION & CENTRE DASHBOARD)
+// ============================================================================
+registerJobPinRoutes(app);
+
+// ============================================================================
+// EFADO BANK TRANSFER & STORE VOUCHER PAYMENT ROUTES (ALL 5 CBT SECTORS)
 // ============================================================================
 registerPaymentVoucherRoutes(app);
 

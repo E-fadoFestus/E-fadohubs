@@ -824,7 +824,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
 
                       <div className="space-y-1.5 text-xs">
                         <div>
-                          <span className="font-extrabold text-[#1E3A5F]">JAMB UTME Subjects: </span>
+                          <span className="font-extrabold text-[#1E3A5F]">UTME Subjects: </span>
                           <span className="font-semibold text-slate-700">
                             {fac.utmeSubjects.join(' · ')}
                           </span>
@@ -1127,7 +1127,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                    JAMB UTME Score (0–400)
+                    UTME Score (0–400)
                   </label>
                   <input
                     type="number"

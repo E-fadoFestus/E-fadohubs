@@ -343,7 +343,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
   const isSearching = schoolSearch.trim().length > 0;
 
-  // Cut-Off Mark + JAMB Score Calculator evaluation
+  // Cut-Off Mark + UTME Score Calculator evaluation
   const parsedJambScore = useMemo(() => {
     const num = Number(jambScoreText);
     if (!Number.isFinite(num) || jambScoreText.trim() === '') return null;
@@ -354,7 +354,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
     if (parsedJambScore === null) {
       return {
         tone: 'neutral' as const,
-        headline: 'Enter your JAMB score (0–400) to check eligibility',
+        headline: 'Enter your UTME score (0–400) to check eligibility',
         detail: `${selectedSchool.shortName} general cut-off is ${selectedSchool.generalJambCutOff}; ${selectedCourse.name} departmental target is ${selectedCourse.jambCutOff}.`,
       };
     }
@@ -371,13 +371,13 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
       return {
         tone: 'borderline' as const,
         headline: `Meets General ${selectedSchool.shortName} Cut-Off (${selectedSchool.generalJambCutOff}), Below ${selectedCourse.name} Target (${selectedCourse.jambCutOff})`,
-        detail: `You are ${selectedCourse.jambCutOff - parsedJambScore} JAMB points shy of this course's typical merit benchmark. Aim for 75%+ in Post-UTME or compare another course in ${selectedSchool.shortName}.`,
+        detail: `You are ${selectedCourse.jambCutOff - parsedJambScore} UTME points shy of this course's typical merit benchmark. Aim for 75%+ in Post-UTME or compare another course in ${selectedSchool.shortName}.`,
       };
     }
 
     return {
       tone: 'below' as const,
-      headline: `Below ${selectedSchool.shortName} Minimum JAMB Cut-Off (${selectedSchool.generalJambCutOff})`,
+      headline: `Below ${selectedSchool.shortName} Minimum UTME Cut-Off (${selectedSchool.generalJambCutOff})`,
       detail: `You need ${selectedSchool.generalJambCutOff - parsedJambScore} more points for ${selectedSchool.shortName}. Explore State Universities (150–160) or Polytechnics (140–150) above.`,
     };
   }, [parsedJambScore, selectedSchool, selectedCourse]);
@@ -585,7 +585,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 </h1>
 
                 <p className="text-sm sm:text-base font-medium text-sky-50 leading-snug max-w-2xl">
-                  After JAMB, schools do Post-UTME exam or screening. Some do CBT, some do screening
+                  After UTME, schools do Post-UTME exam or screening. Some do CBT, some do screening
                   only. It changes every year.
                 </p>
                 <p className="text-xs sm:text-sm font-normal text-emerald-100 leading-snug max-w-2xl">
@@ -1083,7 +1083,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                       : '1 Free Trial Completed — Buy or Enter a Post-UTME PIN to unlock full practice.'}
                   </p>
                   <p className="text-[11px] font-bold text-slate-600 mt-0.5">
-                    Single PIN from ₦500 • JAMB + Post-UTME Bundle ₦1,500 • Centre PIN from ₦5,000
+                    Single PIN from ₦500 • UTME + Post-UTME Bundle ₦1,500 • Centre PIN from ₦5,000
                   </p>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-emerald-100 text-[#1D6B43] text-xs font-black">
@@ -1182,7 +1182,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 {selectedSchool.yearlyPolicyNote}
               </p>
               <p className="text-xs font-bold text-[#1D6B43]">
-                Screening Format: {selectedSchool.screeningType} • General JAMB Cut-Off:{' '}
+                Screening Format: {selectedSchool.screeningType} • General UTME Cut-Off:{' '}
                 {selectedSchool.generalJambCutOff} • Duration: {selectedSchool.examDurationMinutes}{' '}
                 Minutes
               </p>
@@ -1221,7 +1221,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                   >
                     <p className="text-sm font-black text-[#1E293B] leading-snug">{course.name}</p>
                     <p className="text-[11px] font-bold text-[#1D6B43] mt-1">
-                      JAMB Cut-Off: {course.jambCutOff} • {course.faculty}
+                      UTME Cut-Off: {course.jambCutOff} • {course.faculty}
                     </p>
                     <p className="text-[11px] font-medium text-slate-600 mt-0.5">
                       CBT: {course.cbtSubjects.join(', ')}
@@ -1232,13 +1232,13 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
             </div>
           </div>
 
-          {/* STEP 4: CUT-OFF MARK + JAMB SCORE CALCULATOR */}
+          {/* STEP 4: CUT-OFF MARK + UTME SCORE CALCULATOR */}
           <div className="rounded-xl border border-slate-200 bg-[#F4F7FA] p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Calculator className="w-5 h-5 text-[#2E4F9E]" />
                 <h3 className="text-sm sm:text-base font-extrabold text-[#1E3A5F]">
-                  Cut-Off Mark &amp; JAMB Score Calculator ({selectedSchool.shortName})
+                  Cut-Off Mark &amp; UTME Score Calculator ({selectedSchool.shortName})
                 </h3>
               </div>
               <span className="text-xs font-extrabold text-[#1D6B43]">
@@ -1249,7 +1249,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
               <div className="sm:col-span-4">
                 <label className="block text-xs font-extrabold text-[#1E3A5F] mb-1">
-                  Enter Your JAMB Score (0–400)
+                  Enter Your UTME Score (0–400)
                 </label>
                 <input
                   type="number"
@@ -1412,17 +1412,17 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           </div>
         </section>
 
-        {/* STEP 4: JAMB + POST-UTME BUNDLE (CHEAPER THAN BUYING ALONE) */}
+        {/* STEP 4: UTME + POST-UTME BUNDLE (CHEAPER THAN BUYING ALONE) */}
         <section className="rounded-2xl border-2 border-[#B8962E]/70 bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] p-5 sm:p-6 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg sm:text-xl font-black text-[#78350F] flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-[#B8962E]" />
-                <span>JAMB + Post-UTME Bundle (Cheaper Than Buying Alone)</span>
+                <span>UTME + Post-UTME Bundle (Cheaper Than Buying Alone)</span>
               </h2>
               <p className="text-xs font-semibold text-amber-900 mt-0.5">
-                Save 25% instantly when you combine JAMB CBT &amp; Post-UTME Screening access on one
-                EFADO PIN.
+                Save 25% instantly on POST UTME Screening CBT &amp; all 36 school banks on one
+                EFADO POST UTME PIN.
               </p>
             </div>
           </div>
@@ -1453,7 +1453,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                   </div>
                   <p className="text-sm font-black text-[#1E293B] mt-1">{pkg.label}</p>
                   <p className="text-xs font-medium text-slate-600 mt-0.5">
-                    Includes all JAMB subjects + {POST_UTME_SCHOOLS.length} Post-UTME schools +
+                    Includes all UTME screening subjects + {POST_UTME_SCHOOLS.length} Post-UTME schools +
                     2020–2025 Past Questions
                   </p>
                 </div>

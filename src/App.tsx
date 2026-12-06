@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { 
@@ -27,7 +27,6 @@ import {
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
-  signInAnonymously,
   updateProfile, 
   sendEmailVerification 
 } from 'firebase/auth';
@@ -70,6 +69,9 @@ import { PostUtmeBuyPinPage } from './components/education/post-utme/PostUtmeBuy
 import { PostUtmeMyPinsPage } from './components/education/post-utme/PostUtmeMyPinsPage';
 import { PostUtmeEnterPinModal } from './components/education/post-utme/PostUtmePinModals';
 import type { PostUtmeAdminControlSection } from './constants/postUtmePinConfig';
+import { JobBuyPinPage } from './components/education/job-cbt/JobBuyPinPage';
+import { JobMyPinsPage } from './components/education/job-cbt/JobMyPinsPage';
+import { JobEnterPinModal } from './components/education/job-cbt/JobPinModals';
 import { VerticalHubsPage } from './components/VerticalHubsPage';
 import { UniversalHubPage } from './components/UniversalHubPage';
 import { HUBS, getHubBySlug } from './config/hubs';
@@ -87,6 +89,12 @@ import { EfadoMining } from './components/EfadoMining';
 import { EfadoAdvertisingHub } from './components/EfadoAdvertisingHub';
 import { PublicAdvertPage } from './components/PublicAdvertPage';
 import { EfadoCosmicWelcome } from './components/EfadoCosmicWelcome';
+import { CompleteProfileModal } from './components/CompleteProfileModal';
+import {
+  resolveOrCreateUserProfile,
+  saveCompletedUserProfile,
+  profileNeedsCompletion
+} from './utils/userProfileSync';
 import { EfadoIntelligenceFeed } from './components/EfadoIntelligenceFeed';
 import { UserGuideModal } from './components/UserGuideModal';
 import { LegalHub } from './components/LegalHub';
@@ -395,15 +403,54 @@ function AppContent() {
   // Super Admin login states
   const [loginMode, setLoginMode] = useState<'STANDARD' | 'CEO'>('STANDARD');
   
-  // Standard User email-based auth states (for fallback logins on WhatsApp / webview / custom domain errors)
+  // Standard User email-based auth & post-login destination routing states
   const [standardEmailMode, setStandardEmailMode] = useState<'GOOGLE' | 'EMAIL_LOGIN' | 'EMAIL_REGISTER'>('GOOGLE');
-  const [quickNameOrPhone, setQuickNameOrPhone] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [standardEmail, setStandardEmail] = useState('');
   const [standardPassword, setStandardPassword] = useState('');
   const [standardDisplayName, setStandardDisplayName] = useState('');
   const [standardRegisterSuccess, setStandardRegisterSuccess] = useState<string | null>(null);
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
+
+  const PENDING_DEST_KEY = 'efado_pending_destination';
+  const PENDING_DEST_LABEL_KEY = 'efado_pending_destination_label';
+  const pendingDestinationRef = useRef<string | null>(
+    (() => {
+      try {
+        return sessionStorage.getItem(PENDING_DEST_KEY);
+      } catch {
+        return null;
+      }
+    })()
+  );
+  const [pendingDestinationLabel, setPendingDestinationLabel] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(PENDING_DEST_LABEL_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const loginTriggeredInSessionRef = useRef<boolean>(false);
+  const postLoginHandledForUidRef = useRef<string | null>(null);
+  const [showCompleteProfileModal, setShowCompleteProfileModal] = useState(false);
+
+  const setPendingDestination = (dest: string | null, label?: string | null) => {
+    pendingDestinationRef.current = dest;
+    setPendingDestinationLabel(dest ? label || null : null);
+    try {
+      if (dest) {
+        sessionStorage.setItem(PENDING_DEST_KEY, dest);
+        if (label) {
+          sessionStorage.setItem(PENDING_DEST_LABEL_KEY, label);
+        } else {
+          sessionStorage.removeItem(PENDING_DEST_LABEL_KEY);
+        }
+      } else {
+        sessionStorage.removeItem(PENDING_DEST_KEY);
+        sessionStorage.removeItem(PENDING_DEST_LABEL_KEY);
+      }
+    } catch {}
+  };
 
   // Progressive Web App (PWA) Installation, Connectivity, and iOS State Guides
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -741,6 +788,28 @@ function AppContent() {
     phone: string;
     schoolScope?: { id: string; shortName: string; fullName: string } | null;
   }>({ isOpen: false, pin: '', name: '', phone: '', schoolScope: null });
+
+  const [showJobBuyPinPage, setShowJobBuyPinPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/job-cbt/buy-pin';
+    } catch {
+      return false;
+    }
+  });
+  const [showJobMyPinsPage, setShowJobMyPinsPage] = useState<boolean>(() => {
+    try {
+      return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/job-cbt/my-pins';
+    } catch {
+      return false;
+    }
+  });
+  const [jobMyPinsPrefillPhone, setJobMyPinsPrefillPhone] = useState<string>('');
+  const [jobActivateModalState, setJobActivateModalState] = useState<{
+    isOpen: boolean;
+    pin: string;
+    name: string;
+    phone: string;
+  }>({ isOpen: false, pin: '', name: '', phone: '' });
 
   const openEducationHubWithSection = (sectionId?: string) => {
     setEduSectionId(sectionId);
@@ -1211,30 +1280,17 @@ function AppContent() {
           const token = await result.user.getIdToken().catch(() => '');
           if (token) localStorage.setItem('efado_token', token);
           localStorage.setItem('efado_user_session_exists', 'true');
-          
-          const baseProfile: UserProfile = {
-            uid: result.user.uid,
-            email: result.user.email || '',
-            displayName: result.user.displayName || result.user.email?.split('@')[0] || 'EFADO Member',
-            photoURL: result.user.photoURL || '',
-            playerWallet: 0,
-            depositWallet: 0,
-            cashOutWallet: 0,
-            miningWallet: 0,
-            miningProgress: { stage: 'E', collectedInStage: 0 },
-            role: result.user.email === 'efado226@gmail.com' || result.user.email === 'efadofestus@gmail.com' ? 'admin' : 'player',
-            createdAt: new Date().toISOString(),
-            hasReceivedSignupBonus: false
-          };
-          setUser(baseProfile);
-          localStorage.setItem('efado_cached_user', JSON.stringify(baseProfile));
+          loginTriggeredInSessionRef.current = true;
+          const resolved = await resolveOrCreateUserProfile(result.user);
+          setUser(resolved.profile);
+          localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
           setLoading(false);
         }
       })
       .catch((e: any) => {
         console.error('Redirect login error:', e);
         if (e?.code === 'auth/unauthorized-domain') {
-          const currentHost = window.location.hostname;
+          const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'domain';
           setError(
             `This domain (${currentHost}) is not authorized in your Firebase Project. Please add "${currentHost}" and "www.e-fado.com" to the "Authorized domains" list under Authentication -> Settings -> Authorized domains in your Firebase Console.`
           );
@@ -1252,6 +1308,7 @@ function AppContent() {
     let unsubAdmin: (() => void) | null = null;
     let unsubAds: (() => void) | null = null;
     let unsubPockets: (() => void)[] = [];
+    let authEpoch = 0;
 
     const cleanupFirestore = () => {
       if (unsubUser) { unsubUser(); unsubUser = null; }
@@ -1265,7 +1322,9 @@ function AppContent() {
       }
     };
 
-    const unsubscribe = auth.onAuthStateChanged((firebaseUser) => {
+    const unsubscribe = auth.onAuthStateChanged(async (firebaseUser) => {
+      authEpoch += 1;
+      const currentEpoch = authEpoch;
       // Always cleanup previous Firestore listeners before registering new ones
       cleanupFirestore();
 
@@ -1275,23 +1334,53 @@ function AppContent() {
         }).catch(err => console.warn('Token caching notice:', err));
         localStorage.setItem('efado_user_session_exists', 'true');
 
-        const userRef = doc(db, 'users', firebaseUser.uid);
-        const livePockets: Record<string, number> = {};
+        const preferredName = standardDisplayName.trim() || undefined;
+        const resolved = await resolveOrCreateUserProfile(firebaseUser, preferredName);
+        if (currentEpoch !== authEpoch) return;
+
+        const targetUid = resolved.canonicalUid;
+        const userRef = doc(db, 'users', targetUid);
+        const livePockets: Record<string, number> = { ...(resolved.profile.walletPockets || {}) };
         ACTIVE_WALLET_CURRENCIES.forEach((c) => {
-          livePockets[c.code] = 0;
+          if (livePockets[c.code] === undefined) livePockets[c.code] = 0;
         });
+
+        setUser(resolved.profile);
+        localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
+        setLoading(false);
+
+        const storedPending = (() => {
+          try {
+            return sessionStorage.getItem(PENDING_DEST_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        const shouldRunPostLogin =
+          (loginTriggeredInSessionRef.current || Boolean(storedPending)) &&
+          postLoginHandledForUidRef.current !== targetUid;
+
+        if (shouldRunPostLogin) {
+          postLoginHandledForUidRef.current = targetUid;
+          loginTriggeredInSessionRef.current = false;
+          if (profileNeedsCompletion(resolved.profile)) {
+            setShowCompleteProfileModal(true);
+          } else {
+            applyPostLoginDestination();
+          }
+        }
 
         // Subscribe to all 9 canonical currency pockets: wallets/{uid}/{currency}/depositWallet
         unsubPockets = ACTIVE_WALLET_CURRENCIES.map((cur) =>
           onSnapshot(
-            doc(db, 'wallets', firebaseUser.uid, cur.code, 'depositWallet'),
+            doc(db, 'wallets', targetUid, cur.code, 'depositWallet'),
             (snap) => {
               const bal = snap.exists()
                 ? Number(snap.data()?.balance ?? snap.data()?.depositWallet ?? 0) || 0
                 : 0;
               livePockets[cur.code] = bal;
               setUser((prev) => {
-                if (!prev || prev.uid !== firebaseUser.uid) return prev;
+                if (!prev || prev.uid !== targetUid) return prev;
                 const nextPockets = { ...(prev.walletPockets || {}), ...livePockets };
                 const merged: UserProfile = {
                   ...prev,
@@ -1306,64 +1395,22 @@ function AppContent() {
           )
         );
         
-        // Listen for user profile changes
-        unsubUser = onSnapshot(userRef, async (snapshot) => {
+        // Listen for canonical user profile changes (never overwrites existing profiles)
+        unsubUser = onSnapshot(userRef, (snapshot) => {
           if (snapshot.exists()) {
             const rawData = snapshot.data() as UserProfile;
             const profileData: UserProfile = {
               ...rawData,
+              uid: targetUid,
               walletPockets: { ...livePockets },
               depositWallet: livePockets.NGN ?? 0
             };
             setUser(profileData);
             localStorage.setItem('efado_cached_user', JSON.stringify(profileData));
-          } else {
-            // Create initial user profile
-            const newUser: UserProfile = {
-              uid: firebaseUser.uid,
-              email: firebaseUser.email || '',
-              displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'EFADO Member',
-              photoURL: firebaseUser.photoURL || '',
-              playerWallet: 0, // No starting bonus until first deposit
-              depositWallet: livePockets.NGN ?? 0,
-              cashOutWallet: 0,
-              miningWallet: 0,
-              walletPockets: { ...livePockets },
-              miningProgress: { stage: 'E', collectedInStage: 0 },
-              role: firebaseUser.email === 'efado226@gmail.com' || firebaseUser.email === 'efadofestus@gmail.com' ? 'admin' : 'player',
-              createdAt: new Date().toISOString(),
-              hasReceivedSignupBonus: false
-            };
-            
-            try {
-              await setDoc(userRef, newUser, { merge: true });
-            } catch (e) {
-              console.warn('Initial user profile write notice:', e);
-            }
-            
-            setUser(newUser);
-            localStorage.setItem('efado_cached_user', JSON.stringify(newUser));
           }
           setLoading(false);
         }, (e) => {
           console.warn("Firestore snapshot notice on user profile:", e);
-          const fallbackUser: UserProfile = {
-            uid: firebaseUser.uid,
-            email: firebaseUser.email || '',
-            displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'EFADO Member',
-            photoURL: firebaseUser.photoURL || '',
-            playerWallet: 0,
-            depositWallet: livePockets.NGN ?? 0,
-            cashOutWallet: 0,
-            miningWallet: 0,
-            walletPockets: { ...livePockets },
-            miningProgress: { stage: 'E', collectedInStage: 0 },
-            role: firebaseUser.email === 'efado226@gmail.com' || firebaseUser.email === 'efadofestus@gmail.com' ? 'admin' : 'player',
-            createdAt: new Date().toISOString(),
-            hasReceivedSignupBonus: false
-          };
-          setUser(fallbackUser);
-          localStorage.setItem('efado_cached_user', JSON.stringify(fallbackUser));
           setLoading(false);
         });
 
@@ -1991,6 +2038,50 @@ function AppContent() {
         setAdminRouteSection(null);
         setShowBuyPinPage(false);
         setShowMyPinsPage(false);
+        setShowJobBuyPinPage(false);
+        setShowJobMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/job-cbt/buy-pin') {
+        setShowJobBuyPinPage(true);
+        setShowJobMyPinsPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
+        setShowEducationHub(false);
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        return;
+      }
+      if (cleanRoutePath === '/job-cbt/my-pins') {
+        setShowJobMyPinsPage(true);
+        setShowJobBuyPinPage(false);
+        setPostUtmeAdminRouteSection(null);
+        setShowPostUtmeBuyPinPage(false);
+        setShowPostUtmeMyPinsPage(false);
+        setNecoAdminRouteSection(null);
+        setShowNecoBuyPinPage(false);
+        setShowNecoMyPinsPage(false);
+        setWaecAdminRouteSection(null);
+        setShowWaecBuyPinPage(false);
+        setShowWaecMyPinsPage(false);
+        setAdminRouteSection(null);
+        setShowBuyPinPage(false);
+        setShowMyPinsPage(false);
         setShowEducationHub(false);
         setVerticalHubSlug(null);
         setHubItemId(null);
@@ -2009,6 +2100,16 @@ function AppContent() {
       setPostUtmeAdminRouteSection(null);
       setShowPostUtmeBuyPinPage(false);
       setShowPostUtmeMyPinsPage(false);
+      setShowJobBuyPinPage(false);
+      setShowJobMyPinsPage(false);
+
+      if (cleanRoutePath === '/dashboard') {
+        setVerticalHubSlug(null);
+        setHubItemId(null);
+        setShowVerticalHubsDirectory(false);
+        setActiveHub('DASHBOARD');
+        return;
+      }
 
       // Check for hubs directory: /hubs or #hubs
       if (pathname === '/hubs' || pathname === '/vertical-hubs' || pathname === 'hubs' || rawHash === 'hubs' || rawHash === '/hubs') {
@@ -2077,12 +2178,50 @@ function AppContent() {
     };
   }, [location.pathname, location.hash, location.search]);
 
-  const handleLogin = async () => {
+  const applyPostLoginDestination = () => {
+    let dest = pendingDestinationRef.current;
+    if (!dest) {
+      try {
+        dest = sessionStorage.getItem(PENDING_DEST_KEY);
+      } catch {
+        dest = null;
+      }
+    }
+    setPendingDestination(null);
+
+    if (dest && dest.startsWith('/hub/')) {
+      navigateToVerticalHub(dest);
+      return;
+    }
+
+    if (dest) {
+      const matched = getHubBySlug(dest);
+      if (matched) {
+        navigateToVerticalHub(matched.slug);
+        return;
+      }
+    }
+
+    setVerticalHubSlug(null);
+    setHubItemId(null);
+    setShowVerticalHubsDirectory(false);
+    setShowEducationHub(false);
+    setActiveHub('DASHBOARD');
+    navigate('/dashboard', { replace: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLogin = async (options?: { preservePendingDestination?: boolean }) => {
     setError(null);
+    if (!options?.preservePendingDestination) {
+      setPendingDestination(null);
+    }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setError('You are offline. Connect to internet to Activate PIN, Register, or Login.');
       return;
     }
+    loginTriggeredInSessionRef.current = true;
+    postLoginHandledForUidRef.current = null;
     setLoading(true);
     try {
       console.log('Initiating secure Google connection...');
@@ -2091,158 +2230,78 @@ function AppContent() {
         const token = await userCred.user.getIdToken().catch(() => '');
         if (token) localStorage.setItem('efado_token', token);
         localStorage.setItem('efado_user_session_exists', 'true');
-
-        const baseProfile: UserProfile = {
-          uid: userCred.user.uid,
-          email: userCred.user.email || '',
-          displayName: userCred.user.displayName || userCred.user.email?.split('@')[0] || 'EFADO Member',
-          photoURL: userCred.user.photoURL || '',
-          playerWallet: 0,
-          depositWallet: 0,
-          cashOutWallet: 0,
-          miningWallet: 0,
-          miningProgress: { stage: 'E', collectedInStage: 0 },
-          role: userCred.user.email === 'efado226@gmail.com' || userCred.user.email === 'efadofestus@gmail.com' ? 'admin' : 'player',
-          createdAt: new Date().toISOString(),
-          hasReceivedSignupBonus: false
-        };
-        setUser(baseProfile);
-        localStorage.setItem('efado_cached_user', JSON.stringify(baseProfile));
+        const resolved = await resolveOrCreateUserProfile(userCred.user);
+        setUser(resolved.profile);
+        localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
+        if (postLoginHandledForUidRef.current !== resolved.canonicalUid) {
+          postLoginHandledForUidRef.current = resolved.canonicalUid;
+          loginTriggeredInSessionRef.current = false;
+          if (profileNeedsCompletion(resolved.profile)) {
+            setShowCompleteProfileModal(true);
+          } else {
+            applyPostLoginDestination();
+          }
+        }
       }
       setLoading(false);
     } catch (e: any) {
       setLoading(false);
       console.error('Google login error details:', e);
-      if (e?.code === 'auth/unauthorized-domain') {
+      if (e?.code === 'auth/cancelled-popup-request' || e?.code === 'auth/popup-closed-by-user') {
+        loginTriggeredInSessionRef.current = false;
+        setPendingDestination(null);
+        setError(null);
+        return;
+      }
+      if (e?.code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch {
+          setError('Pop-up was blocked by your browser settings. Please allow pop-ups or use Email Sign In below.');
+        }
+      } else if (e?.code === 'auth/unauthorized-domain') {
         const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'domain';
         setError(
-          `Domain "${currentHost}" needs to be added in Firebase Console (Authentication > Settings > Authorized domains). You can also connect instantly with 1-Tap Fast Access above!`
+          `Domain "${currentHost}" needs to be added in Firebase Console (Authentication > Settings > Authorized domains), or use Email Sign In below.`
         );
-      } else if (e?.code === 'auth/popup-blocked') {
-        setError(
-          'Pop-up was blocked by your browser settings. Please use the 1-Tap Fast Access button above, or enable pop-ups in your browser settings.'
-        );
-      } else if (e?.code === 'auth/cancelled-popup-request' || e?.code === 'auth/popup-closed-by-user') {
-        // User intentionally cancelled the popup
-        setError(null);
       } else if (isInAppBrowser) {
         setError(
-          'Google blocks logins inside in-app browsers like WhatsApp. Please enter your name or phone above for 1-Tap Fast Access!'
+          'Google blocks logins inside in-app browsers like WhatsApp. Please use Email Sign In below or open in Chrome/Safari.'
         );
       } else if (e?.message) {
-        setError(`Login failed: ${e.message}. You can use 1-Tap Fast Access above to connect immediately!`);
+        setError(`Login failed: ${e.message}. Please try again or use Email Sign In.`);
       } else {
-        setError('Login failed. Please use 1-Tap Fast Access to connect immediately.');
+        setError('Login failed. Please try again or use Email Sign In.');
       }
     }
   };
 
-  const handleQuickEntrance = async (customNameOrPhone?: string) => {
-    setError(null);
-    setLoading(true);
-    try {
-      const rawInput = (typeof customNameOrPhone === 'string' ? customNameOrPhone : quickNameOrPhone || '').trim();
-      
-      // Stable device patron identifier for continuous persistent session
-      let storedPatronId = localStorage.getItem('efado_device_patron_id');
-      if (!storedPatronId) {
-        storedPatronId = `patron_${Date.now().toString(36)}_${Math.floor(1000 + Math.random() * 9000)}`;
-        localStorage.setItem('efado_device_patron_id', storedPatronId);
-      }
-      
-      const isPhoneInput = /^[0-9+() -]{7,15}$/.test(rawInput);
-      const cleanId = isPhoneInput ? rawInput.replace(/[^0-9]/g, '') : storedPatronId;
-      const patronEmail = `patron_${cleanId.toLowerCase()}@e-fado.com`;
-      const patronPassword = `EFADO_Patron_2026_${cleanId.slice(-4) || '9999'}!`;
-      const finalDisplayName = rawInput || (isPhoneInput ? `Patron (${rawInput})` : `EFADO Patron #${cleanId.slice(-4)}`);
+  const handleWelcomeHubCardConnect = async (destinationRoute: string, hubName: string) => {
+    setPendingDestination(destinationRoute, hubName);
+    await handleLogin({ preservePendingDestination: true });
+  };
 
-      let authUser = auth.currentUser;
-
-      if (!authUser) {
-        // First try signing in with deterministic credentials
-        try {
-          const cred = await signInWithEmailAndPassword(auth, patronEmail, patronPassword);
-          authUser = cred.user;
-        } catch (signInErr: any) {
-          // If not registered yet, create the user
-          try {
-            const cred = await createUserWithEmailAndPassword(auth, patronEmail, patronPassword);
-            authUser = cred.user;
-          } catch (createErr: any) {
-            // Fallback to anonymous auth if email exists or fails
-            try {
-              const anonCred = await signInAnonymously(auth);
-              authUser = anonCred.user;
-            } catch (anonErr) {
-              console.warn('Anonymous fallback auth note:', anonErr);
-            }
-          }
-        }
-      }
-
-      if (authUser) {
-        // Update Auth Profile display name
-        await updateProfile(authUser, { displayName: finalDisplayName }).catch(() => {});
-        
-        const userRef = doc(db, 'users', authUser.uid);
-        const userSnap = await getDoc(userRef).catch(() => null);
-        
-        if (!userSnap || !userSnap.exists()) {
-          const newUserProfile: UserProfile = {
-            uid: authUser.uid,
-            email: authUser.email || patronEmail,
-            displayName: finalDisplayName,
-            phoneNumber: isPhoneInput ? rawInput : '',
-            playerWallet: 0,
-            depositWallet: 0,
-            cashOutWallet: 0,
-            miningWallet: 0,
-            miningProgress: { stage: 'E', collectedInStage: 0 },
-            role: 'player', // Real player profile with full patronage capabilities!
-            createdAt: new Date().toISOString(),
-            hasReceivedSignupBonus: false
+  const renderCompleteProfileModal = () => {
+    if (!user || !showCompleteProfileModal) return null;
+    return (
+      <CompleteProfileModal
+        isOpen={showCompleteProfileModal}
+        user={user}
+        pendingDestinationLabel={pendingDestinationLabel}
+        onSave={async (updates) => {
+          const patch = await saveCompletedUserProfile(user.uid, updates);
+          const updatedUser: UserProfile = {
+            ...user,
+            ...patch
           };
-          await setDoc(userRef, newUserProfile, { merge: true }).catch(err => {
-            console.warn('Firestore user profile write note:', err);
-          });
-          setUser(newUserProfile);
-        } else {
-          const existingData = userSnap.data() as UserProfile;
-          if (rawInput && (!existingData.displayName || existingData.displayName.includes('Visitor') || existingData.displayName.includes('Guest'))) {
-            await updateDoc(userRef, { displayName: finalDisplayName }).catch(() => {});
-            setUser({ ...existingData, displayName: finalDisplayName });
-          } else {
-            setUser(existingData);
-          }
-        }
-        
-        localStorage.setItem('efado_user_session_exists', 'true');
-        setLoading(false);
-      } else {
-        // Resilient local user session if offline
-        const fallbackUid = `offline_${storedPatronId}`;
-        const localUser: UserProfile = {
-          uid: fallbackUid,
-          email: patronEmail,
-          displayName: finalDisplayName,
-          phoneNumber: isPhoneInput ? rawInput : '',
-          playerWallet: 0,
-          depositWallet: 0,
-          cashOutWallet: 0,
-          miningWallet: 0,
-          miningProgress: { stage: 'E', collectedInStage: 0 },
-          role: 'player',
-          createdAt: new Date().toISOString(),
-          hasReceivedSignupBonus: false
-        };
-        setUser(localUser);
-        setLoading(false);
-      }
-    } catch (error: any) {
-      console.error('Quick entrance error:', error);
-      setError(`Quick connection encountered an issue: ${error.message || error}. Please try again.`);
-      setLoading(false);
-    }
+          setUser(updatedUser);
+          localStorage.setItem('efado_cached_user', JSON.stringify(updatedUser));
+          setShowCompleteProfileModal(false);
+          applyPostLoginDestination();
+        }}
+      />
+    );
   };
 
   const handleStandardEmailLogin = async (e: React.FormEvent) => {
@@ -2256,15 +2315,32 @@ function AppContent() {
       setError('Please enter both email and password.');
       return;
     }
+    loginTriggeredInSessionRef.current = true;
+    postLoginHandledForUidRef.current = null;
     setLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, standardEmail, standardPassword);
+      const cred = await signInWithEmailAndPassword(auth, standardEmail, standardPassword);
+      if (cred?.user) {
+        const resolved = await resolveOrCreateUserProfile(cred.user);
+        setUser(resolved.profile);
+        localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
+        if (postLoginHandledForUidRef.current !== resolved.canonicalUid) {
+          postLoginHandledForUidRef.current = resolved.canonicalUid;
+          loginTriggeredInSessionRef.current = false;
+          if (profileNeedsCompletion(resolved.profile)) {
+            setShowCompleteProfileModal(true);
+          } else {
+            applyPostLoginDestination();
+          }
+        }
+      }
       setLoading(false);
     } catch (e: any) {
+      loginTriggeredInSessionRef.current = false;
       setLoading(false);
       console.error('Email login error:', e);
       if (e?.code === 'auth/invalid-credential' || e?.code === 'auth/wrong-password' || e?.code === 'auth/user-not-found') {
-        setError('Incorrect email or password. Please verify your credentials or register a new account.');
+        setError('Incorrect email or password. Please verify your credentials or create a new account.');
       } else if (e?.code === 'auth/invalid-email') {
         setError('Invalid email address format.');
       } else if (e?.message) {
@@ -2291,35 +2367,35 @@ function AppContent() {
       setError('Password must be at least 6 characters.');
       return;
     }
+    loginTriggeredInSessionRef.current = true;
+    postLoginHandledForUidRef.current = null;
     setLoading(true);
     try {
       const cred = await createUserWithEmailAndPassword(auth, standardEmail, standardPassword);
       if (cred.user) {
-        // Send verification email in background without blocking login
         sendEmailVerification(cred.user).catch(() => {});
         await updateProfile(cred.user, {
-          displayName: standardDisplayName
-        });
-        
-        const userRef = doc(db, 'users', cred.user.uid);
-        const newUser: UserProfile = {
-          uid: cred.user.uid,
-          email: cred.user.email || '',
-          displayName: standardDisplayName,
-          playerWallet: 0,
-          depositWallet: 0,
-          cashOutWallet: 0,
-          miningWallet: 0,
-          miningProgress: { stage: 'E', collectedInStage: 0 },
-          role: cred.user.email === 'efado226@gmail.com' || cred.user.email === 'efadofestus@gmail.com' ? 'admin' : 'player',
-          createdAt: new Date().toISOString(),
-          hasReceivedSignupBonus: false
-        };
-        await setDoc(userRef, newUser);
+          displayName: standardDisplayName.trim()
+        }).catch(() => {});
+
+        const resolved = await resolveOrCreateUserProfile(cred.user, standardDisplayName.trim());
+        setUser(resolved.profile);
+        localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
         setStandardRegisterSuccess('Account created successfully! Welcome to EFADO.');
+
+        if (postLoginHandledForUidRef.current !== resolved.canonicalUid) {
+          postLoginHandledForUidRef.current = resolved.canonicalUid;
+          loginTriggeredInSessionRef.current = false;
+          if (profileNeedsCompletion(resolved.profile)) {
+            setShowCompleteProfileModal(true);
+          } else {
+            applyPostLoginDestination();
+          }
+        }
       }
       setLoading(false);
     } catch (e: any) {
+      loginTriggeredInSessionRef.current = false;
       setLoading(false);
       console.error('Email registration error:', e);
       if (e?.code === 'auth/email-already-in-use') {
@@ -2540,7 +2616,15 @@ function AppContent() {
     localStorage.removeItem('efado_token');
     localStorage.removeItem('efado_cached_user');
     localStorage.removeItem('efado_user_session_exists');
+    setPendingDestination(null);
+    loginTriggeredInSessionRef.current = false;
+    postLoginHandledForUidRef.current = null;
+    setShowCompleteProfileModal(false);
+    setVerticalHubSlug(null);
+    setHubItemId(null);
+    setShowVerticalHubsDirectory(false);
     setUser(null);
+    navigate('/', { replace: true });
     signOut(auth);
   };
 
@@ -3092,7 +3176,7 @@ function AppContent() {
           onNavigateHub={navigateToVerticalHub}
           onNavigateHome={handleNavigateHome}
           onOpenCashier={(tab) => openWalletWithTab(tab || 'overview')}
-          onLogin={handleLogin}
+          onLogin={() => handleLogin()}
           onResult={(winAmount, gameId, stake) => {
             const mult = stake > 0 ? winAmount / stake : 0;
             onResult(mult, stake, gameId as any, winAmount);
@@ -3136,6 +3220,7 @@ function AppContent() {
           }}
         />
         {renderWalletModal()}
+        {renderCompleteProfileModal()}
       </>
     );
   }
@@ -3604,6 +3689,103 @@ function AppContent() {
     );
   }
 
+  if (showJobBuyPinPage) {
+    return (
+      <>
+        <JobBuyPinPage
+          onBack={() => {
+            setShowJobBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenMyPins={(prefillPhone) => {
+            if (prefillPhone) setJobMyPinsPrefillPhone(prefillPhone);
+            setShowJobBuyPinPage(false);
+            setShowJobMyPinsPage(true);
+            navigate('/job-cbt/my-pins');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setJobActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          onOpenNexusConnect={() => {
+            setShowJobBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('nexus-hub', false, 'connect');
+          }}
+          defaultName={user?.fullName || user?.displayName || ''}
+        />
+        <JobEnterPinModal
+          isOpen={jobActivateModalState.isOpen}
+          onClose={() => setJobActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setJobActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowJobBuyPinPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setJobActivateModalState((prev) => ({ ...prev, isOpen: false }));
+          }}
+          initialPin={jobActivateModalState.pin}
+          initialName={jobActivateModalState.name}
+          initialPhone={jobActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
+  if (showJobMyPinsPage) {
+    return (
+      <>
+        <JobMyPinsPage
+          onBack={() => {
+            setShowJobMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setShowJobMyPinsPage(false);
+            setShowJobBuyPinPage(true);
+            navigate('/job-cbt/buy-pin');
+          }}
+          onActivatePinNow={(pin, name, phone) => {
+            setJobActivateModalState({
+              isOpen: true,
+              pin,
+              name: name || '',
+              phone: phone || '',
+            });
+          }}
+          initialPhone={jobMyPinsPrefillPhone}
+        />
+        <JobEnterPinModal
+          isOpen={jobActivateModalState.isOpen}
+          onClose={() => setJobActivateModalState((prev) => ({ ...prev, isOpen: false }))}
+          onActivated={() => {
+            setJobActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowJobMyPinsPage(false);
+            setShowEducationHub(false);
+            navigateToVerticalHub('education');
+          }}
+          onOpenBuyPin={() => {
+            setJobActivateModalState((prev) => ({ ...prev, isOpen: false }));
+            setShowJobMyPinsPage(false);
+            setShowJobBuyPinPage(true);
+            navigate('/job-cbt/buy-pin');
+          }}
+          initialPin={jobActivateModalState.pin}
+          initialName={jobActivateModalState.name}
+          initialPhone={jobActivateModalState.phone}
+        />
+      </>
+    );
+  }
+
   if (!user && showEducationHub) {
     const offlinePracticeGuest: UserProfile = {
       uid: 'offline_jamb_student',
@@ -3690,6 +3872,16 @@ function AppContent() {
           setShowPostUtmeMyPinsPage(true);
           navigate('/post-utme/my-pins');
         }}
+        onOpenJobBuyPinPage={() => {
+          setShowEducationHub(false);
+          setShowJobBuyPinPage(true);
+          navigate('/job-cbt/buy-pin');
+        }}
+        onOpenJobMyPinsPage={() => {
+          setShowEducationHub(false);
+          setShowJobMyPinsPage(true);
+          navigate('/job-cbt/my-pins');
+        }}
       />
     );
   }
@@ -3697,17 +3889,8 @@ function AppContent() {
   if (!user && !DEVELOPMENT_MODE) {
     return (
       <EfadoCosmicWelcome
-        onQuickConnect={async (targetHub?: string, customNameOrPhone?: string) => {
-          await handleQuickEntrance(customNameOrPhone);
-          if (targetHub) {
-            if (targetHub === 'EDUCATION') {
-              navigateToVerticalHub('education');
-            } else {
-              setActiveHub(targetHub as any);
-            }
-          }
-        }}
-        onGoogleConnect={handleLogin}
+        onHubCardConnect={handleWelcomeHubCardConnect}
+        onGoogleConnect={() => handleLogin({ preservePendingDestination: false })}
         onRedirectGoogleConnect={async () => {
           setError(null);
           try {
@@ -3716,6 +3899,10 @@ function AppContent() {
           } catch (e: any) {
             setError(`Redirect Connection failed: ${e.message || e}`);
           }
+        }}
+        onEmailSignInOpen={() => {
+          setPendingDestination(null);
+          setStandardRegisterSuccess(null);
         }}
         onEmailLogin={handleStandardEmailLogin}
         onEmailRegister={handleStandardEmailRegister}
@@ -4313,17 +4500,44 @@ function AppContent() {
 
                 {/* Private Account Summary Banner */}
                 <div className="p-5 sm:p-6 bg-slate-900/90 border border-emerald-500/25 rounded-2xl shadow-lg">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                    <div className="w-11 h-11 bg-emerald-950/80 rounded-xl border border-emerald-500/30 flex items-center justify-center shrink-0">
-                      <Lock className="w-5 h-5 text-emerald-400" />
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-4">
+                      {user.photoURL ? (
+                        <img
+                          src={user.photoURL}
+                          alt={user.fullName || user.displayName || 'Profile'}
+                          className="w-12 h-12 rounded-xl object-cover border border-emerald-500/40 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 bg-emerald-950/80 rounded-xl border border-emerald-500/30 flex items-center justify-center shrink-0">
+                          <Lock className="w-5 h-5 text-emerald-400" />
+                        </div>
+                      )}
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-emerald-400">Private Account Dashboard</span>
+                          {user.efadoId && (
+                            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono font-bold text-amber-300">
+                              {user.efadoId}
+                            </span>
+                          )}
+                        </div>
+                        <h2 className="text-lg font-bold text-white mt-0.5">
+                          {user.fullName || user.displayName || 'Your Account Summary'}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mt-1">
+                          Signed in as <span className="text-emerald-300 font-semibold">{user.email}</span>
+                          {user.phoneNumber ? ` • ${user.phoneNumber}` : ''}. Your wallets, deposits, winnings, and order history are private to your account.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-xs font-semibold text-emerald-400">Private Account Dashboard</span>
-                      <h2 className="text-lg font-bold text-white mt-0.5">Your Account Summary</h2>
-                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mt-1">
-                        Signed in as <span className="text-emerald-300 font-semibold">{user.email}</span>. Your wallets, deposits, winnings, and order history are private to your account.
-                      </p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openWalletWithTab('profile')}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-colors shrink-0 shadow-md cursor-pointer"
+                    >
+                      Edit Profile
+                    </button>
                   </div>
                 </div>
 
@@ -4773,6 +4987,16 @@ function AppContent() {
                   setShowEducationHub(false);
                   setShowPostUtmeMyPinsPage(true);
                   navigate('/post-utme/my-pins');
+                }}
+                onOpenJobBuyPinPage={() => {
+                  setShowEducationHub(false);
+                  setShowJobBuyPinPage(true);
+                  navigate('/job-cbt/buy-pin');
+                }}
+                onOpenJobMyPinsPage={() => {
+                  setShowEducationHub(false);
+                  setShowJobMyPinsPage(true);
+                  navigate('/job-cbt/my-pins');
                 }}
               />
             )}
@@ -5984,6 +6208,7 @@ function AppContent() {
 
       <SupportHelpModal user={user} />
       {renderWalletModal()}
+      {renderCompleteProfileModal()}
     </div>
   );
 }

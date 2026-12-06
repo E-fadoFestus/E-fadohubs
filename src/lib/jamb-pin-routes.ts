@@ -10,6 +10,11 @@ import {
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
+  checkCrossSectorPinFormat,
+  findForeignSectorPinInCollections,
+  verifyPinRecordSector,
+} from './cbt-sector-pin-helper.js';
+import {
   DEFAULT_PIN_PRICING,
   JAMB_PIN_ALPHABET,
   JAMB_PIN_REGEX,
@@ -79,7 +84,7 @@ export function registerJambPinRoutes(app: express.Application): void {
 
       const name = String(req.body?.name || '').trim().slice(0, 120);
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
-      const pin = normalizeJambPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
 
       if (!name || name.length < 2) {
@@ -88,8 +93,15 @@ export function registerJambPinRoutes(app: express.Application): void {
       if (!phoneRaw || phoneRaw.length < 7) {
         return res.status(400).json({ ok: false, message: 'Please enter a valid phone number.' });
       }
+
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'JAMB');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeJambPin(rawPinInput);
       if (!JAMB_PIN_REGEX.test(pin)) {
-        return res.status(400).json({ ok: false, message: 'Invalid PIN. Check and try again.' });
+        return res.status(400).json({ ok: false, message: 'Invalid JAMB PIN. Check and try again.' });
       }
       if (!deviceId || deviceId.length < 6) {
         return res.status(400).json({ ok: false, message: 'Device identifier is required for PIN security.' });
@@ -114,9 +126,18 @@ export function registerJambPinRoutes(app: express.Application): void {
       // Fast check for Centre PIN already bound to this exact device (no duplicate seat consumption)
       const prePinSnap = await pinRef.get();
       if (!docExists(prePinSnap)) {
-        return res.status(404).json({ ok: false, message: 'Invalid PIN. Check and try again.' });
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'JAMB');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
+        return res.status(404).json({ ok: false, message: 'Invalid JAMB PIN. Check and try again.' });
       }
       const prePin = prePinSnap.data() as JambPinRecord;
+
+      const preSectorCheck = verifyPinRecordSector(prePin, 'JAMB');
+      if (!preSectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: preSectorCheck.message });
+      }
 
       if (prePin.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, message: 'This PIN has been blocked by Admin.' });
@@ -174,6 +195,11 @@ export function registerJambPinRoutes(app: express.Application): void {
         }
 
         const pinData = pinSnap.data() as JambPinRecord;
+        const txSectorCheck = verifyPinRecordSector(pinData, 'JAMB');
+        if (!txSectorCheck.ok) {
+          throw new PinVerificationError(403, txSectorCheck.message);
+        }
+
         const txNowMs = Date.now();
         const txNowIso = new Date(txNowMs).toISOString();
 
@@ -188,7 +214,7 @@ export function registerJambPinRoutes(app: express.Application): void {
         }
 
         if (pinData.type === 'SINGLE') {
-          if (pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
+          if (pinData.isUsed === true || pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
               throw new PinVerificationError(403, 'This PIN is already used on another device.');
             }
@@ -198,6 +224,9 @@ export function registerJambPinRoutes(app: express.Application): void {
           const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 30) * 86_400_000).toISOString();
           const updatedPin: JambPinRecord = {
             ...pinData,
+            pinCode: pin,
+            sector: 'JAMB',
+            isUsed: true,
             status: 'ACTIVE',
             usedCount: 1,
             deviceId,
@@ -250,6 +279,9 @@ export function registerJambPinRoutes(app: express.Application): void {
 
         const updatedPin: JambPinRecord = {
           ...pinData,
+          pinCode: pin,
+          sector: 'JAMB',
+          isUsed: nextSlot >= maxStudents,
           status: 'ACTIVE',
           usedCount: nextSlot,
           activatedByName: pinData.activatedByName || name,
@@ -307,10 +339,16 @@ export function registerJambPinRoutes(app: express.Application): void {
   // 2. Online PIN Status Check (verifies device binding & expiry when online)
   app.post('/api/jamb-pins/check-status', async (req: express.Request, res: express.Response) => {
     try {
-      const pin = normalizeJambPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'JAMB');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, valid: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeJambPin(rawPinInput);
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
       if (!JAMB_PIN_REGEX.test(pin) || !deviceId) {
-        return res.status(400).json({ ok: false, valid: false, message: 'Invalid PIN. Check and try again.' });
+        return res.status(400).json({ ok: false, valid: false, message: 'Invalid JAMB PIN. Check and try again.' });
       }
 
       const db = getServerDb();
@@ -320,10 +358,18 @@ export function registerJambPinRoutes(app: express.Application): void {
         db.collection('jamb_cbt_pin_students').doc(`${pin}_${deviceId}`).get().catch(() => null),
       ]);
       if (!docExists(pinSnap)) {
-        return res.status(404).json({ ok: false, valid: false, message: 'Invalid PIN. Check and try again.' });
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'JAMB');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, valid: false, message: foreign.message });
+        }
+        return res.status(404).json({ ok: false, valid: false, message: 'Invalid JAMB PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as JambPinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'JAMB');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, valid: false, message: sectorCheck.message });
+      }
       if (pinData.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, valid: false, blocked: true, message: 'This PIN has been blocked by Admin.' });
       }
@@ -361,18 +407,32 @@ export function registerJambPinRoutes(app: express.Application): void {
         });
       }
 
-      const pin = normalizeJambPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'JAMB');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeJambPin(rawPinInput);
       if (!JAMB_PIN_REGEX.test(pin)) {
-        return res.status(400).json({ ok: false, message: 'Invalid PIN. Check and try again.' });
+        return res.status(400).json({ ok: false, message: 'Invalid JAMB PIN. Check and try again.' });
       }
 
       const db = getServerDb();
       const pinSnap = await db.collection('jamb_cbt_pins').doc(pin).get();
       if (!docExists(pinSnap)) {
-        return res.status(404).json({ ok: false, message: 'Invalid PIN. Check and try again.' });
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'JAMB');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
+        return res.status(404).json({ ok: false, message: 'Invalid JAMB PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as JambPinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'JAMB');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: sectorCheck.message });
+      }
       if (pinData.type !== 'CENTRE') {
         return res.status(400).json({
           ok: false,
@@ -744,6 +804,9 @@ export function registerJambPinRoutes(app: express.Application): void {
 
         const pinDoc: JambPinRecord = {
           pin: generatedPin,
+          pinCode: generatedPin,
+          sector: 'JAMB',
+          isUsed: false,
           type: resolvedType,
           priceNgn: expectedPriceNgn,
           durationDays: resolvedDurationDays,
@@ -1955,6 +2018,9 @@ export function registerJambPinRoutes(app: express.Application): void {
         seen.add(candidate);
         generated.push({
           pin: candidate,
+          pinCode: candidate,
+          sector: 'JAMB',
+          isUsed: false,
           type: pinType,
           priceNgn,
           durationDays,

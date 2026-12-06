@@ -9,6 +9,8 @@ import {
   verifyBearerUser,
 } from './wallet-security.js';
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
+import { toCanonicalCbtSector } from './cbt-sector-pin-helper.js';
+import { buildCrossSectorPinErrorMessage } from '../constants/cbtSectorPinConfig.js';
 import {
   DEFAULT_PIN_PRICING,
   JAMB_PIN_ALPHABET,
@@ -34,6 +36,12 @@ import {
   findPostUtmePinPackageById,
   mergePostUtmePinPricing,
 } from '../constants/postUtmePinConfig.js';
+import {
+  DEFAULT_JOB_PIN_PRICING,
+  JOB_PIN_ALPHABET,
+  findJobPinPackageById,
+  mergeJobPinPricing,
+} from '../constants/jobPinConfig.js';
 import {
   BANK_TRANSFER_DETAILS,
   EXAM_PAYMENT_LABELS,
@@ -93,11 +101,14 @@ function setAdminCorsHeaders(req: express.Request, res: express.Response): void 
 }
 
 function normalizeExamType(raw: unknown): ExamPaymentType | null {
-  const upper = String(raw || '').trim().toUpperCase().replace(/-/g, '_');
+  const upper = String(raw || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
   if (upper === 'WAEC') return 'WAEC';
   if (upper === 'NECO') return 'NECO';
   if (upper === 'JAMB') return 'JAMB';
   if (upper === 'POST_UTME' || upper === 'POSTUTME' || upper === 'PUTM') return 'POST_UTME';
+  if (upper === 'JOB' || upper === 'JOB_INTERVIEW' || upper === 'JOB_CBT' || upper === 'JOBINTERVIEW' || upper === 'JOBCBT') {
+    return 'JOB';
+  }
   return null;
 }
 
@@ -130,8 +141,16 @@ function getExamCollectionConfig(exam: ExamPaymentType): {
         pinsCollection: 'post_utme_cbt_pins',
         studentsCollection: 'post_utme_cbt_pin_students',
         settingsCollection: 'post_utme_cbt_settings',
-        pinPrefix: 'EFADO-PUTM',
+        pinPrefix: 'EFADO-POSTUTME',
         alphabet: POST_UTME_PIN_ALPHABET,
+      };
+    case 'JOB':
+      return {
+        pinsCollection: 'job_cbt_pins',
+        studentsCollection: 'job_cbt_pin_students',
+        settingsCollection: 'job_cbt_settings',
+        pinPrefix: 'EFADO-JOB',
+        alphabet: JOB_PIN_ALPHABET,
       };
     case 'JAMB':
     default:
@@ -203,6 +222,10 @@ async function resolveAuthoritativeExamPackage(
   if (exam === 'POST_UTME') {
     const pricing = mergePostUtmePinPricing(rawPricing || DEFAULT_POST_UTME_PIN_PRICING);
     return findPostUtmePinPackageById(packageId, pricing);
+  }
+  if (exam === 'JOB') {
+    const pricing = mergeJobPinPricing(rawPricing || DEFAULT_JOB_PIN_PRICING);
+    return findJobPinPackageById(packageId, pricing);
   }
   const pricing = mergeJambPinPricing(rawPricing || DEFAULT_PIN_PRICING);
   return findPinPackageById(packageId, pricing);
@@ -463,10 +486,19 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
     }
 
     const codeExam = extractExamFromVoucherCode(voucherCode);
-    if (!codeExam || codeExam !== exam) {
+    if (!codeExam) {
       return res.status(400).json({
         ok: false,
         message: 'This PIN is invalid or already used',
+      });
+    }
+    if (codeExam !== exam) {
+      return res.status(403).json({
+        ok: false,
+        message: buildCrossSectorPinErrorMessage(
+          toCanonicalCbtSector(codeExam),
+          toCanonicalCbtSector(exam)
+        ),
       });
     }
 
@@ -499,7 +531,19 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         }
 
         const vData = vSnap.data() as VoucherRecord;
-        if (!vData || vData.exam !== exam || vData.status !== 'UNUSED') {
+        if (!vData) {
+          throw new VoucherRedeemError(403, 'This PIN is invalid or already used');
+        }
+        if (vData.exam && vData.exam !== exam) {
+          throw new VoucherRedeemError(
+            403,
+            buildCrossSectorPinErrorMessage(
+              toCanonicalCbtSector(vData.exam),
+              toCanonicalCbtSector(exam)
+            )
+          );
+        }
+        if (vData.status !== 'UNUSED') {
           throw new VoucherRedeemError(403, 'This PIN is invalid or already used');
         }
 
@@ -523,6 +567,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
         const pinDoc = {
           pin: generatedPin,
+          pinCode: generatedPin,
+          sector: toCanonicalCbtSector(exam),
+          isUsed: false,
           type: 'SINGLE',
           priceNgn,
           durationDays,
@@ -583,6 +630,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
           tx.update(pinRef, {
             ...pData,
+            pinCode: stepA.pin,
+            sector: toCanonicalCbtSector(exam),
+            isUsed: true,
             status: 'ACTIVE',
             usedCount: 1,
             deviceId,
@@ -742,6 +792,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
       const preparedPinDoc = {
         pin: generatedPin,
+        pinCode: generatedPin,
+        sector: toCanonicalCbtSector(payment.exam),
+        isUsed: false,
         type: payment.packageType || 'SINGLE',
         priceNgn: Number(payment.amountNgn || 1000),
         durationDays: Number(payment.durationDays || 30),
@@ -960,7 +1013,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
     try {
       const exam = normalizeExamType(req.body?.exam);
       if (!exam) {
-        return res.status(400).json({ ok: false, message: 'Select Exam (WAEC / NECO / JAMB / Post-UTME).' });
+        return res.status(400).json({ ok: false, message: 'Select Sector (WAEC / NECO / JAMB / Post-UTME / Job Interview).' });
       }
 
       const quantity = Math.min(1000, Math.max(1, Math.floor(Number(req.body?.quantity) || 1)));

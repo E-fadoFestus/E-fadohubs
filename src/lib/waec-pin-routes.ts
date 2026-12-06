@@ -10,6 +10,11 @@ import {
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
+  checkCrossSectorPinFormat,
+  findForeignSectorPinInCollections,
+  verifyPinRecordSector,
+} from './cbt-sector-pin-helper.js';
+import {
   DEFAULT_WAEC_PIN_PRICING,
   PAYSTACK_WAEC_PIN_REF_REGEX,
   WAEC_PIN_ALPHABET,
@@ -78,7 +83,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
 
       const name = String(req.body?.name || '').trim().slice(0, 120);
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
-      const pin = normalizeWaecPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
 
       if (!name || name.length < 2) {
@@ -87,6 +92,13 @@ export function registerWaecPinRoutes(app: express.Application): void {
       if (!phoneRaw || phoneRaw.length < 7) {
         return res.status(400).json({ ok: false, message: 'Please enter a valid phone number.' });
       }
+
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'WAEC');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeWaecPin(rawPinInput);
       if (!WAEC_PIN_REGEX.test(pin)) {
         return res.status(400).json({ ok: false, message: 'Invalid WAEC PIN. Check and try again.' });
       }
@@ -111,9 +123,18 @@ export function registerWaecPinRoutes(app: express.Application): void {
 
       const prePinSnap = await pinRef.get();
       if (!docExists(prePinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'WAEC');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, message: 'Invalid WAEC PIN. Check and try again.' });
       }
       const prePin = prePinSnap.data() as WaecPinRecord;
+
+      const preSectorCheck = verifyPinRecordSector(prePin, 'WAEC');
+      if (!preSectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: preSectorCheck.message });
+      }
 
       if (prePin.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, message: 'This WAEC PIN has been blocked by Admin.' });
@@ -174,6 +195,11 @@ export function registerWaecPinRoutes(app: express.Application): void {
         }
 
         const pinData = pinSnap.data() as WaecPinRecord;
+        const txSectorCheck = verifyPinRecordSector(pinData, 'WAEC');
+        if (!txSectorCheck.ok) {
+          throw new WaecPinVerificationError(403, txSectorCheck.message);
+        }
+
         const txNowMs = Date.now();
         const txNowIso = new Date(txNowMs).toISOString();
 
@@ -188,7 +214,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
         }
 
         if (pinData.type === 'SINGLE') {
-          if (pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
+          if (pinData.isUsed === true || pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
               throw new WaecPinVerificationError(403, 'This PIN is already used on another device.');
             }
@@ -198,6 +224,9 @@ export function registerWaecPinRoutes(app: express.Application): void {
           const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 30) * 86_400_000).toISOString();
           const updatedPin: WaecPinRecord = {
             ...pinData,
+            pinCode: pin,
+            sector: 'WAEC',
+            isUsed: true,
             status: 'ACTIVE',
             usedCount: 1,
             deviceId,
@@ -250,6 +279,9 @@ export function registerWaecPinRoutes(app: express.Application): void {
 
         const updatedPin: WaecPinRecord = {
           ...pinData,
+          pinCode: pin,
+          sector: 'WAEC',
+          isUsed: nextSlot >= maxStudents,
           status: 'ACTIVE',
           usedCount: nextSlot,
           activatedByName: pinData.activatedByName || name,
@@ -307,7 +339,13 @@ export function registerWaecPinRoutes(app: express.Application): void {
   // 2. Online WAEC PIN Status Check
   app.post('/api/waec-pins/check-status', async (req: express.Request, res: express.Response) => {
     try {
-      const pin = normalizeWaecPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'WAEC');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, valid: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeWaecPin(rawPinInput);
       const deviceId = sanitizeDeviceId(req.body?.deviceId);
       if (!WAEC_PIN_REGEX.test(pin) || !deviceId) {
         return res.status(400).json({ ok: false, valid: false, message: 'Invalid WAEC PIN. Check and try again.' });
@@ -320,10 +358,18 @@ export function registerWaecPinRoutes(app: express.Application): void {
         db.collection('waec_cbt_pin_students').doc(`${pin}_${deviceId}`).get().catch(() => null),
       ]);
       if (!docExists(pinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'WAEC');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, valid: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, valid: false, message: 'Invalid WAEC PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as WaecPinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'WAEC');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, valid: false, message: sectorCheck.message });
+      }
       if (pinData.status === 'BLOCKED') {
         return res.status(403).json({ ok: false, valid: false, blocked: true, message: 'This WAEC PIN has been blocked by Admin.' });
       }
@@ -361,7 +407,13 @@ export function registerWaecPinRoutes(app: express.Application): void {
         });
       }
 
-      const pin = normalizeWaecPin(String(req.body?.pin || ''));
+      const rawPinInput = String(req.body?.pin || '');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'WAEC');
+      if (crossCheck.mismatch) {
+        return res.status(403).json({ ok: false, message: crossCheck.message });
+      }
+
+      const pin = normalizeWaecPin(rawPinInput);
       if (!WAEC_PIN_REGEX.test(pin)) {
         return res.status(400).json({ ok: false, message: 'Invalid WAEC PIN. Check and try again.' });
       }
@@ -369,10 +421,18 @@ export function registerWaecPinRoutes(app: express.Application): void {
       const db = getServerDb();
       const pinSnap = await db.collection('waec_cbt_pins').doc(pin).get();
       if (!docExists(pinSnap)) {
+        const foreign = await findForeignSectorPinInCollections(db, pin, 'WAEC');
+        if (foreign.found) {
+          return res.status(403).json({ ok: false, message: foreign.message });
+        }
         return res.status(404).json({ ok: false, message: 'Invalid WAEC PIN. Check and try again.' });
       }
 
       const pinData = pinSnap.data() as WaecPinRecord;
+      const sectorCheck = verifyPinRecordSector(pinData, 'WAEC');
+      if (!sectorCheck.ok) {
+        return res.status(403).json({ ok: false, message: sectorCheck.message });
+      }
       if (pinData.type !== 'CENTRE') {
         return res.status(400).json({
           ok: false,
@@ -792,6 +852,9 @@ export function registerWaecPinRoutes(app: express.Application): void {
 
         const pinDoc: WaecPinRecord = {
           pin: generatedPin,
+          pinCode: generatedPin,
+          sector: 'WAEC',
+          isUsed: false,
           type: resolvedType,
           priceNgn: expectedPriceNgn,
           durationDays: resolvedDurationDays,
@@ -1937,6 +2000,9 @@ export function registerWaecPinRoutes(app: express.Application): void {
         seen.add(candidate);
         generated.push({
           pin: candidate,
+          pinCode: candidate,
+          sector: 'WAEC',
+          isUsed: false,
           type: pinType,
           priceNgn,
           durationDays,

@@ -191,7 +191,7 @@ export function getHubBySlug(slug: string): HubConfig | undefined {
   if (clean === 'advertisement' || clean === 'advertising' || clean === 'ads' || clean === 'advertise' || clean === 'sell') {
     return HUBS.find(h => h.slug === 'advertising');
   }
-  if (clean === 'job' || clean === 'jobs' || clean === 'skill' || clean === 'skills' || clean === 'service' || clean === 'services' || clean === 'servicecorps') {
+  if (clean === 'job' || clean === 'jobs' || clean === 'skill' || clean === 'skills' || clean === 'service' || clean === 'services' || clean === 'servicecorps' || clean === 'service_corps') {
     return HUBS.find(h => h.slug === 'services');
   }
   if (clean === 'tech' || clean === 'tech_hub' || clean === 'techhub' || clean === 'technology') {

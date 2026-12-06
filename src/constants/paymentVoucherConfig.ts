@@ -1,4 +1,4 @@
-export type ExamPaymentType = 'WAEC' | 'NECO' | 'JAMB' | 'POST_UTME';
+export type ExamPaymentType = 'WAEC' | 'NECO' | 'JAMB' | 'POST_UTME' | 'JOB';
 
 export type PaymentMethodOption = 'PAYSTACK' | 'BANK_TRANSFER' | 'VOUCHER';
 
@@ -17,21 +17,23 @@ export const EXAM_PAYMENT_LABELS: Record<ExamPaymentType, string> = {
   WAEC: 'WAEC (WASSCE)',
   NECO: 'NECO (SSCE)',
   JAMB: 'JAMB UTME',
-  POST_UTME: 'Post-UTME',
+  POST_UTME: 'POST UTME',
+  JOB: 'Job Interview',
 };
 
-export const EXAM_VOUCHER_SHORT_CODE: Record<ExamPaymentType, 'WAEC' | 'NECO' | 'JAMB' | 'PUTM'> = {
+export const EXAM_VOUCHER_SHORT_CODE: Record<ExamPaymentType, 'WAEC' | 'NECO' | 'JAMB' | 'POSTUTME' | 'JOB'> = {
   WAEC: 'WAEC',
   NECO: 'NECO',
   JAMB: 'JAMB',
-  POST_UTME: 'PUTM',
+  POST_UTME: 'POSTUTME',
+  JOB: 'JOB',
 };
 
 export const VOUCHER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-// E-FADO-WAEC-XXXX-XXXX / E-FADO-NECO-XXXX-XXXX / E-FADO-JAMB-XXXX-XXXX / E-FADO-PUTM-XXXX-XXXX
+// E-FADO-WAEC-XXXX-XXXX / E-FADO-NECO-XXXX-XXXX / E-FADO-JAMB-XXXX-XXXX / E-FADO-POSTUTME-XXXX-XXXX / E-FADO-PUTM-XXXX-XXXX / E-FADO-JOB-XXXX-XXXX
 export const VOUCHER_CODE_REGEX =
-  /^E-FADO-(WAEC|NECO|JAMB|PUTM)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+  /^E-FADO-(WAEC|NECO|JAMB|POSTUTME|PUTM|JOB)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
 export const PENDING_PAYMENT_ID_REGEX = /^EFBT-[0-9]{8}-[A-Z0-9]{6,12}$/;
 
@@ -45,7 +47,7 @@ export function normalizeVoucherCode(raw: string): string {
   if (VOUCHER_CODE_REGEX.test(cleaned)) return cleaned;
 
   const compact = cleaned.replace(/-/g, '');
-  for (const shortExam of ['WAEC', 'NECO', 'JAMB', 'PUTM'] as const) {
+  for (const shortExam of ['WAEC', 'NECO', 'JAMB', 'PUTM', 'JOB'] as const) {
     const prefix = `EFADO${shortExam}`;
     if (compact.startsWith(prefix) && compact.length === prefix.length + 8) {
       const p1 = compact.slice(prefix.length, prefix.length + 4);
@@ -57,7 +59,7 @@ export function normalizeVoucherCode(raw: string): string {
   if (compact.startsWith('EFADOPOSTUTME') && compact.length === 'EFADOPOSTUTME'.length + 8) {
     const p1 = compact.slice(13, 17);
     const p2 = compact.slice(17, 21);
-    const candidate = `E-FADO-PUTM-${p1}-${p2}`;
+    const candidate = `E-FADO-POSTUTME-${p1}-${p2}`;
     if (VOUCHER_CODE_REGEX.test(candidate)) return candidate;
   }
   return cleaned;
@@ -65,13 +67,14 @@ export function normalizeVoucherCode(raw: string): string {
 
 export function extractExamFromVoucherCode(code: string): ExamPaymentType | null {
   const normalized = normalizeVoucherCode(code);
-  const match = normalized.match(/^E-FADO-(WAEC|NECO|JAMB|PUTM)-/);
+  const match = normalized.match(/^E-FADO-(WAEC|NECO|JAMB|POSTUTME|PUTM|JOB)-/);
   if (!match) return null;
   const tag = match[1];
   if (tag === 'WAEC') return 'WAEC';
   if (tag === 'NECO') return 'NECO';
   if (tag === 'JAMB') return 'JAMB';
-  if (tag === 'PUTM') return 'POST_UTME';
+  if (tag === 'POSTUTME' || tag === 'PUTM') return 'POST_UTME';
+  if (tag === 'JOB') return 'JOB';
   return null;
 }
 
