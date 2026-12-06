@@ -1127,7 +1127,7 @@ app.get(['/api/opay/verify/:reference', '/api/opay/status/:reference', '/api/opa
 
 
 // ==========================================
-// AVIATOR / DEEP SEA JET GAME ENGINE APIS
+// EFADO / DEEP SEA JET GAME ENGINE APIS
 // ==========================================
 interface ActiveGameRound {
   roundId: string;
@@ -1147,27 +1147,16 @@ function generateProvablyFairCrash(serverSeed: string, clientSeed: string, nonce
   const hash = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}`).digest('hex');
   const h = parseInt(hash.slice(0, 13), 16);
   const e = Math.pow(2, 52);
-  const random = Math.min(0.999, Math.max(0.0001, h / e));
+  const random = Math.min(0.999, Math.max(0, h / e));
 
-  // Distribution control:
-  // 40% rounds crash 1.00x - 1.50x
-  // 30% rounds crash 1.50x - 2.00x
-  // 30% rounds go high with 0.97 / (1 - random) (3% house edge, capped at 1000x)
-  const hashDist = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}:tier`).digest('hex');
-  const hDist = parseInt(hashDist.slice(0, 13), 16);
-  const r = hDist / e;
+  const hashEdge = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}:edge`).digest('hex');
+  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
+  const houseEdgeRoll = hEdge / e;
 
-  let crashPoint: number;
-  if (r < 0.40) {
-    crashPoint = 1.00 + random * 0.50;
-  } else if (r < 0.70) {
-    crashPoint = 1.50 + random * 0.50;
-  } else {
-    crashPoint = 0.97 / (1.0 - random);
-    if (crashPoint > 1000.0) crashPoint = 1000.0;
-  }
-
+  // Formula: Crash = 0.99 / (1 - random), min 1.00x, 3% House Edge / 97% RTP
+  let crashPoint = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
   if (crashPoint < 1.00) crashPoint = 1.00;
+  if (crashPoint > 1000.0) crashPoint = 1000.0;
   return Number(crashPoint.toFixed(2));
 }
 

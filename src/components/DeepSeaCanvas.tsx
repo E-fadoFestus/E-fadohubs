@@ -320,7 +320,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
       ctx.restore();
     };
 
-    // 6. Continuous Sonar Depth Grid & Dynamic Aviator Altitude Scale
+    // 6. Continuous Sonar Depth Grid & Dynamic EFADO Altitude Scale
     const drawSonarGrid = (width: number, height: number, velocity: number, dt: number) => {
       ctx.save();
       depthScrollRef.current += velocity * dt;
@@ -346,7 +346,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Dynamic Depth Scale Markers along left axis (Aviator Style)
+      // Dynamic Depth Scale Markers along left axis (EFADO Style)
       ctx.fillStyle = 'rgba(56, 189, 248, 0.4)';
       ctx.font = '10px monospace';
       const baseDepthMeters = Math.floor(depthScrollRef.current * 1.8);
@@ -392,7 +392,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
       ctx.restore();
     };
 
-    // 8. Aviator Glowing Hydrodynamic Wake Trajectory Curve & Area Fill
+    // 8. EFADO Glowing Hydrodynamic Wake Trajectory Curve & Area Fill
     const drawWakeTrajectory = (
       startX: number,
       startY: number,
@@ -461,7 +461,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
       ctx.restore();
     };
 
-    // 9. STRONG WHITE HYDRO TRAIL / LIGHT IN FRONT OF THE JET (Like Aviator Headlight)
+    // 9. STRONG WHITE HYDRO TRAIL / LIGHT IN FRONT OF THE JET (Like EFADO Headlight)
     const drawJetFrontHydroLight = (jetX: number, jetY: number, pitchDeg: number, mult: number) => {
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
@@ -679,7 +679,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
         // Draw trajectory wake curve
         drawWakeTrajectory(startX, startY, jetX, jetY, elapsed);
 
-        // Add strong white hydro trail / light in front of the jet like Aviator
+        // Add strong white hydro trail / light in front of the jet like EFADO
         drawJetFrontHydroLight(jetX, jetY, pitchAngle, currentMult);
 
         // Add white bubble trail behind the jet
@@ -877,7 +877,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
         style={{ display: 'block', visibility: 'visible', opacity: 1 }}
       />
 
-      {/* Aviator Provably Fair Live Stamp */}
+      {/* EFADO Provably Fair Live Stamp */}
       <div className="absolute top-4 right-5 z-20 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/60 border border-cyan-500/30 backdrop-blur-md text-[10px] font-black text-cyan-300 font-mono">
         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
         PROVABLY FAIR • SHA-256
@@ -922,7 +922,7 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
       <div
         id="jet"
         ref={jetDomRef}
-        className="absolute left-0 top-0 w-28 h-28 sm:w-32 sm:h-32 z-20 pointer-events-none"
+        className="absolute left-0 top-0 w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] z-20 pointer-events-none"
         style={{
           transform: 'translate(-50%, -50%)',
           willChange: 'transform, left, top',

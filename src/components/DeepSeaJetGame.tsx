@@ -406,25 +406,15 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       }
     }
 
-    // Balanced Economy Crash Formula (3% House Edge + Distribution Control):
-    // 40% rounds crash 1.00x - 1.50x
-    // 30% rounds crash 1.50x - 2.00x
-    // 30% rounds go high: 0.97 / (1 - random) capped at 1000x
-    const r = Math.random();
-    const randomVal = Math.min(0.999, Math.max(0.0001, Math.random()));
-    let rawCrash: number;
-
-    if (r < 0.40) {
-      rawCrash = 1.00 + randomVal * 0.50;
-    } else if (r < 0.70) {
-      rawCrash = 1.50 + randomVal * 0.50;
-    } else {
-      rawCrash = 0.97 / (1.0 - randomVal);
-      if (rawCrash > 1000.0) rawCrash = 1000.0;
-    }
-
+    // Crash Point Formula decided BEFORE round starts:
+    // Crash = 0.99 / (1 - random), min 1.00x, 3% House Edge / 97% RTP,
+    // rare random instant crash at start (1.00x), most rounds crash early below 2.00x.
+    const houseEdgeRoll = Math.random();
+    const random = Math.min(0.999, Math.max(0, Math.random()));
+    let rawCrash = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
     if (rawCrash < 1.00) rawCrash = 1.00;
-    let targetCrash = Number(rawCrash.toFixed(2));
+    if (rawCrash > 1000.0) rawCrash = 1000.0;
+    const targetCrash = Number(rawCrash.toFixed(2));
 
     const newRoundId = `dsj-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
     setCurrentRoundId(newRoundId);
@@ -435,7 +425,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     multiplierRef.current = 1.0;
     accumulatedMultiplierRef.current = 1.0;
 
-    // Background call to backend /game/start
+    // Background call to backend /game/start (seed/round logging only; crash point stays decided pre-round)
     fetch(getBackendUrl('/api/game/start'), {
       method: 'POST',
       mode: 'cors',
@@ -450,11 +440,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     })
       .then((res) => res.json())
       .then((data) => {
-        if (data && typeof data.crashMultiplier === 'number') {
-          const validCrash = Math.max(1.00, Math.min(1000.0, data.crashMultiplier));
-          targetCrash = validCrash;
-          crashMultiplierRef.current = validCrash;
-          setCrashMultiplier(validCrash);
+        if (data) {
           if (data.serverSeedHash) setCurrentServerSeed(data.serverSeedHash);
           if (data.roundId) {
             currentRoundIdRef.current = data.roundId;
@@ -508,8 +494,11 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
 
     // Start 60 FPS Game Loop
     startTimeRef.current = performance.now();
-    // Dynamic flight duration: minimum 3.0s dive time, extended gracefully for higher multipliers
-    const targetDuration = Math.max(3.0, 3.0 + Math.log(Math.max(1.02, targetCrash)) * 4.5);
+    // Dynamic flight duration: instant crash on rare 1.00x round, otherwise smooth curve
+    const targetDuration =
+      targetCrash <= 1.00
+        ? 0.15
+        : Math.max(3.0, 3.0 + Math.log(Math.max(1.02, targetCrash)) * 4.5);
 
     const tick = (now: number) => {
       const isCurrentFlying = gameStateRef.current === 'diving' || gameStateRef.current === 'flying';
@@ -517,7 +506,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
 
       const elapsedTime = (now - startTimeRef.current) / 1000;
       
-      // Aviator exponential multiplier curve: grows from 1.00x to targetCrash over targetDuration
+      // EFADO exponential multiplier curve: grows from 1.00x to targetCrash over targetDuration
       const k = Math.log(Math.max(1.0001, crashMultiplierRef.current)) / targetDuration;
       const calculatedMult = Math.max(1.00, Math.exp(k * Math.min(elapsedTime, targetDuration)));
       const roundedVal = Number(calculatedMult.toFixed(2));
@@ -561,8 +550,12 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       }
 
       // Check for Crash / Catastrophic Hull Breach:
-      // Minimum dive time is 3.0 seconds, crash triggers when target duration reached
-      if (elapsedTime >= targetDuration || (elapsedTime >= 3.0 && roundedVal >= crashMultiplierRef.current)) {
+      // Rare 1.00x rounds crash immediately at start; normal rounds run to targetDuration
+      if (
+        elapsedTime >= targetDuration ||
+        (crashMultiplierRef.current <= 1.00 && elapsedTime >= 0.15) ||
+        (elapsedTime >= 3.0 && roundedVal >= crashMultiplierRef.current)
+      ) {
         crashGame(crashMultiplierRef.current);
         return;
       }
@@ -660,7 +653,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                 <h1 className="text-base sm:text-lg font-black text-white tracking-wider flex items-center gap-1.5">
                   DEEP SEA JET
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-                    AVIATOR EDITION
+                    EFADO
                   </span>
                 </h1>
               </div>

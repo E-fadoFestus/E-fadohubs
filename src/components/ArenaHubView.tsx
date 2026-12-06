@@ -40,7 +40,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
   initialGame,
 }) => {
   const [activeGame, setActiveGame] = useState<'none' | 'jet' | 'spin' | 'dmt' | 'card' | 'quiz' | 'equilibrium'>(
-    initialGame || 'jet'
+    initialGame || 'none'
   );
 
   const handleGameResult = async (multiplier: number, bet: number, gameId: any, payoutOverride?: number) => {
