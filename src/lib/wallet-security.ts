@@ -74,6 +74,13 @@ export function maskAccountNumber(acc: string): string {
   return `****${clean.slice(-4)}`;
 }
 
+export function maskBankLast4(acc: string): string {
+  const clean = String(acc || '').trim();
+  if (!clean) return '';
+  const digits = clean.slice(-4);
+  return `•••• ${digits}`;
+}
+
 export function maskCardNumber(card: string): string {
   const clean = String(card || '').replace(/\s+/g, '');
   if (!clean) return '';
@@ -85,8 +92,15 @@ export function maskCardNumber(card: string): string {
 export function maskCryptoAddress(addr: string): string {
   const clean = String(addr || '').trim();
   if (!clean) return '';
-  if (clean.length <= 10) return `${clean.slice(0, 3)}...${clean.slice(-3)}`;
-  return `${clean.slice(0, 6)}...${clean.slice(-4)}`;
+  if (clean.includes('...')) {
+    const parts = clean.split('...');
+    const left = (parts[0] || '').slice(0, 3);
+    const right = (parts[parts.length - 1] || '').slice(-4);
+    if (left && right) return `${left}...${right}`;
+    return clean;
+  }
+  if (clean.length <= 7) return clean;
+  return `${clean.slice(0, 3)}...${clean.slice(-4)}`;
 }
 
 export function maskPhoneNumber(phone: string): string {
@@ -305,6 +319,11 @@ const DEFAULT_USD_RATES: Record<string, number> = {
   AUD: 1.52,
   GHS: 15.2,
   ZAR: 18.1,
+  KES: 129.0,
+  JPY: 155.0,
+  CHF: 0.9,
+  CNY: 7.2,
+  INR: 83.5,
   XOF: 605
 };
 
@@ -332,27 +351,34 @@ export async function getLiveFxRates(): Promise<{ rates: Record<string, number>;
       const json: any = await resp.json();
       if (json?.result === 'success' && json?.rates) {
         const nextRates: Record<string, number> = { ...DEFAULT_USD_RATES };
+        const extraCodes = ['JPY', 'CHF', 'CNY', 'INR'];
         for (const cur of ACTIVE_WALLET_CURRENCIES) {
           const val = Number(json.rates[cur.code]);
           if (Number.isFinite(val) && val > 0) {
             nextRates[cur.code] = val;
           }
         }
+        for (const code of extraCodes) {
+          const val = Number(json.rates[code]);
+          if (Number.isFinite(val) && val > 0) {
+            nextRates[code] = val;
+          }
+        }
         fxCache = { fetchedAt: Date.now(), rates: nextRates };
         return {
           rates: nextRates,
-          source: 'live-market',
+          source: 'open.er-api.com',
           updatedAt: new Date(fxCache.fetchedAt).toISOString()
         };
       }
     }
-  } catch {
-    // Fall back to last known / default table gracefully
+  } catch (err) {
+    console.warn('[Live FX Error]:', err);
   }
 
   return {
     rates: fxCache.rates,
-    source: 'market-reference',
+    source: fxCache.fetchedAt > 0 ? 'live-cached' : 'market-reference',
     updatedAt: new Date().toISOString()
   };
 }
@@ -869,4 +895,323 @@ export function reconcileLedgerFromTransactions(
 
   return { byCurrency, allMatched };
 }
+
+export interface CryptoOtcAssetSpec {
+  id: string;
+  symbol: string;
+  name: string;
+  chain: string;
+  coingeckoId: string;
+  minAmount: number;
+  maxAmount: number;
+  depositAddress: string;
+  profileFieldKeys: string[];
+}
+
+export const CRYPTO_OTC_ASSETS: CryptoOtcAssetSpec[] = [
+  {
+    id: 'USDT-TRC20',
+    symbol: 'USDT',
+    name: 'Tether USD (USDT-TRON)',
+    chain: 'TRON / TRC20',
+    coingeckoId: 'tether',
+    minAmount: 5,
+    maxAmount: 100000,
+    depositAddress: process.env.EFADO_DEPOSIT_USDT_TRC20 || 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
+    profileFieldKeys: ['usdtEncrypted', 'usdtAddress']
+  },
+  {
+    id: 'USDT-ERC20',
+    symbol: 'USDT',
+    name: 'Tether USD (USDT-ERC20)',
+    chain: 'Ethereum / ERC20',
+    coingeckoId: 'tether',
+    minAmount: 10,
+    maxAmount: 100000,
+    depositAddress: process.env.EFADO_DEPOSIT_USDT_ERC20 || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+    profileFieldKeys: ['usdtErc20Encrypted', 'usdtErc20Address', 'ethEncrypted', 'ethAddress', 'usdtEncrypted', 'usdtAddress']
+  },
+  {
+    id: 'BTC',
+    symbol: 'BTC',
+    name: 'Bitcoin (BTC)',
+    chain: 'Bitcoin Network',
+    coingeckoId: 'bitcoin',
+    minAmount: 0.0002,
+    maxAmount: 10,
+    depositAddress: process.env.EFADO_DEPOSIT_BTC || 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
+    profileFieldKeys: ['btcEncrypted', 'btcAddress', 'externalWallet']
+  },
+  {
+    id: 'ETH',
+    symbol: 'ETH',
+    name: 'Ethereum (ETH)',
+    chain: 'Ethereum Network',
+    coingeckoId: 'ethereum',
+    minAmount: 0.005,
+    maxAmount: 100,
+    depositAddress: process.env.EFADO_DEPOSIT_ETH || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+    profileFieldKeys: ['ethEncrypted', 'ethAddress', 'usdtErc20Encrypted', 'usdtErc20Address']
+  },
+  {
+    id: 'USDC',
+    symbol: 'USDC',
+    name: 'USD Coin (USDC)',
+    chain: 'Ethereum / ERC20',
+    coingeckoId: 'usd-coin',
+    minAmount: 5,
+    maxAmount: 100000,
+    depositAddress: process.env.EFADO_DEPOSIT_USDT_ERC20 || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+    profileFieldKeys: ['usdtErc20Encrypted', 'usdtErc20Address', 'ethEncrypted', 'ethAddress', 'usdtEncrypted', 'usdtAddress']
+  },
+  {
+    id: 'SOL',
+    symbol: 'SOL',
+    name: 'Solana (SOL)',
+    chain: 'Solana Network',
+    coingeckoId: 'solana',
+    minAmount: 0.05,
+    maxAmount: 1000,
+    depositAddress: process.env.EFADO_DEPOSIT_SOL || '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+    profileFieldKeys: ['solEncrypted', 'solAddress', 'externalWallet']
+  },
+  {
+    id: 'TRX',
+    symbol: 'TRX',
+    name: 'Tron (TRX)',
+    chain: 'Tron Network',
+    coingeckoId: 'tron',
+    minAmount: 20,
+    maxAmount: 500000,
+    depositAddress: process.env.EFADO_DEPOSIT_USDT_TRC20 || 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
+    profileFieldKeys: ['usdtEncrypted', 'usdtAddress']
+  }
+];
+
+interface CryptoSpotCache {
+  fetchedAt: number;
+  source: string;
+  pricesUsd: Record<string, number>;
+}
+
+let cryptoSpotCache: CryptoSpotCache = {
+  fetchedAt: 0,
+  source: '',
+  pricesUsd: {}
+};
+
+export async function logCryptoSwapError(
+  context: string,
+  err: unknown,
+  extra?: Record<string, any>
+): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(`[CryptoOTC Error] ${context}:`, message, extra || '');
+  try {
+    const db = getServerDb();
+    if (!db) return;
+    const errId = `CERR-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    await db.doc(`crypto_swap_errors/${errId}`).set({
+      id: errId,
+      context,
+      message: message.slice(0, 500),
+      extra: extra || {},
+      createdAtIso: new Date().toISOString(),
+      createdAt: getServerTimestamp()
+    });
+  } catch {
+    // Non-fatal error logger
+  }
+}
+
+export async function getLiveCryptoSpotPrices(): Promise<{
+  pricesUsd: Record<string, number>;
+  source: string;
+  updatedAt: string;
+}> {
+  const sixtySeconds = 60 * 1000;
+  if (
+    cryptoSpotCache.fetchedAt > 0 &&
+    Date.now() - cryptoSpotCache.fetchedAt < sixtySeconds &&
+    cryptoSpotCache.pricesUsd.tether > 0 &&
+    cryptoSpotCache.pricesUsd.bitcoin > 0
+  ) {
+    return {
+      pricesUsd: cryptoSpotCache.pricesUsd,
+      source: cryptoSpotCache.source || 'coingecko-cached',
+      updatedAt: new Date(cryptoSpotCache.fetchedAt).toISOString()
+    };
+  }
+
+  // 1. Primary: CoinGecko public live spot price API
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const url = 'https://api.coingecko.com/api/v3/simple/price?ids=tether,usd-coin,bitcoin,ethereum,solana,tron&vs_currencies=usd';
+    const resp = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const json: any = await resp.json();
+      const pricesUsd: Record<string, number> = {};
+      for (const id of ['tether', 'usd-coin', 'bitcoin', 'ethereum', 'solana', 'tron']) {
+        const p = Number(json?.[id]?.usd);
+        if (Number.isFinite(p) && p > 0) {
+          pricesUsd[id] = p;
+        }
+      }
+      if (pricesUsd.tether > 0 && pricesUsd.bitcoin > 0 && pricesUsd.ethereum > 0) {
+        cryptoSpotCache = {
+          fetchedAt: Date.now(),
+          source: 'coingecko-live',
+          pricesUsd
+        };
+        return {
+          pricesUsd,
+          source: 'coingecko-live',
+          updatedAt: new Date(cryptoSpotCache.fetchedAt).toISOString()
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[CoinGecko Spot Rate Warning]:', err);
+  }
+
+  // 2. Fallback live market API: Coinbase spot endpoints
+  try {
+    const pairs: Array<[string, string]> = [
+      ['tether', 'USDT'],
+      ['usd-coin', 'USDC'],
+      ['bitcoin', 'BTC'],
+      ['ethereum', 'ETH'],
+      ['solana', 'SOL']
+    ];
+    const pricesUsd: Record<string, number> = { tron: cryptoSpotCache.pricesUsd.tron || 0.2 };
+    await Promise.all(
+      pairs.map(async ([cgId, sym]) => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4000);
+        try {
+          const r = await fetch(`https://api.coinbase.com/v2/prices/${sym}-USD/spot`, { signal: ctrl.signal });
+          if (r.ok) {
+            const j: any = await r.json();
+            const val = Number(j?.data?.amount);
+            if (Number.isFinite(val) && val > 0) pricesUsd[cgId] = val;
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      })
+    );
+    if (pricesUsd.bitcoin > 0 && pricesUsd.ethereum > 0) {
+      if (!pricesUsd.tether) pricesUsd.tether = 1.0;
+      if (!pricesUsd['usd-coin']) pricesUsd['usd-coin'] = 1.0;
+      cryptoSpotCache = {
+        fetchedAt: Date.now(),
+        source: 'coinbase-live',
+        pricesUsd
+      };
+      return {
+        pricesUsd,
+        source: 'coinbase-live',
+        updatedAt: new Date(cryptoSpotCache.fetchedAt).toISOString()
+      };
+    }
+  } catch (err) {
+    await logCryptoSwapError('getLiveCryptoSpotPrices', err);
+  }
+
+  // 3. Recent valid live cache (up to 15 mins)
+  if (cryptoSpotCache.fetchedAt > 0 && Date.now() - cryptoSpotCache.fetchedAt < 15 * 60 * 1000) {
+    return {
+      pricesUsd: cryptoSpotCache.pricesUsd,
+      source: 'live-cached',
+      updatedAt: new Date(cryptoSpotCache.fetchedAt).toISOString()
+    };
+  }
+
+  throw new Error('Live crypto market rate provider is temporarily unreachable. Please try again shortly.');
+}
+
+export const EFADO_OTC_PAYOUT_FIATS = ['NGN', 'GHS', 'USD', 'GBP', 'KES'] as const;
+
+export async function calculateCryptoOtcQuote(
+  sendAssetId: string,
+  sendAmount: number,
+  receiveFiat: string
+) {
+  const asset = CRYPTO_OTC_ASSETS.find(
+    (a) => a.id.toUpperCase() === String(sendAssetId || '').trim().toUpperCase() || a.symbol.toUpperCase() === String(sendAssetId || '').trim().toUpperCase()
+  );
+  if (!asset) {
+    throw new Error(`Unsupported crypto asset "${sendAssetId}".`);
+  }
+
+  const targetFiat = normalizeCurrencyCode(receiveFiat || 'NGN');
+  if (!EFADO_OTC_PAYOUT_FIATS.includes(targetFiat as any)) {
+    throw new Error(`Unsupported payout fiat currency "${targetFiat}".`);
+  }
+
+  const numAmount = Number(sendAmount);
+  if (!Number.isFinite(numAmount) || numAmount < asset.minAmount || numAmount > asset.maxAmount) {
+    throw new Error(`Amount for ${asset.id} must be between ${asset.minAmount} and ${asset.maxAmount.toLocaleString()}.`);
+  }
+
+  const [spotResult, fxResult] = await Promise.all([getLiveCryptoSpotPrices(), getLiveFxRates()]);
+  const usdSpot = Number(spotResult.pricesUsd[asset.coingeckoId] || 0);
+  if (!Number.isFinite(usdSpot) || usdSpot <= 0) {
+    throw new Error(`Live spot price unavailable for ${asset.id}.`);
+  }
+
+  const fxRate = Number(fxResult.rates[targetFiat] || 0);
+  if (!Number.isFinite(fxRate) || fxRate <= 0) {
+    throw new Error(`Live FX rate unavailable for ${targetFiat}.`);
+  }
+
+  const unitRate = usdSpot * fxRate;
+  const grossPayout = fromMinorUnits(toMinorUnits(numAmount * unitRate));
+  const feePercent = 1.5;
+  const fee = fromMinorUnits(toMinorUnits(grossPayout * (feePercent / 100)));
+  const totalPayout = fromMinorUnits(toMinorUnits(grossPayout) - toMinorUnits(fee));
+
+  return {
+    asset,
+    sendAsset: asset.id,
+    sendSymbol: asset.symbol,
+    sendNetwork: asset.chain,
+    sendAmount: numAmount,
+    receiveFiat: targetFiat,
+    usdSpot: Number(usdSpot.toFixed(6)),
+    fxRate: Number(fxRate.toFixed(4)),
+    rate: Number(unitRate.toFixed(2)),
+    grossPayout,
+    feePercent,
+    fee,
+    totalPayout,
+    depositAddress: asset.depositAddress,
+    rateSource: `${spotResult.source} + ${fxResult.source}`,
+    updatedAt: spotResult.updatedAt
+  };
+}
+
+const EFADO_ADMIN_EMAILS = new Set([
+  'efado226@gmail.com',
+  'efadofestus@gmail.com',
+  'festdanemh@gmail.com'
+]);
+
+export async function isEfadoAdminUser(uid: string, email?: string): Promise<boolean> {
+  if (email && EFADO_ADMIN_EMAILS.has(String(email).trim().toLowerCase())) {
+    return true;
+  }
+  try {
+    const db = getServerDb();
+    const uSnap = await db.doc(`users/${uid}`).get();
+    if (!uSnap.exists) return false;
+    const d = uSnap.data() || {};
+    return Boolean(d.role === 'admin' || d.is_super_admin === true || d.isAdmin === true);
+  } catch {
+    return false;
+  }
+}
+
 

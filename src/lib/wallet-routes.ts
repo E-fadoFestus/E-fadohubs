@@ -1,6 +1,15 @@
 import type { Express, Request, Response } from 'express';
 import crypto from 'crypto';
-import { auth, getServerDb, getServerTimestamp } from './server-firestore.js';
+import {
+  auth,
+  authedColWhereEq,
+  authedDocCreate,
+  authedDocGet,
+  authedDocPatch,
+  extractBearerToken,
+  getServerDb,
+  getServerTimestamp
+} from './server-firestore.js';
 import {
   ACTIVE_WALLET_CURRENCIES,
   FUTURE_WALLET_CURRENCIES,
@@ -20,19 +29,25 @@ import {
 import { FLUTTERWAVE_BANKS } from '../data/flutterwaveBanks.js';
 import {
   acquireInFlightLock,
+  calculateCryptoOtcQuote,
   calculateSwapQuote,
   checkRateLimit,
   createWalletAlert,
+  CRYPTO_OTC_ASSETS,
   decryptSensitive,
   encryptSensitive,
   evaluateWithdrawalSecurityGuards,
   fromMinorUnits,
   generateAccountStatementPdf,
   generateNumericOtp,
+  getLiveCryptoSpotPrices,
   getLiveFxRates,
   hashOtp,
   hashPin,
+  isEfadoAdminUser,
+  logCryptoSwapError,
   maskAccountNumber,
+  maskBankLast4,
   maskCardNumber,
   maskCryptoAddress,
   maskPhoneNumber,
@@ -2667,4 +2682,888 @@ export function registerWalletRoutes(app: Express) {
       return res.status(500).json({ success: false, message: err?.message || 'Could not load alerts.' });
     }
   });
+
+  // 19. Crypto OTC Live Rates & Supported Assets
+  app.get('/api/crypto/rates', async (req: AuthedRequest, res: Response) => {
+    try {
+      const [spotResult, fxResult] = await Promise.all([getLiveCryptoSpotPrices(), getLiveFxRates()]);
+      const sendAsset = String(req.query.sendAsset || 'USDT-TRC20').trim();
+      const receiveFiat = String(req.query.receiveFiat || 'NGN').trim().toUpperCase();
+      const amount = Number(req.query.amount || 100);
+
+      let previewQuote: any = null;
+      try {
+        if (Number.isFinite(amount) && amount > 0) {
+          previewQuote = await calculateCryptoOtcQuote(sendAsset, amount, receiveFiat);
+        }
+      } catch {
+        // Compute unit rate even if amount is outside min/max for display
+        const asset =
+          CRYPTO_OTC_ASSETS.find(
+            (a) => a.id.toUpperCase() === sendAsset.toUpperCase() || a.symbol.toUpperCase() === sendAsset.toUpperCase()
+          ) || CRYPTO_OTC_ASSETS[0];
+        const usdSpot = Number(spotResult.pricesUsd[asset.coingeckoId] || 0);
+        const fxRate = Number(fxResult.rates[receiveFiat] || fxResult.rates.NGN || 1);
+        previewQuote = {
+          sendAsset: asset.id,
+          sendSymbol: asset.symbol,
+          sendNetwork: asset.chain,
+          receiveFiat,
+          usdSpot,
+          fxRate,
+          rate: Number((usdSpot * fxRate).toFixed(2)),
+          feePercent: 1.5,
+          rateSource: `${spotResult.source} + ${fxResult.source}`,
+          updatedAt: spotResult.updatedAt
+        };
+      }
+
+      const assetRates: Record<string, { usdSpot: number; minAmount: number; maxAmount: number; chain: string; depositAddress: string }> = {};
+      for (const a of CRYPTO_OTC_ASSETS) {
+        assetRates[a.id] = {
+          usdSpot: Number(spotResult.pricesUsd[a.coingeckoId] || 0),
+          minAmount: a.minAmount,
+          maxAmount: a.maxAmount,
+          chain: a.chain,
+          depositAddress: a.depositAddress
+        };
+      }
+
+      return res.json({
+        success: true,
+        source: `${spotResult.source} + ${fxResult.source}`,
+        updatedAt: spotResult.updatedAt,
+        spotPricesUsd: spotResult.pricesUsd,
+        fxRates: fxResult.rates,
+        assets: assetRates,
+        previewQuote
+      });
+    } catch (err: any) {
+      await logCryptoSwapError('GET /api/crypto/rates', err);
+      return res.status(503).json({
+        success: false,
+        message: err?.message || 'Unable to load live crypto conversion rates right now.'
+      });
+    }
+  });
+
+  // Helper to resolve linked Profile Wallet crypto & bank details cleanly (never exposes raw full details in list UI)
+  function resolveLinkedProfileDetails(userData: any) {
+    const usdtTrc20Raw = decryptSensitive(userData?.usdtEncrypted || userData?.usdtAddress || '');
+    const ethRaw = decryptSensitive(userData?.ethEncrypted || userData?.ethAddress || '');
+    const usdtErc20Raw =
+      decryptSensitive(userData?.usdtErc20Encrypted || userData?.usdtErc20Address || '') ||
+      ethRaw ||
+      (usdtTrc20Raw.startsWith('0x') ? usdtTrc20Raw : '');
+    const btcRaw = decryptSensitive(userData?.btcEncrypted || userData?.btcAddress || userData?.externalWallet || '');
+    const solRaw = decryptSensitive(userData?.solEncrypted || userData?.solAddress || '');
+    const bankAccRaw = decryptSensitive(userData?.accountNumberEncrypted || userData?.accountNumber || '');
+    const momoRaw = decryptSensitive(userData?.mobileMoneyEncrypted || userData?.mobileMoneyNumber || '');
+
+    const bankName = String(userData?.bankName || '').trim();
+    const accountName = String(userData?.accountName || userData?.fullName || userData?.displayName || '').trim();
+    const momoProvider = String(userData?.mobileMoneyProvider || '').trim();
+
+    const byAssetRaw: Record<string, string> = {
+      'USDT-TRC20': usdtTrc20Raw,
+      USDT: usdtTrc20Raw,
+      TRX: usdtTrc20Raw,
+      'USDT-ERC20': usdtErc20Raw,
+      USDC: usdtErc20Raw || usdtTrc20Raw,
+      BTC: btcRaw,
+      ETH: ethRaw || usdtErc20Raw,
+      SOL: solRaw
+    };
+
+    const byAssetMasked: Record<string, string> = {};
+    for (const [k, v] of Object.entries(byAssetRaw)) {
+      byAssetMasked[k] = v ? maskCryptoAddress(v) : '';
+    }
+
+    const hasCryptoDetails = Boolean(usdtTrc20Raw || usdtErc20Raw || btcRaw || ethRaw || solRaw);
+    const hasBankDetails = Boolean(bankName && bankAccRaw);
+    const hasMobileMoney = Boolean(momoProvider && momoRaw);
+
+    const bankSummary = hasBankDetails
+      ? `${bankName} ${maskBankLast4(bankAccRaw)}${accountName ? ` - ${accountName}` : ''}`
+      : hasMobileMoney
+      ? `${momoProvider} ${maskBankLast4(momoRaw)}`
+      : '';
+
+    return {
+      byAssetRaw,
+      byAssetMasked,
+      bankName,
+      accountName,
+      accountNumberMasked: bankAccRaw ? maskBankLast4(bankAccRaw) : '',
+      bankSummary,
+      mobileMoneyProvider: momoProvider,
+      mobileMoneyMasked: momoRaw ? maskBankLast4(momoRaw) : '',
+      hasCryptoDetails,
+      hasBankDetails,
+      hasMobileMoney,
+      hasAnyDetails: hasCryptoDetails || hasBankDetails || hasMobileMoney
+    };
+  }
+
+  // 20. Linked Profile Wallet Details (Reads LIVE from users/{uid}, returns masked fields)
+  app.get('/api/crypto/profile-linked', async (req: AuthedRequest, res: Response) => {
+    try {
+      const user = await requireAuth(req, res);
+      if (!user) return;
+      const db = getServerDb();
+      const userSnap = await db.doc(`users/${user.uid}`).get();
+      const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+      const resolved = resolveLinkedProfileDetails(userData);
+      return res.json({
+        success: true,
+        profile: {
+          byAssetMasked: resolved.byAssetMasked,
+          bankName: resolved.bankName,
+          accountName: resolved.accountName,
+          accountNumberMasked: resolved.accountNumberMasked,
+          bankSummary: resolved.bankSummary,
+          mobileMoneyProvider: resolved.mobileMoneyProvider,
+          mobileMoneyMasked: resolved.mobileMoneyMasked,
+          hasCryptoDetails: resolved.hasCryptoDetails,
+          hasBankDetails: resolved.hasBankDetails,
+          hasMobileMoney: resolved.hasMobileMoney,
+          hasAnyDetails: resolved.hasAnyDetails
+        }
+      });
+    } catch (err: any) {
+      await logCryptoSwapError('GET /api/crypto/profile-linked', err);
+      return res.status(500).json({ success: false, message: 'Could not read Profile Wallet details.' });
+    }
+  });
+
+  // 20b. Authenticated Clipboard Copy of User's Own Linked Crypto Address (never rendered unmasked in DOM)
+  app.post('/api/crypto/profile-linked/copy', async (req: AuthedRequest, res: Response) => {
+    try {
+      const user = await requireAuth(req, res);
+      if (!user) return;
+      const asset = String(req.body?.asset || 'USDT-TRC20').trim().toUpperCase();
+      const db = getServerDb();
+      const userSnap = await db.doc(`users/${user.uid}`).get();
+      const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+      const resolved = resolveLinkedProfileDetails(userData);
+      const val = resolved.byAssetRaw[asset] || resolved.byAssetRaw['USDT-TRC20'] || '';
+      if (!val) {
+        return res.status(404).json({ success: false, message: 'No address saved in Profile Wallet for this asset.' });
+      }
+      return res.json({ success: true, address: val });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: 'Copy failed.' });
+    }
+  });
+
+  // 21. Request Live Crypto OTC Quote (10-min rate lock, saves to crypto_swaps with request_id idempotency)
+  app.post('/api/crypto/quote', async (req: AuthedRequest, res: Response) => {
+    let lockKey = '';
+    try {
+      const user = await requireAuth(req, res);
+      if (!user) return;
+
+      const {
+        sendAsset = 'USDT-TRC20',
+        sendAmount,
+        receiveFiat = 'NGN',
+        request_id
+      } = req.body || {};
+
+      const cleanReqId = String(request_id || '')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 80);
+
+      if (!cleanReqId) {
+        return res.status(400).json({ success: false, message: 'A unique request_id is required for every quote.' });
+      }
+
+      lockKey = `crypto-quote:${user.uid}:${cleanReqId}`;
+      if (!acquireInFlightLock(lockKey)) {
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_IN_FLIGHT',
+          message: 'Quote request already in progress.'
+        });
+      }
+
+      const idToken = extractBearerToken(req);
+      const db = getServerDb();
+      const idemRef = db.doc(`wallets/${user.uid}/idempotency/CRYPTO-${cleanReqId}`);
+      const existingIdem = await idemRef.get();
+      if (existingIdem.exists) {
+        const existingSwapId = String(existingIdem.data()?.swapId || '').trim();
+        if (existingSwapId) {
+          const existingSwapSnap = await authedDocGet(`crypto_swaps/${existingSwapId}`, idToken);
+          if (existingSwapSnap.exists) {
+            return res.json({
+              success: true,
+              alreadyExists: true,
+              swap: { id: existingSwapSnap.id, ...existingSwapSnap.data() }
+            });
+          }
+        }
+      }
+
+      // Check Firestore crypto_swaps directly for duplicate request_id (single-field query avoids composite index requirement)
+      const userSwaps = await authedColWhereEq('crypto_swaps', [{ field: 'userId', value: user.uid }], idToken, 50);
+      const dupDoc = userSwaps.find((d) => d.data()?.request_id === cleanReqId);
+      if (dupDoc) {
+        return res.json({
+          success: true,
+          alreadyExists: true,
+          swap: { id: dupDoc.id, ...dupDoc.data() }
+        });
+      }
+
+      const quote = await calculateCryptoOtcQuote(String(sendAsset), Number(sendAmount), String(receiveFiat));
+
+      const userSnap = await db.doc(`users/${user.uid}`).get();
+      const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+      const resolved = resolveLinkedProfileDetails(userData);
+
+      const walletUsedRaw = resolved.byAssetRaw[quote.sendAsset] || resolved.byAssetRaw[quote.sendSymbol] || '';
+      const walletAddressUsed = walletUsedRaw ? maskCryptoAddress(walletUsedRaw) : 'Profile Wallet Pending';
+      const payoutBankUsed = resolved.bankSummary || 'Profile Wallet Fiat Pocket';
+
+      const nowMs = Date.now();
+      const rateExpiresAtMs = nowMs + 10 * 60 * 1000;
+      const nowIso = new Date(nowMs).toISOString();
+      const rateExpiresAtIso = new Date(rateExpiresAtMs).toISOString();
+      const swapId = `SWP-${nowMs}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const serverTime = getServerTimestamp();
+
+      const swapDoc = {
+        userId: user.uid,
+        userEmail: user.email,
+        swapId,
+        type: 'CRYPTO_SWAP',
+        sendAsset: quote.sendAsset,
+        sendSymbol: quote.sendSymbol,
+        sendAmount: quote.sendAmount,
+        sendNetwork: quote.sendNetwork,
+        receiveFiat: quote.receiveFiat,
+        receiveAmount: quote.totalPayout,
+        grossAmount: quote.grossPayout,
+        rate: quote.rate,
+        usdSpot: quote.usdSpot,
+        fxRate: quote.fxRate,
+        fee: quote.fee,
+        feePercent: quote.feePercent,
+        totalPayout: quote.totalPayout,
+        status: 'QUOTE_REQUESTED',
+        escrowStatus: 'WAITING FOR CRYPTO',
+        walletAddressUsed,
+        payoutBankUsed,
+        depositAddress: quote.depositAddress,
+        providerRef: quote.rateSource,
+        request_id: cleanReqId,
+        rateLockedAtIso: nowIso,
+        rateExpiresAtIso,
+        rateExpiresAtMs,
+        walletCredited: false,
+        txHash: '',
+        proofScreenshot: '',
+        statusTimeline: [
+          {
+            status: 'QUOTE_REQUESTED',
+            label: 'Live Conversion Quote Locked (10 min)',
+            atIso: nowIso
+          }
+        ],
+        createdAtIso: nowIso,
+        createdAt: serverTime,
+        updatedAt: serverTime
+      };
+
+      await db.runTransaction(async (tx: any) => {
+        const idCheck = await tx.get(idemRef);
+        if (idCheck.exists) {
+          throw new Error('DUPLICATE_REQUEST_ID');
+        }
+        tx.set(idemRef, { swapId, request_id: cleanReqId, createdAtIso: nowIso });
+      });
+      await authedDocCreate(`crypto_swaps/${swapId}`, swapDoc, idToken);
+
+      return res.json({
+        success: true,
+        swap: { id: swapId, ...swapDoc }
+      });
+    } catch (err: any) {
+      if (err?.message === 'DUPLICATE_REQUEST_ID') {
+        return res.status(409).json({ success: false, message: 'Duplicate quote blocked.' });
+      }
+      await logCryptoSwapError('POST /api/crypto/quote', err, { userId: req.authUser?.uid });
+      return res.status(400).json({
+        success: false,
+        message: err?.message || 'Could not generate live quote.'
+      });
+    } finally {
+      if (lockKey) releaseInFlightLock(lockKey);
+    }
+  });
+
+  // 22. Submit Deposit Proof (txHash / Screenshot) -> Enforces 10-min rate lock, sets AWAITING_CRYPTO
+  app.post('/api/crypto/swaps/:swapId/submit-proof', async (req: AuthedRequest, res: Response) => {
+    let lockKey = '';
+    try {
+      const user = await requireAuth(req, res);
+      if (!user) return;
+
+      const swapId = String(req.params.swapId || '').trim();
+      if (!swapId) {
+        return res.status(400).json({ success: false, message: 'Invalid Swap ID.' });
+      }
+
+      lockKey = `crypto-proof:${swapId}`;
+      if (!acquireInFlightLock(lockKey)) {
+        return res.status(409).json({ success: false, message: 'Deposit proof submission already in progress.' });
+      }
+
+      const {
+        txHash = '',
+        proofScreenshot = '',
+        sentNetwork,
+        sentAmount
+      } = req.body || {};
+
+      const cleanTxHash = String(txHash || '').trim();
+      if (cleanTxHash.length < 8 || cleanTxHash.length > 180) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter a valid blockchain Transaction Hash / TxID (minimum 8 characters).'
+        });
+      }
+
+      const cleanProof = String(proofScreenshot || '').trim();
+      if (cleanProof.length > 450000) {
+        return res.status(400).json({
+          success: false,
+          message: 'Proof screenshot is too large. Please upload a smaller image (under 300KB).'
+        });
+      }
+
+      const idToken = extractBearerToken(req);
+      const serverTime = getServerTimestamp();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      const swapSnap = await authedDocGet(`crypto_swaps/${swapId}`, idToken);
+      if (!swapSnap.exists) {
+        throw new Error('SWAP_NOT_FOUND');
+      }
+      const swap = swapSnap.data() || {};
+      if (swap.userId !== user.uid) {
+        throw new Error('FORBIDDEN');
+      }
+      if (['COMPLETED', 'PAYOUT_SENT', 'CRYPTO_RECEIVED', 'ESCROW_HELD', 'REFUNDED'].includes(String(swap.status))) {
+        throw new Error('SWAP_ALREADY_SUBMITTED');
+      }
+      if (swap.status === 'FAILED') {
+        throw new Error('SWAP_FAILED_REQUEST_NEW_QUOTE');
+      }
+
+      const expiresAtMs = Number(swap.rateExpiresAtMs || 0);
+      if (swap.status === 'QUOTE_REQUESTED' && expiresAtMs > 0 && nowMs > expiresAtMs) {
+        await authedDocPatch(
+          `crypto_swaps/${swapId}`,
+          {
+            status: 'FAILED',
+            failureReason: '10-minute locked rate expired before deposit proof was submitted. Request a new live quote.',
+            updatedAtIso: nowIso,
+            updatedAt: serverTime,
+            statusTimeline: [
+              ...(Array.isArray(swap.statusTimeline) ? swap.statusTimeline : []),
+              { status: 'FAILED', label: 'Rate Lock Expired (10 min)', atIso: nowIso }
+            ]
+          },
+          idToken,
+          swapSnap.updateTime
+        );
+        throw new Error('QUOTE_EXPIRED');
+      }
+
+      // Validate wrong network or underpayment if reported
+      if (sentNetwork && String(sentNetwork).trim().toLowerCase() !== String(swap.sendNetwork || '').trim().toLowerCase()) {
+        const reason = `Wrong network selected (${sentNetwork}). Expected ${swap.sendNetwork}.`;
+        await authedDocPatch(
+          `crypto_swaps/${swapId}`,
+          {
+            status: 'FAILED',
+            failureReason: reason,
+            txHash: cleanTxHash,
+            updatedAtIso: nowIso,
+            updatedAt: serverTime,
+            statusTimeline: [
+              ...(Array.isArray(swap.statusTimeline) ? swap.statusTimeline : []),
+              { status: 'FAILED', label: reason, atIso: nowIso }
+            ]
+          },
+          idToken,
+          swapSnap.updateTime
+        );
+        throw new Error(`VALIDATION_FAILED:${reason}`);
+      }
+      if (sentAmount !== undefined && sentAmount !== null && Number(sentAmount) < Number(swap.sendAmount)) {
+        const reason = `Sent amount (${sentAmount} ${swap.sendAsset}) is less than quoted (${swap.sendAmount} ${swap.sendAsset}).`;
+        await authedDocPatch(
+          `crypto_swaps/${swapId}`,
+          {
+            status: 'FAILED',
+            failureReason: reason,
+            txHash: cleanTxHash,
+            updatedAtIso: nowIso,
+            updatedAt: serverTime,
+            statusTimeline: [
+              ...(Array.isArray(swap.statusTimeline) ? swap.statusTimeline : []),
+              { status: 'FAILED', label: reason, atIso: nowIso }
+            ]
+          },
+          idToken,
+          swapSnap.updateTime
+        );
+        throw new Error(`VALIDATION_FAILED:${reason}`);
+      }
+
+      const timeline = [
+        ...(Array.isArray(swap.statusTimeline) ? swap.statusTimeline : []),
+        {
+          status: 'AWAITING_CRYPTO',
+          label: 'Deposit Sent & Proof Uploaded (Awaiting Confirmation)',
+          atIso: nowIso
+        }
+      ];
+
+      const patch = {
+        status: 'AWAITING_CRYPTO',
+        escrowStatus: 'WAITING FOR CRYPTO',
+        txHash: cleanTxHash,
+        proofScreenshot: cleanProof || swap.proofScreenshot || '',
+        proofSubmittedAtIso: nowIso,
+        statusTimeline: timeline,
+        updatedAtIso: nowIso,
+        updatedAt: serverTime
+      };
+
+      await authedDocPatch(`crypto_swaps/${swapId}`, patch, idToken, swapSnap.updateTime);
+      const updatedSwap: Record<string, any> = { id: swapSnap.id, ...swap, ...patch };
+
+      await createWalletAlert(
+        user.uid,
+        'swap',
+        'Crypto Deposit Submitted',
+        `Swap ${swapId} (${updatedSwap.sendAmount} ${updatedSwap.sendAsset}) is awaiting blockchain & admin confirmation.`
+      );
+
+      return res.json({ success: true, swap: updatedSwap });
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg === 'SWAP_NOT_FOUND') return res.status(404).json({ success: false, message: 'Swap order not found.' });
+      if (msg === 'FORBIDDEN') return res.status(403).json({ success: false, message: 'Not authorized for this swap.' });
+      if (msg === 'QUOTE_EXPIRED') {
+        return res.status(400).json({
+          success: false,
+          code: 'QUOTE_EXPIRED',
+          message: 'Your 10-minute locked rate expired. Please request a fresh live conversion quote.'
+        });
+      }
+      if (msg === 'SWAP_ALREADY_SUBMITTED') {
+        return res.status(409).json({ success: false, message: 'This swap has already been submitted.' });
+      }
+      if (msg === 'SWAP_FAILED_REQUEST_NEW_QUOTE') {
+        return res.status(400).json({ success: false, message: 'This swap failed or expired. Please request a new quote.' });
+      }
+      if (msg.startsWith('VALIDATION_FAILED:')) {
+        return res.status(400).json({ success: false, message: msg.replace('VALIDATION_FAILED:', '') });
+      }
+      await logCryptoSwapError('POST /api/crypto/swaps/submit-proof', err, { swapId: req.params.swapId });
+      return res.status(500).json({ success: false, message: msg || 'Failed to submit deposit proof.' });
+    } finally {
+      if (lockKey) releaseInFlightLock(lockKey);
+    }
+  });
+
+  // 23. CEO / Admin Crypto Swap Confirmation & Atomic Profile Wallet Credit
+  app.post('/api/crypto/swaps/admin/update', async (req: AuthedRequest, res: Response) => {
+    let lockKey = '';
+    try {
+      const user = await requireAuth(req, res);
+      if (!user) return;
+
+      const isAdmin = await isEfadoAdminUser(user.uid, user.email);
+      if (!isAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: 'Admin privileges required to confirm crypto escrow settlements.'
+        });
+      }
+
+      const { swapId, action, note = '' } = req.body || {};
+      const cleanSwapId = String(swapId || '').trim();
+      const cleanAction = String(action || '').trim().toUpperCase();
+      if (!cleanSwapId || !['HOLD_ESCROW', 'CONFIRM_AND_CREDIT', 'MARK_FAILED', 'REFUND'].includes(cleanAction)) {
+        return res.status(400).json({ success: false, message: 'Invalid admin swap update parameters.' });
+      }
+
+      lockKey = `crypto-admin:${cleanSwapId}`;
+      if (!acquireInFlightLock(lockKey)) {
+        return res.status(409).json({ success: false, message: 'Swap update already processing.' });
+      }
+
+      const idToken = extractBearerToken(req);
+      const db = getServerDb();
+      const serverTime = getServerTimestamp();
+      const nowIso = new Date().toISOString();
+      let updatedSwap: any = null;
+      let creditedUserId = '';
+      let creditedCurrency = 'NGN';
+      let creditedAmount = 0;
+
+      const swapSnap = await authedDocGet(`crypto_swaps/${cleanSwapId}`, idToken);
+      if (!swapSnap.exists) {
+        throw new Error('SWAP_NOT_FOUND');
+      }
+      const swap = swapSnap.data() || {};
+      const timeline: any[] = Array.isArray(swap.statusTimeline) ? [...swap.statusTimeline] : [];
+
+      if (cleanAction === 'HOLD_ESCROW') {
+        if (swap.walletCredited === true || swap.status === 'COMPLETED') {
+          throw new Error('ALREADY_COMPLETED');
+        }
+        if (swap.status === 'FAILED' || swap.status === 'REFUNDED') {
+          throw new Error('INVALID_TERMINAL_STATE');
+        }
+        if (!timeline.some((t) => t.status === 'CRYPTO_RECEIVED')) {
+          timeline.push({ status: 'CRYPTO_RECEIVED', label: 'Crypto Received On-Chain', atIso: nowIso });
+        }
+        if (!timeline.some((t) => t.status === 'ESCROW_HELD')) {
+          timeline.push({ status: 'ESCROW_HELD', label: 'Held Safely in EFADO Escrow', atIso: nowIso });
+        }
+        const patch = {
+          status: 'ESCROW_HELD',
+          escrowStatus: 'CRYPTO RECEIVED',
+          cryptoConfirmedBy: user.email,
+          cryptoConfirmedAtIso: nowIso,
+          statusTimeline: timeline,
+          updatedAtIso: nowIso,
+          updatedAt: serverTime
+        };
+        await authedDocPatch(`crypto_swaps/${cleanSwapId}`, patch, idToken, swapSnap.updateTime);
+        updatedSwap = { id: swapSnap.id, ...swap, ...patch };
+        creditedUserId = String(swap.userId || '');
+      } else if (cleanAction === 'CONFIRM_AND_CREDIT') {
+        if (swap.walletCredited === true || swap.status === 'COMPLETED') {
+          throw new Error('ALREADY_CREDITED');
+        }
+        if (swap.status === 'FAILED' || swap.status === 'REFUNDED') {
+          throw new Error('INVALID_TERMINAL_STATE');
+        }
+
+        const targetUid = String(swap.userId || '').trim();
+        const receiveFiat = normalizeCurrencyCode(swap.receiveFiat || 'NGN');
+        const payoutAmt = fromMinorUnits(toMinorUnits(Number(swap.totalPayout || swap.receiveAmount || 0)));
+        if (!targetUid || payoutAmt <= 0) {
+          throw new Error('INVALID_PAYOUT_DATA');
+        }
+
+        if (!timeline.some((t) => t.status === 'CRYPTO_RECEIVED')) {
+          timeline.push({ status: 'CRYPTO_RECEIVED', label: 'Crypto Received & Verified', atIso: nowIso });
+        }
+        if (!timeline.some((t) => t.status === 'ESCROW_HELD')) {
+          timeline.push({ status: 'ESCROW_HELD', label: 'Escrow Verified & Cleared', atIso: nowIso });
+        }
+        timeline.push({ status: 'PAYOUT_SENT', label: `Credited ${receiveFiat} to Profile Wallet`, atIso: nowIso });
+        timeline.push({ status: 'COMPLETED', label: 'Swap Completed — Ready to Cash Out', atIso: nowIso });
+
+        // Atomic credit of Profile Wallet + Ledger inside runTransaction (guarded by transactions/${cleanSwapId}-CREDIT)
+        await db.runTransaction(async (tx: any) => {
+          const pocketRef = db.doc(`wallets/${targetUid}/${receiveFiat}/depositWallet`);
+          const uRef = db.doc(`users/${targetUid}`);
+          const txRef = db.doc(`transactions/${cleanSwapId}-CREDIT`);
+          const userTxRef = db.doc(`wallets/${targetUid}/transactions/${cleanSwapId}-CREDIT`);
+
+          const [pocketSnap, userSnap, existingTxSnap] = await Promise.all([
+            tx.get(pocketRef),
+            tx.get(uRef),
+            tx.get(txRef)
+          ]);
+
+          if (existingTxSnap.exists) {
+            throw new Error('ALREADY_CREDITED');
+          }
+
+          const oldPocketBal = pocketSnap.exists
+            ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
+            : (receiveFiat === 'NGN' && userSnap.exists ? Number(userSnap.data()?.depositWallet || 0) || 0 : 0);
+
+          const nextPocketBal = fromMinorUnits(toMinorUnits(oldPocketBal) + toMinorUnits(payoutAmt));
+
+          tx.set(
+            pocketRef,
+            {
+              balance: nextPocketBal,
+              depositWallet: nextPocketBal,
+              currency: receiveFiat,
+              userId: targetUid,
+              updatedAt: serverTime
+            },
+            { merge: true }
+          );
+
+          if (receiveFiat === 'NGN') {
+            tx.set(uRef, { depositWallet: nextPocketBal, updatedAt: serverTime }, { merge: true });
+          }
+
+          const ledgerRecord = {
+            userId: targetUid,
+            type: 'deposit',
+            status: 'completed',
+            credited: true,
+            amount: payoutAmt,
+            currency: receiveFiat,
+            balanceAfter: nextPocketBal,
+            sourceWallet: 'depositWallet',
+            method: 'Crypto OTC Swap',
+            purpose: `Crypto OTC Credit (${swap.sendAmount} ${swap.sendAsset})`,
+            description: `Admin confirmed ${swap.sendAmount} ${swap.sendAsset}. Credited ${payoutAmt} ${receiveFiat} to Profile Wallet.`,
+            reference: `${cleanSwapId}-CREDIT`,
+            swapId: cleanSwapId,
+            createdAtIso: nowIso,
+            timestamp: serverTime,
+            updatedAt: serverTime
+          };
+
+          tx.set(txRef, ledgerRecord, { merge: true });
+          tx.set(userTxRef, ledgerRecord, { merge: true });
+        });
+
+        const patch = {
+          status: 'COMPLETED',
+          escrowStatus: 'COMPLETED',
+          walletCredited: true,
+          creditedAmount: payoutAmt,
+          creditedCurrency: receiveFiat,
+          creditedAtIso: nowIso,
+          confirmedByAdminEmail: user.email,
+          adminNote: String(note || '').slice(0, 300),
+          statusTimeline: timeline,
+          updatedAtIso: nowIso,
+          updatedAt: serverTime
+        };
+        await authedDocPatch(`crypto_swaps/${cleanSwapId}`, patch, idToken, swapSnap.updateTime);
+        updatedSwap = { id: swapSnap.id, ...swap, ...patch };
+        creditedUserId = targetUid;
+        creditedCurrency = receiveFiat;
+        creditedAmount = payoutAmt;
+      } else {
+        // MARK_FAILED or REFUND
+        if (swap.walletCredited === true || swap.status === 'COMPLETED') {
+          throw new Error('CANNOT_FAIL_AFTER_CREDIT');
+        }
+        const nextStatus = cleanAction === 'REFUND' ? 'REFUNDED' : 'FAILED';
+        const reason = String(note || '').trim() || (nextStatus === 'REFUNDED' ? 'Marked as Refunded by Admin' : 'Marked as Failed by Admin');
+        timeline.push({ status: nextStatus, label: reason, atIso: nowIso });
+        const patch = {
+          status: nextStatus,
+          escrowStatus: nextStatus,
+          failureReason: reason,
+          confirmedByAdminEmail: user.email,
+          statusTimeline: timeline,
+          updatedAtIso: nowIso,
+          updatedAt: serverTime
+        };
+        await authedDocPatch(`crypto_swaps/${cleanSwapId}`, patch, idToken, swapSnap.updateTime);
+        updatedSwap = { id: swapSnap.id, ...swap, ...patch };
+        creditedUserId = String(swap.userId || '');
+      }
+
+      if (creditedUserId) {
+        if (cleanAction === 'CONFIRM_AND_CREDIT') {
+          await createWalletAlert(
+            creditedUserId,
+            'deposit',
+            'Crypto OTC Payout Credited',
+            `${creditedAmount.toLocaleString()} ${creditedCurrency} has been credited to your Profile Wallet from Swap ${cleanSwapId}. You can now Cash Out to your saved bank.`
+          );
+        } else if (cleanAction === 'HOLD_ESCROW') {
+          await createWalletAlert(
+            creditedUserId,
+            'swap',
+            'Crypto Received in Escrow',
+            `Your crypto deposit for Swap ${cleanSwapId} has been received and is held in EFADO Escrow pending final Profile Wallet credit.`
+          );
+        } else {
+          await createWalletAlert(
+            creditedUserId,
+            'swap',
+            `Swap ${updatedSwap.status}`,
+            `Swap ${cleanSwapId} was updated to ${updatedSwap.status}.`
+          );
+        }
+      }
+
+      return res.json({ success: true, swap: updatedSwap });
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg === 'SWAP_NOT_FOUND') return res.status(404).json({ success: false, message: 'Swap not found.' });
+      if (msg === 'ALREADY_CREDITED' || msg === 'ALREADY_COMPLETED') {
+        return res.status(409).json({ success: false, message: 'Already credited — duplicate payout blocked.' });
+      }
+      if (msg === 'INVALID_TERMINAL_STATE' || msg === 'CANNOT_FAIL_AFTER_CREDIT') {
+        return res.status(400).json({ success: false, message: 'Cannot modify a finalized swap.' });
+      }
+      await logCryptoSwapError('POST /api/crypto/swaps/admin/update', err, { swapId: req.body?.swapId });
+      return res.status(500).json({ success: false, message: msg || 'Admin update failed.' });
+    } finally {
+      if (lockKey) releaseInFlightLock(lockKey);
+    }
+  });
+
+  // 24. Money Exchange (Fiat-to-Fiat using Live FX rates + saves to crypto_swaps & money_exchanges)
+  app.post('/api/crypto/exchange', async (req: AuthedRequest, res: Response) => {
+    let lockKey = '';
+    try {
+      const user = await requireAuth(req, res);
+      if (!user) return;
+
+      const {
+        sourceCurrency = 'USD',
+        targetCurrency = 'NGN',
+        amount,
+        payoutType = 'bank',
+        payoutBank = '',
+        payoutAccount = '',
+        payoutName = '',
+        request_id
+      } = req.body || {};
+
+      const src = String(sourceCurrency || '').trim().toUpperCase();
+      const tgt = String(targetCurrency || '').trim().toUpperCase();
+      const numAmt = Number(amount);
+      if (!src || !tgt || src === tgt) {
+        return res.status(400).json({ success: false, message: 'Select two different currencies to exchange.' });
+      }
+      if (!Number.isFinite(numAmt) || numAmt < 1 || numAmt > 50000000) {
+        return res.status(400).json({ success: false, message: 'Enter a valid exchange amount.' });
+      }
+
+      const cleanReqId = String(request_id || `FX-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 80);
+
+      lockKey = `fiat-ex:${user.uid}:${cleanReqId}`;
+      if (!acquireInFlightLock(lockKey)) {
+        return res.status(409).json({ success: false, message: 'Exchange request is already processing.' });
+      }
+
+      const { rates, source, updatedAt } = await getLiveFxRates();
+      const srcRate = Number(rates[src] || 0);
+      const tgtRate = Number(rates[tgt] || 0);
+      if (!srcRate || !tgtRate) {
+        return res.status(400).json({ success: false, message: 'Unsupported currency pair.' });
+      }
+
+      const unitRate = tgtRate / srcRate;
+      const grossTarget = fromMinorUnits(toMinorUnits(numAmt * unitRate));
+      const feePercent = 1.5;
+      const feeTarget = fromMinorUnits(toMinorUnits(grossTarget * (feePercent / 100)));
+      const finalPayout = fromMinorUnits(toMinorUnits(grossTarget) - toMinorUnits(feeTarget));
+
+      const db = getServerDb();
+      const idemRef = db.doc(`wallets/${user.uid}/idempotency/FX-${cleanReqId}`);
+      const existingIdem = await idemRef.get();
+      if (existingIdem.exists) {
+        return res.json({ success: true, alreadyExists: true, exchangeId: existingIdem.data()?.exchangeId });
+      }
+
+      const userSnap = await db.doc(`users/${user.uid}`).get();
+      const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+      const resolved = resolveLinkedProfileDetails(userData);
+
+      const cleanAcc = String(payoutAccount || '').trim();
+      const maskedPayout = cleanAcc
+        ? `${String(payoutBank || 'Bank').trim()} ${maskBankLast4(cleanAcc)} - ${String(payoutName || resolved.accountName || '').trim()}`
+        : resolved.bankSummary || 'Profile Wallet Fiat Account';
+
+      const nowIso = new Date().toISOString();
+      const serverTime = getServerTimestamp();
+      const swapId = `FXS-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+      const idToken = extractBearerToken(req);
+      await db.runTransaction(async (tx: any) => {
+        const idSnap = await tx.get(idemRef);
+        if (idSnap.exists) throw new Error('DUPLICATE_EXCHANGE');
+
+        tx.set(idemRef, { exchangeId: swapId, request_id: cleanReqId, createdAtIso: nowIso });
+        tx.set(db.doc(`money_exchanges/${swapId}`), {
+          userId: user.uid,
+          userEmail: user.email,
+          sourceCurrency: src,
+          targetCurrency: tgt,
+          sourceAmount: numAmt,
+          targetAmount: finalPayout,
+          rate: Number(unitRate.toFixed(4)),
+          payoutType,
+          payoutBank: String(payoutBank || resolved.bankName || 'Profile Bank'),
+          payoutAccount: cleanAcc ? maskBankLast4(cleanAcc) : resolved.accountNumberMasked,
+          payoutName: String(payoutName || resolved.accountName || 'EFADO Member'),
+          status: 'pending_review',
+          createdAtIso: nowIso,
+          createdAt: serverTime
+        });
+      });
+
+      await authedDocCreate(
+        `crypto_swaps/${swapId}`,
+        {
+          userId: user.uid,
+          userEmail: user.email,
+          swapId,
+          type: 'FIAT_EXCHANGE',
+          sendAsset: src,
+          sendSymbol: src,
+          sendAmount: numAmt,
+          sendNetwork: 'EFADO FX Rail',
+          receiveFiat: tgt,
+          receiveAmount: finalPayout,
+          grossAmount: grossTarget,
+          rate: Number(unitRate.toFixed(4)),
+          fee: feeTarget,
+          feePercent,
+          totalPayout: finalPayout,
+          status: 'AWAITING_CRYPTO',
+          escrowStatus: 'WAITING FOR CRYPTO',
+          walletAddressUsed: `FX:${src}`,
+          payoutBankUsed: maskedPayout,
+          providerRef: source,
+          request_id: cleanReqId,
+          walletCredited: false,
+          statusTimeline: [{ status: 'AWAITING_CRYPTO', label: `FX Conversion Requested (${src} → ${tgt})`, atIso: nowIso }],
+          createdAtIso: nowIso,
+          createdAt: serverTime,
+          updatedAt: serverTime
+        },
+        idToken
+      );
+
+      return res.json({
+        success: true,
+        exchangeId: swapId,
+        rate: Number(unitRate.toFixed(4)),
+        fee: feeTarget,
+        finalPayout,
+        source,
+        updatedAt,
+        payoutBankUsed: maskedPayout
+      });
+    } catch (err: any) {
+      await logCryptoSwapError('POST /api/crypto/exchange', err);
+      return res.status(500).json({ success: false, message: err?.message || 'Money exchange failed.' });
+    } finally {
+      if (lockKey) releaseInFlightLock(lockKey);
+    }
+  });
 }
+

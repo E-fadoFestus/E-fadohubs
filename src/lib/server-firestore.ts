@@ -296,6 +296,10 @@ export function getServerDb(): any {
   return createClientDbAdapter();
 }
 
+export function hasAdminServiceAccount(): boolean {
+  return hasServiceAccount();
+}
+
 export function getServerTimestamp() {
   try {
     if (useAdminSdkFirestore) {
@@ -305,4 +309,219 @@ export function getServerTimestamp() {
   } catch {
     return new Date();
   }
+}
+
+// ============================================================================
+// AUTHENTICATED FIRESTORE REST HELPERS (For zero-SA environments with strict rules)
+// ============================================================================
+function toFsValue(val: any): any {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'string') return { stringValue: val };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { doubleValue: 0 };
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (val instanceof Date) return { timestampValue: val.toISOString() };
+  if (Array.isArray(val)) return { arrayValue: { values: val.map(toFsValue) } };
+  if (typeof val === 'object') {
+    // Handle Firestore serverTimestamp sentinel objects cleanly
+    if (val._methodName === 'serverTimestamp' || (val.constructor && val.constructor.name === 'FieldValue')) {
+      return { timestampValue: new Date().toISOString() };
+    }
+    const fields: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (v !== undefined) fields[k] = toFsValue(v);
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function fromFsValue(v: any): any {
+  if (!v || typeof v !== 'object') return null;
+  if ('nullValue' in v) return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return Array.isArray(v.arrayValue?.values) ? v.arrayValue.values.map(fromFsValue) : [];
+  if ('mapValue' in v) {
+    const out: Record<string, any> = {};
+    const fields = v.mapValue?.fields || {};
+    for (const [k, fv] of Object.entries(fields)) {
+      out[k] = fromFsValue(fv);
+    }
+    return out;
+  }
+  return null;
+}
+
+function fromFsDocument(docJson: any): { id: string; exists: boolean; updateTime?: string; data: () => Record<string, any> } {
+  const fullName = String(docJson?.name || '');
+  const id = fullName.split('/').pop() || '';
+  const fields = docJson?.fields || {};
+  const parsed: Record<string, any> = {};
+  for (const [k, fv] of Object.entries(fields)) {
+    parsed[k] = fromFsValue(fv);
+  }
+  return {
+    id,
+    exists: true,
+    updateTime: docJson?.updateTime,
+    data: () => parsed
+  };
+}
+
+function fsBaseUrl(): string {
+  const dbId = cfg.firestoreDatabaseId || '(default)';
+  return `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/${dbId}/documents`;
+}
+
+export function extractBearerToken(req: any): string {
+  const hdr = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim();
+  return hdr.startsWith('Bearer ') ? hdr.slice(7).trim() : '';
+}
+
+export async function authedDocGet(docPath: string, idToken: string): Promise<{ id: string; exists: boolean; updateTime?: string; data: () => Record<string, any> }> {
+  if (hasServiceAccount()) {
+    const snap = await getServerDb().doc(docPath).get();
+    return {
+      id: snap.id,
+      exists: snap.exists,
+      data: () => snap.data() || {}
+    };
+  }
+  const resp = await fetch(`${fsBaseUrl()}/${docPath}`, {
+    headers: { Authorization: `Bearer ${idToken}` }
+  });
+  if (resp.status === 404) {
+    return { id: docPath.split('/').pop() || '', exists: false, data: () => ({}) };
+  }
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Firestore GET failed (${resp.status}): ${errText}`);
+  }
+  const json = await resp.json();
+  return fromFsDocument(json);
+}
+
+export async function authedDocCreate(docPath: string, data: Record<string, any>, idToken: string): Promise<void> {
+  if (hasServiceAccount()) {
+    await getServerDb().doc(docPath).set(data);
+    return;
+  }
+  const fields: Record<string, any> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== undefined) fields[k] = toFsValue(v);
+  }
+  const resp = await fetch(`${fsBaseUrl()}/${docPath}?currentDocument.exists=false`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ fields })
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    if (resp.status === 409 || errText.includes('ALREADY_EXISTS')) {
+      throw new Error('ALREADY_EXISTS');
+    }
+    throw new Error(`Firestore CREATE failed (${resp.status}): ${errText}`);
+  }
+}
+
+export async function authedDocPatch(
+  docPath: string,
+  patch: Record<string, any>,
+  idToken: string,
+  expectedUpdateTime?: string
+): Promise<void> {
+  if (hasServiceAccount()) {
+    await getServerDb().doc(docPath).set(patch, { merge: true });
+    return;
+  }
+  const fields: Record<string, any> = {};
+  const maskParams = new URLSearchParams();
+  for (const [k, v] of Object.entries(patch)) {
+    if (v !== undefined) {
+      fields[k] = toFsValue(v);
+      maskParams.append('updateMask.fieldPaths', k);
+    }
+  }
+  if (expectedUpdateTime) {
+    maskParams.set('currentDocument.updateTime', expectedUpdateTime);
+  }
+  const resp = await fetch(`${fsBaseUrl()}/${docPath}?${maskParams.toString()}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ fields })
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Firestore PATCH failed (${resp.status}): ${errText}`);
+  }
+}
+
+export async function authedColWhereEq(
+  collectionId: string,
+  filters: Array<{ field: string; value: any }>,
+  idToken: string,
+  limitCount = 20
+): Promise<Array<{ id: string; exists: boolean; data: () => Record<string, any> }>> {
+  if (hasServiceAccount()) {
+    let q: any = getServerDb().collection(collectionId);
+    for (const f of filters) {
+      q = q.where(f.field, '==', f.value);
+    }
+    const snap = await q.limit(limitCount).get();
+    return snap.docs.map((d: any) => ({ id: d.id, exists: true, data: () => d.data() }));
+  }
+  const whereClause =
+    filters.length === 1
+      ? {
+          fieldFilter: {
+            field: { fieldPath: filters[0].field },
+            op: 'EQUAL',
+            value: toFsValue(filters[0].value)
+          }
+        }
+      : {
+          compositeFilter: {
+            op: 'AND',
+            filters: filters.map((f) => ({
+              fieldFilter: {
+                field: { fieldPath: f.field },
+                op: 'EQUAL',
+                value: toFsValue(f.value)
+              }
+            }))
+          }
+        };
+
+  const resp = await fetch(`${fsBaseUrl()}:runQuery`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+        where: whereClause,
+        limit: limitCount
+      }
+    })
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Firestore QUERY failed (${resp.status}): ${errText}`);
+  }
+  const rows: any[] = await resp.json();
+  return rows.filter((r) => Boolean(r?.document)).map((r) => fromFsDocument(r.document));
 }

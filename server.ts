@@ -627,7 +627,27 @@ app.get('/api/hubs/sourcing/track/:id', (req, res) => res.json({ success: true, 
 
 // 6. Crypto OTC + Partner Hub
 app.post('/api/hubs/crypto/otc/order', (req, res) => res.json({ success: true, orderId: `OTC-${Date.now()}`, status: 'processing' }));
-app.get('/api/hubs/crypto/rates', (req, res) => res.json({ success: true, rates: { USDT_NGN: { buy: 1545, sell: 1555 } } }));
+app.get('/api/hubs/crypto/rates', async (_req, res) => {
+  try {
+    const { getLiveCryptoSpotPrices, getLiveFxRates } = await import('./src/lib/wallet-security.js');
+    const [spot, fx] = await Promise.all([getLiveCryptoSpotPrices(), getLiveFxRates()]);
+    const ngn = fx.rates.NGN || 1550;
+    const usdtNgn = Number(((spot.pricesUsd.tether || 1) * ngn).toFixed(2));
+    return res.json({
+      success: true,
+      source: `${spot.source} + ${fx.source}`,
+      updatedAt: spot.updatedAt,
+      rates: {
+        USDT_NGN: { buy: usdtNgn, sell: usdtNgn },
+        BTC_USD: spot.pricesUsd.bitcoin || 0,
+        ETH_USD: spot.pricesUsd.ethereum || 0
+      },
+      fxRates: fx.rates
+    });
+  } catch (err: any) {
+    return res.status(503).json({ success: false, message: err?.message || 'Live rate provider unavailable' });
+  }
+});
 app.get('/api/hubs/partner/stats/:userId', (req, res) => res.json({ success: true, totalEarnedNgn: 450000, pendingPayoutNgn: 50000 }));
 app.post('/api/hubs/partner/withdraw', (req, res) => res.json({ success: true, status: 'processing' }));
 

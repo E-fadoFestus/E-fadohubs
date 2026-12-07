@@ -69,17 +69,17 @@ export const HUB_GUIDES: Record<HubGuideId, HubGuideContent> = {
     id: 'cryptoOtc',
     title: 'Crypto OTC Swap Guide',
     whatIsThis:
-      'Swap USDT, BTC, ETH, or supported tokens for Naira or other fiat currencies paid straight to your bank account.',
+      'Swap USDT-TRC20, USDT-ERC20, BTC, or ETH at live market rates with 10-minute rate protection and EFADO Escrow — funds settle into your Profile Wallet first so you can cash out safely to your saved bank.',
     steps: [
-      'Choose the crypto coin you want to sell, enter the amount, and select the currency you want to receive.',
-      'Tap "Get Live OTC Quote" to see the current rate, the 5% service fee, and your exact final payout.',
-      'Enter your receiving bank details carefully, then send the exact crypto amount to the wallet address shown.',
-      'Paste your transaction hash (TxHash) and tap Confirm so we verify your transfer.'
+      'Choose the crypto coin you want to send, enter the amount within min/max limits, and select your payout currency (NGN, GHS, USD, or GBP).',
+      'Check your Linked from Profile Wallet details, then tap "REQUEST LIVE CONVERSION QUOTE" to lock the live rate (1.5% escrow fee) for 10 minutes.',
+      'Send the exact crypto amount on the stated network to the EFADO deposit address or QR code shown on screen.',
+      'Paste your blockchain transaction hash (TxHash) and optional receipt screenshot before the 10-minute timer expires to submit for Escrow verification.'
     ],
     whatHappensNext:
-      'Once the blockchain transfer is confirmed, your net fiat payout is routed to your bank account and logged in Audit Logs.',
+      'Admin confirms your crypto on-chain (Crypto Received -> Escrow Held) and credits your Profile Wallet first so you can withdraw cleanly to your linked bank or mobile money account.',
     example:
-      'If you want to cash out 100 USDT to Naira, check the quote first, send 100 USDT to the shown address, paste your TxHash, and receive NGN in your bank.',
+      'Send 100 USDT-TRC20 for NGN: request a live quote to lock the rate for 10 minutes, send 100 USDT to the shown address, submit your TxHash, and once verified your NGN lands in your Profile Wallet ready to withdraw.',
     helpCategory: 'Wallet & Payments'
   },
   moneyExchange: {

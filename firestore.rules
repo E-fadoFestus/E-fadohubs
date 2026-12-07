@@ -1975,6 +1975,97 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // =========================================================================
+    // Crypto OTC Live Swaps & Diagnostic Error Logs
+    // =========================================================================
+    function isValidCryptoSwapId(swapId) {
+      return swapId is string
+        && swapId.size() >= 6
+        && swapId.size() <= 64
+        && swapId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCryptoSwap(data) {
+      return data.keys().hasAll([
+          'userId', 'swapId', 'sendAsset', 'sendAmount', 'sendNetwork',
+          'receiveFiat', 'receiveAmount', 'rate', 'fee', 'totalPayout',
+          'status', 'walletAddressUsed', 'payoutBankUsed', 'providerRef',
+          'request_id', 'walletCredited', 'createdAtIso'
+        ])
+        && data.userId is string && data.userId.size() >= 4 && data.userId.size() <= 128
+        && isValidCryptoSwapId(data.swapId)
+        && data.sendAsset is string && data.sendAsset.size() >= 2 && data.sendAsset.size() <= 32
+        && data.sendAmount is number && data.sendAmount > 0 && data.sendAmount <= 50000000
+        && data.sendNetwork is string && data.sendNetwork.size() >= 2 && data.sendNetwork.size() <= 64
+        && data.receiveFiat is string && data.receiveFiat.size() >= 2 && data.receiveFiat.size() <= 16
+        && data.receiveAmount is number && data.receiveAmount >= 0
+        && data.rate is number && data.rate > 0
+        && data.fee is number && data.fee >= 0
+        && data.totalPayout is number && data.totalPayout >= 0
+        && data.status in [
+          'QUOTE_REQUESTED', 'AWAITING_CRYPTO', 'CRYPTO_RECEIVED',
+          'ESCROW_HELD', 'PAYOUT_SENT', 'COMPLETED', 'FAILED', 'REFUNDED'
+        ]
+        && data.walletAddressUsed is string && data.walletAddressUsed.size() <= 120
+        && data.payoutBankUsed is string && data.payoutBankUsed.size() <= 180
+        && data.providerRef is string && data.providerRef.size() <= 120
+        && data.request_id is string && data.request_id.size() >= 4 && data.request_id.size() <= 80
+        && data.walletCredited is bool
+        && data.createdAtIso is string && data.createdAtIso.size() <= 64
+        && (!('txHash' in data) || (data.txHash is string && data.txHash.size() <= 180))
+        && (!('proofScreenshot' in data) || (data.proofScreenshot is string && data.proofScreenshot.size() <= 450000))
+        && (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 320))
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300));
+    }
+
+    function isValidCryptoSwapErrId(errId) {
+      return errId is string
+        && errId.size() >= 6
+        && errId.size() <= 64
+        && errId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    match /crypto_swaps/{swapId} {
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow get: if isAdmin() || (isAuthenticated() && isValidCryptoSwapId(swapId) && resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && isValidCryptoSwapId(swapId)
+        && isValidCryptoSwap(request.resource.data)
+        && request.resource.data.swapId == swapId
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.walletCredited == false
+        && request.resource.data.status in ['QUOTE_REQUESTED', 'AWAITING_CRYPTO'];
+      allow update: if isValidCryptoSwapId(swapId)
+        && isValidCryptoSwap(request.resource.data)
+        && request.resource.data.swapId == resource.data.swapId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.request_id == resource.data.request_id
+        && (
+          isAdmin() ||
+          (
+            isAuthenticated()
+            && resource.data.userId == request.auth.uid
+            && resource.data.walletCredited == false
+            && request.resource.data.walletCredited == false
+            && resource.data.status in ['QUOTE_REQUESTED', 'AWAITING_CRYPTO']
+            && request.resource.data.status in ['AWAITING_CRYPTO', 'FAILED']
+            && request.resource.data.sendAmount == resource.data.sendAmount
+            && request.resource.data.rate == resource.data.rate
+            && request.resource.data.totalPayout == resource.data.totalPayout
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /crypto_swap_errors/{errId} {
+      allow create: if isValidCryptoSwapErrId(errId)
+        && request.resource.data.keys().hasAll(['id', 'context', 'message'])
+        && request.resource.data.id == errId
+        && request.resource.data.context is string && request.resource.data.context.size() <= 160
+        && request.resource.data.message is string && request.resource.data.message.size() <= 500;
+      allow read, update, delete: if isAdmin();
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;

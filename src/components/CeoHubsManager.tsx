@@ -29,7 +29,8 @@ import {
   ExternalLink,
   RefreshCw,
   Award,
-  Video
+  Video,
+  ShieldCheck
 } from 'lucide-react';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -69,6 +70,12 @@ interface CeoHubsManagerProps {
   vendingPurchases: any[];
   sourcingRequests: any[];
   cryptoConversions: any[];
+  cryptoSwaps?: any[];
+  onAdminUpdateCryptoSwap?: (
+    swapId: string,
+    action: 'HOLD_ESCROW' | 'CONFIRM_AND_CREDIT' | 'MARK_FAILED' | 'REFUND',
+    note?: string
+  ) => Promise<void>;
   jambCandidates: any[];
   waecCards: any[];
   serviceRequests: any[];
@@ -116,6 +123,8 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
   vendingPurchases,
   sourcingRequests,
   cryptoConversions,
+  cryptoSwaps = [],
+  onAdminUpdateCryptoSwap,
   jambCandidates,
   waecCards,
   serviceRequests,
@@ -142,6 +151,8 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
   const [contentSearchQuery, setContentSearchQuery] = useState('');
   const [creatorSearchQuery, setCreatorSearchQuery] = useState('');
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
+  const [processingSwapId, setProcessingSwapId] = useState<string | null>(null);
+  const [previewProofSwap, setPreviewProofSwap] = useState<any | null>(null);
 
   const showFeedback = (msg: string) => {
     setActionSuccessMsg(msg);
@@ -183,7 +194,26 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
       await updateDoc(ref, { status: newStatus, completedAt: serverTimestamp() });
       showFeedback(`Crypto OTC transaction marked as ${newStatus.toUpperCase()}`);
     } catch (e: any) {
-      alert(`Error updating crypto status: ${e.message}`);
+      showFeedback(`Error updating crypto status: ${e.message}`);
+    }
+  };
+
+  const triggerAdminSwapAction = async (
+    swapId: string,
+    action: 'HOLD_ESCROW' | 'CONFIRM_AND_CREDIT' | 'MARK_FAILED' | 'REFUND'
+  ) => {
+    if (!onAdminUpdateCryptoSwap) {
+      showFeedback('Admin escrow handler is unavailable.');
+      return;
+    }
+    try {
+      setProcessingSwapId(swapId);
+      await onAdminUpdateCryptoSwap(swapId, action);
+      showFeedback(`Swap ${swapId} updated (${action})`);
+    } catch (e: any) {
+      showFeedback(`Escrow update failed: ${e.message}`);
+    } finally {
+      setProcessingSwapId(null);
     }
   };
 
@@ -312,7 +342,7 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
             }`}
           >
             <Smartphone className="w-4 h-4 text-cyan-400" />
-            Telecom, FX & Sourcing ({vendingPurchases.length + sourcingRequests.length + cryptoConversions.length + moneyExchanges.length})
+            Telecom, FX & Sourcing ({vendingPurchases.length + sourcingRequests.length + cryptoConversions.length + cryptoSwaps.length + moneyExchanges.length})
           </button>
 
           <button
@@ -533,7 +563,7 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
                 <p className="text-[10px] text-slate-400">Instant USDT / Multi-Currency FX settlement</p>
               </div>
               <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
-                <span className="font-bold text-yellow-400">{cryptoConversions.length} OTC • {moneyExchanges.length} FX</span>
+                <span className="font-bold text-yellow-400">{cryptoSwaps.length + cryptoConversions.length} OTC • {moneyExchanges.length} FX</span>
                 <span className="text-[9px] font-bold text-slate-400">Liquid</span>
               </div>
             </div>
@@ -1139,6 +1169,185 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Live Crypto OTC Escrow Swaps (crypto_swaps -> Credited to Profile Wallet first) */}
+          <div className="bg-slate-900/60 border border-cyan-500/30 rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-base font-black text-white uppercase tracking-wider flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-cyan-400" />
+                Crypto OTC Live Escrow Swaps ({cryptoSwaps.length})
+              </h4>
+              <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-1 rounded-full">
+                Confirms credit Profile Wallet first before Bank Cash Out
+              </span>
+            </div>
+
+            <div className="overflow-x-auto no-scrollbar">
+              <table className="w-full text-left text-xs text-slate-300">
+                <thead className="bg-slate-950/80 text-[10px] font-black uppercase text-slate-400 border-b border-white/10">
+                  <tr>
+                    <th className="p-3">Swap ID / User</th>
+                    <th className="p-3">Asset & TxHash</th>
+                    <th className="p-3">Rate & Payout</th>
+                    <th className="p-3">Linked Wallet & Bank</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Escrow Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {cryptoSwaps.length === 0 ? (
+                    <tr><td colSpan={6} className="text-center py-6 text-slate-500">No live crypto escrow swaps recorded yet.</td></tr>
+                  ) : (
+                    [...cryptoSwaps]
+                      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+                      .map((swap) => {
+                        const sid = swap.swapId || swap.id;
+                        const status = String(swap.status || 'QUOTE_REQUESTED').toUpperCase();
+                        const busy = processingSwapId === sid || isProcessing;
+                        const canHold = status === 'QUOTE_REQUESTED' || status === 'AWAITING_CRYPTO';
+                        const canCredit = !swap.walletCredited && ['QUOTE_REQUESTED', 'AWAITING_CRYPTO', 'CRYPTO_RECEIVED', 'ESCROW_HELD'].includes(status);
+                        const canFail = ['QUOTE_REQUESTED', 'AWAITING_CRYPTO', 'CRYPTO_RECEIVED', 'ESCROW_HELD'].includes(status);
+                        const canRefund = ['CRYPTO_RECEIVED', 'ESCROW_HELD', 'FAILED'].includes(status);
+
+                        return (
+                          <tr key={sid} className="hover:bg-white/5 align-top">
+                            <td className="p-3">
+                              <div className="font-mono font-bold text-white">{sid}</div>
+                              <div className="text-[10px] text-slate-400">{swap.userEmail || swap.userId}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {swap.createdAt ? new Date(swap.createdAt).toLocaleString() : ''}
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <div className="font-bold text-cyan-300">
+                                {swap.sendAmount} {swap.sendAsset} ({swap.sendNetwork || swap.sendAsset})
+                              </div>
+                              {swap.txHash && (
+                                <div className="font-mono text-[10px] text-slate-400 break-all max-w-[190px]">
+                                  Tx: {swap.txHash}
+                                </div>
+                              )}
+                              {swap.proofScreenshot && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewProofSwap(swap)}
+                                  className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-indigo-300 hover:text-indigo-200 underline"
+                                >
+                                  View Screenshot
+                                </button>
+                              )}
+                            </td>
+                            <td className="p-3 font-mono">
+                              <div className="text-[11px] text-slate-300">
+                                1 {swap.sendAsset} = {Number(swap.rate || 0).toLocaleString()} {swap.receiveFiat}
+                              </div>
+                              <div className="font-bold text-emerald-400">
+                                {Number(swap.totalPayout || 0).toLocaleString()} {swap.receiveFiat}
+                              </div>
+                              {swap.walletCredited && (
+                                <div className="text-[9px] text-emerald-300 font-bold uppercase">
+                                  Wallet Credited
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-3 text-[10px] text-slate-300 space-y-1">
+                              <div>Wallet: <span className="font-mono text-white">{swap.walletAddressUsed || 'None'}</span></div>
+                              <div>Bank: <span className="font-mono text-white">{swap.payoutBankUsed || 'None'}</span></div>
+                            </td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                status === 'COMPLETED' || status === 'PAYOUT_SENT'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : status === 'FAILED' || status === 'REFUNDED'
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : status === 'ESCROW_HELD' || status === 'CRYPTO_RECEIVED'
+                                  ? 'bg-cyan-500/20 text-cyan-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                              }`}>
+                                {status}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right space-x-1 space-y-1">
+                              {canHold && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => triggerAdminSwapAction(sid, 'HOLD_ESCROW')}
+                                  className="px-2 py-1 bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-300 rounded-lg text-[9px] font-black uppercase"
+                                >
+                                  Hold Escrow
+                                </button>
+                              )}
+                              {canCredit && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => triggerAdminSwapAction(sid, 'CONFIRM_AND_CREDIT')}
+                                  className="px-2 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 text-emerald-300 rounded-lg text-[9px] font-black uppercase"
+                                >
+                                  Confirm & Credit Wallet
+                                </button>
+                              )}
+                              {canFail && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => triggerAdminSwapAction(sid, 'MARK_FAILED')}
+                                  className="px-2 py-1 bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-50 text-rose-300 rounded-lg text-[9px] font-black uppercase"
+                                >
+                                  Mark Failed
+                                </button>
+                              )}
+                              {canRefund && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => triggerAdminSwapAction(sid, 'REFUND')}
+                                  className="px-2 py-1 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-300 rounded-lg text-[9px] font-black uppercase"
+                                >
+                                  Refund
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {previewProofSwap && (
+              <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
+                <div className="bg-slate-900 border border-white/15 rounded-2xl max-w-lg w-full p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h5 className="text-sm font-black text-white uppercase">
+                      Swap Proof • {previewProofSwap.swapId || previewProofSwap.id}
+                    </h5>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewProofSwap(null)}
+                      className="px-2.5 py-1 rounded-lg bg-white/10 text-xs font-bold text-white hover:bg-white/20"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {previewProofSwap.txHash && (
+                    <p className="text-xs font-mono text-slate-300 break-all">
+                      TxHash: {previewProofSwap.txHash}
+                    </p>
+                  )}
+                  {previewProofSwap.proofScreenshot && (
+                    <img
+                      src={previewProofSwap.proofScreenshot}
+                      alt="Crypto transfer proof screenshot"
+                      className="w-full max-h-[60vh] object-contain rounded-xl border border-white/10 bg-black/40"
+                    />
+                  )}
+                </div>
               </div>
             )}
           </div>

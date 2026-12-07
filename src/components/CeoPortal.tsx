@@ -147,6 +147,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
   const [vendingPurchases, setVendingPurchases] = useState<any[]>([]);
   const [sourcingRequests, setSourcingRequests] = useState<any[]>([]);
   const [cryptoConversions, setCryptoConversions] = useState<any[]>([]);
+  const [cryptoSwaps, setCryptoSwaps] = useState<any[]>([]);
   const [moneyExchanges, setMoneyExchanges] = useState<any[]>([]);
   const [partnerApplications, setPartnerApplications] = useState<any[]>([]);
   const [zoomSubscriptions, setZoomSubscriptions] = useState<any[]>([]);
@@ -691,6 +692,10 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
       setCryptoConversions(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, (e) => handleSnapError(e, 'crypto_conversions'));
 
+    const unsubCryptoSwaps = onSnapshot(collection(db, 'crypto_swaps'), (snap) => {
+      setCryptoSwaps(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (e) => handleSnapError(e, 'crypto_swaps'));
+
     const unsubMoneyExchanges = onSnapshot(collection(db, 'money_exchanges'), (snap) => {
       setMoneyExchanges(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, (e) => handleSnapError(e, 'money_exchanges'));
@@ -751,6 +756,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
       unsubVending();
       unsubSourcing();
       unsubCrypto();
+      unsubCryptoSwaps();
       unsubMoneyExchanges();
       unsubPartners();
       unsubZoom();
@@ -1027,6 +1033,26 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
         status: cc.status || 'pending',
         badgeColor: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/30',
         rawData: cc
+      });
+    });
+
+    cryptoSwaps.forEach(cs => {
+      items.push({
+        id: `cs-${cs.id || cs.swapId}`,
+        category: 'digital',
+        hubName: 'Crypto OTC Escrow',
+        title: `Live OTC Swap: ${cs.sendAmount || 0} ${cs.sendAsset || 'USDT'} → ${cs.receiveFiat || 'NGN'}`,
+        description: `Rate: ${Number(cs.rate || 0).toLocaleString()} • Payout: ${Number(cs.totalPayout || 0).toLocaleString()} ${cs.receiveFiat || 'NGN'} • Wallet: ${cs.walletAddressUsed || 'Profile Linked'}`,
+        amount: `${Number(cs.totalPayout || 0).toLocaleString()} ${cs.receiveFiat || 'NGN'}`,
+        user: cs.userEmail || cs.userId,
+        timestamp: parseTime(cs.createdAt),
+        status: cs.status || 'QUOTE_REQUESTED',
+        badgeColor: cs.status === 'COMPLETED' || cs.status === 'PAYOUT_SENT'
+          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+          : cs.status === 'FAILED' || cs.status === 'REFUNDED'
+          ? 'text-rose-400 bg-rose-500/10 border-rose-500/30'
+          : 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30',
+        rawData: cs
       });
     });
 
@@ -2088,6 +2114,41 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
     } catch (err: any) {
       console.error("Error updating domain seller:", err);
       setHubActionFeedback(`Error: ${err.message}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleAdminUpdateCryptoSwap = async (
+    swapId: string,
+    action: 'HOLD_ESCROW' | 'CONFIRM_AND_CREDIT' | 'MARK_FAILED' | 'REFUND',
+    note?: string
+  ) => {
+    try {
+      setIsProcessing(true);
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        throw new Error('CEO Firebase authentication token is required.');
+      }
+      const res = await fetch(getBackendUrl('/api/crypto/swaps/admin/update'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ swapId, action, note })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `Failed to update crypto swap (${res.status})`);
+      }
+      setHubActionFeedback(`Crypto swap ${swapId} updated (${action}).`);
+      setTimeout(() => setHubActionFeedback(null), 5000);
+    } catch (err: any) {
+      console.error('Error updating crypto swap:', err);
+      setHubActionFeedback(`Crypto swap update failed: ${err.message}`);
+      setTimeout(() => setHubActionFeedback(null), 5000);
+      throw err;
     } finally {
       setIsProcessing(false);
     }
@@ -4647,6 +4708,8 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                   vendingPurchases={vendingPurchases}
                   sourcingRequests={sourcingRequests}
                   cryptoConversions={cryptoConversions}
+                  cryptoSwaps={cryptoSwaps}
+                  onAdminUpdateCryptoSwap={handleAdminUpdateCryptoSwap}
                   moneyExchanges={moneyExchanges}
                   jambCandidates={jambCandidates}
                   waecCards={waecCards}

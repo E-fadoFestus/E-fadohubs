@@ -1885,6 +1885,65 @@
         "createdByEmail": { "type": "string", "maxLength": 160 }
       },
       "required": ["id", "kind", "exam", "batchName", "agentName", "quantity", "priceNgn", "commissionPerPinNgn", "durationDays", "durationLabel", "createdAt", "createdByEmail"]
+    },
+    "CryptoSwap": {
+      "title": "CryptoSwap",
+      "description": "Live Crypto OTC and Money Exchange escrow swaps linked to user Profile Wallet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "swapId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["CRYPTO_SWAP", "FIAT_EXCHANGE"] },
+        "sendAsset": { "type": "string", "maxLength": 32 },
+        "sendSymbol": { "type": "string", "maxLength": 16 },
+        "sendAmount": { "type": "number" },
+        "sendNetwork": { "type": "string", "maxLength": 64 },
+        "receiveFiat": { "type": "string", "maxLength": 16 },
+        "receiveAmount": { "type": "number" },
+        "grossAmount": { "type": "number" },
+        "rate": { "type": "number" },
+        "usdSpot": { "type": "number" },
+        "fxRate": { "type": "number" },
+        "fee": { "type": "number" },
+        "feePercent": { "type": "number" },
+        "totalPayout": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["QUOTE_REQUESTED", "AWAITING_CRYPTO", "CRYPTO_RECEIVED", "ESCROW_HELD", "PAYOUT_SENT", "COMPLETED", "FAILED", "REFUNDED"]
+        },
+        "escrowStatus": { "type": "string", "maxLength": 64 },
+        "walletAddressUsed": { "type": "string", "maxLength": 120 },
+        "payoutBankUsed": { "type": "string", "maxLength": 180 },
+        "depositAddress": { "type": "string", "maxLength": 180 },
+        "providerRef": { "type": "string", "maxLength": 120 },
+        "request_id": { "type": "string", "maxLength": 80 },
+        "rateLockedAtIso": { "type": "string", "format": "date-time" },
+        "rateExpiresAtIso": { "type": "string", "format": "date-time" },
+        "rateExpiresAtMs": { "type": "number" },
+        "walletCredited": { "type": "boolean" },
+        "creditedAmount": { "type": "number" },
+        "creditedCurrency": { "type": "string", "maxLength": 16 },
+        "creditedAtIso": { "type": "string", "format": "date-time" },
+        "txHash": { "type": "string", "maxLength": 180 },
+        "proofScreenshot": { "type": "string", "maxLength": 450000 },
+        "failureReason": { "type": "string", "maxLength": 320 },
+        "createdAtIso": { "type": "string", "format": "date-time" },
+        "updatedAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "swapId", "sendAsset", "sendAmount", "sendNetwork", "receiveFiat", "receiveAmount", "rate", "fee", "totalPayout", "status", "walletAddressUsed", "payoutBankUsed", "providerRef", "request_id", "walletCredited", "createdAtIso"]
+    },
+    "CryptoSwapError": {
+      "title": "CryptoSwapError",
+      "description": "Error telemetry log for Crypto OTC live quote and escrow operations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "context": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "createdAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "context", "message"]
     }
   },
   "firestore": {
@@ -2311,6 +2370,14 @@
     "/pin_generation/{batchId}": {
       "schema": "PinGenerationBatch",
       "description": "Admin audit trail of store voucher batches and manual transfer PIN issuances."
+    },
+    "/crypto_swaps/{swapId}": {
+      "schema": "CryptoSwap",
+      "description": "Live Crypto OTC swaps and escrow confirmations tied to user Profile Wallets."
+    },
+    "/crypto_swap_errors/{errId}": {
+      "schema": "CryptoSwapError",
+      "description": "Diagnostic error logs for Crypto OTC live rate and escrow endpoints."
     }
   }
 }
