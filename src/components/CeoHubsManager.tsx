@@ -59,6 +59,7 @@ interface CeoHubsManagerProps {
   users: any[];
   liveRooms: any[];
   gistCommunities: any[];
+  nexusStats?: { groups: number; invites: number; lives: number; calls: number; errors: number };
   reels: any[];
   socialPosts: any[];
   posts: any[];
@@ -112,6 +113,7 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
   users,
   liveRooms,
   gistCommunities,
+  nexusStats = { groups: 0, invites: 0, lives: 0, calls: 0, errors: 0 },
   reels,
   socialPosts,
   posts,
@@ -447,9 +449,11 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
                 <h4 className="text-sm font-black text-white uppercase group-hover:text-rose-300 transition-colors">2. EFADO Nexus Hub & Live Rooms</h4>
                 <p className="text-[10px] text-slate-400">Video reels, audio gists & gifts</p>
               </div>
-              <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
-                <span className="font-bold text-rose-400">{liveRooms.length} Live Rooms</span>
-                <span className="text-[9px] font-bold text-slate-400">{reels.length} Reels</span>
+              <div className="pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-rose-400">{liveRooms.length + nexusStats.lives} Lives · {nexusStats.calls} Calls</span>
+                <span className="text-[9px] font-bold text-slate-400">
+                  {users.length} Users · {socialPosts.length} Posts · {nexusStats.groups + gistCommunities.length} Groups · {nexusStats.invites} Invites
+                </span>
               </div>
             </div>
 
@@ -986,6 +990,38 @@ export const CeoHubsManager: React.FC<CeoHubsManagerProps> = ({
       {/* 5. SUB-VIEW: GIST HUB & LIVE VIDEO */}
       {selectedHubTab === 'gist_social' && (
         <div className="space-y-6">
+          {/* Nexus Totals Telemetry Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Total Users</p>
+              <p className="text-lg font-black text-white">{users.length}</p>
+            </div>
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Social Posts</p>
+              <p className="text-lg font-black text-sky-400">{socialPosts.length}</p>
+            </div>
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Groups & Channels</p>
+              <p className="text-lg font-black text-emerald-400">{nexusStats.groups + gistCommunities.length}</p>
+            </div>
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Invites Sent</p>
+              <p className="text-lg font-black text-amber-400">{nexusStats.invites}</p>
+            </div>
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Live Streams</p>
+              <p className="text-lg font-black text-rose-400">{liveRooms.length + nexusStats.lives}</p>
+            </div>
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Voice/Video Calls</p>
+              <p className="text-lg font-black text-indigo-400">{nexusStats.calls}</p>
+            </div>
+            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3">
+              <p className="text-[10px] text-slate-400 font-bold uppercase">Logged Errors</p>
+              <p className="text-lg font-black text-slate-300">{nexusStats.errors}</p>
+            </div>
+          </div>
+
           {/* Live Streaming Rooms */}
           <div className="bg-slate-900/60 border border-rose-500/30 rounded-3xl p-6 space-y-4">
             <div className="flex items-center justify-between">

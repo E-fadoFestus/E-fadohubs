@@ -275,6 +275,13 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
   const [creatorWalletsList, setCreatorWalletsList] = useState<any[]>([]);
   const [liveRooms, setLiveRooms] = useState<any[]>([]);
   const [gistCommunities, setGistCommunities] = useState<any[]>([]);
+  const [nexusStats, setNexusStats] = useState({
+    groups: 0,
+    invites: 0,
+    lives: 0,
+    calls: 0,
+    errors: 0,
+  });
   const [vendingPurchases, setVendingPurchases] = useState<any[]>([]);
   const [sourcingRequests, setSourcingRequests] = useState<any[]>([]);
   const [cryptoConversions, setCryptoConversions] = useState<any[]>([]);
@@ -819,6 +826,26 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
       setGistCommunities(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, (e) => handleSnapError(e, 'gist_communities'));
 
+    const unsubNexusGroups = onSnapshot(collection(db, 'gist_groups'), (snap) => {
+      setNexusStats((p) => ({ ...p, groups: snap.size }));
+    }, (e) => handleSnapError(e, 'gist_groups'));
+
+    const unsubNexusInvites = onSnapshot(collection(db, 'invites'), (snap) => {
+      setNexusStats((p) => ({ ...p, invites: snap.size }));
+    }, (e) => handleSnapError(e, 'invites'));
+
+    const unsubNexusLives = onSnapshot(collection(db, 'lives'), (snap) => {
+      setNexusStats((p) => ({ ...p, lives: snap.size }));
+    }, (e) => handleSnapError(e, 'lives'));
+
+    const unsubNexusCalls = onSnapshot(collection(db, 'calls'), (snap) => {
+      setNexusStats((p) => ({ ...p, calls: snap.size }));
+    }, (e) => handleSnapError(e, 'calls'));
+
+    const unsubNexusErrors = onSnapshot(collection(db, 'efado_errors'), (snap) => {
+      setNexusStats((p) => ({ ...p, errors: snap.size }));
+    }, (e) => handleSnapError(e, 'efado_errors'));
+
     // Fetch Digital Services (Vending, Sourcing, Crypto)
     const unsubVending = onSnapshot(collection(db, 'vending_purchases'), (snap) => {
       setVendingPurchases(snap.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -893,6 +920,11 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
       unsubCreatorWallets();
       unsubLiveRooms();
       unsubCommunities();
+      unsubNexusGroups();
+      unsubNexusInvites();
+      unsubNexusLives();
+      unsubNexusCalls();
+      unsubNexusErrors();
       unsubVending();
       unsubSourcing();
       unsubCrypto();
@@ -5307,6 +5339,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                   users={users}
                   liveRooms={liveRooms}
                   gistCommunities={gistCommunities}
+                  nexusStats={nexusStats}
                   reels={reels}
                   socialPosts={socialPosts}
                   posts={posts}

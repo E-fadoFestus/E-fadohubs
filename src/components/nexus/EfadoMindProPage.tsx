@@ -20,7 +20,14 @@ import {
 import { db, collection, limit, onSnapshot, query } from '../../firebase';
 import { UserProfile } from '../../types';
 import { efadoNexusApi } from '../../services/efadoNexusApi';
-import { formatRelativeTime } from './nexusTypes';
+import {
+  NEXUS_BTN_DARK,
+  NEXUS_BTN_GREEN,
+  NEXUS_BTN_PRIMARY,
+  NEXUS_BTN_SHADOW,
+  NEXUS_HEADING_CLASS,
+  formatRelativeTime,
+} from './nexusTypes';
 
 interface EfadoMindProPageProps {
   user: UserProfile;
@@ -39,6 +46,11 @@ const FACULTIES: Array<{ name: ReasonFaculty; color: string; desc: string }> = [
   { name: 'Ideas', color: 'bg-purple-50 border-purple-200', desc: 'Fresh solutions that help people' },
 ];
 
+const INDIGO_BTN = `bg-[#3730A3] hover:bg-[#312E81] text-white ${NEXUS_BTN_SHADOW}`;
+const PURPLE_BTN = `bg-[#6D28D9] hover:bg-[#5B21B6] text-white ${NEXUS_BTN_SHADOW}`;
+const AMBER_BTN = `bg-[#B45309] hover:bg-[#92400E] text-white ${NEXUS_BTN_SHADOW}`;
+const ROSE_BTN = `bg-[#BE123C] hover:bg-[#9F1239] text-white ${NEXUS_BTN_SHADOW}`;
+
 export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack }) => {
   const [section, setSection] = useState<MindProSection>('VOICE_MARK');
   const [entries, setEntries] = useState<any[]>([]);
@@ -46,7 +58,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // 1. Voice Mark state
-  const [voicePhrase, setVoicePhrase] = useState('My voice is my EFADO signature.');
+  const [voicePhrase] = useState('My voice is my EFADO signature.');
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [voiceDuration, setVoiceDuration] = useState(0);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState('');
@@ -238,13 +250,13 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-semibold text-sm flex items-center gap-2"
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-sm flex items-center gap-2 ${INDIGO_BTN}`}
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Hub</span>
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900">EFADO Mind Pro · Home of Reason</h1>
+              <h1 className={`text-lg sm:text-xl ${NEXUS_HEADING_CLASS}`}>EFADO Mind Pro · Home of Reason</h1>
               <p className="text-xs text-slate-600">Voice Mark, EFADO AI, Real Human Chat, Mind Tech & Reason Faculties</p>
             </div>
           </div>
@@ -262,10 +274,10 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                 <button
                   key={item.id}
                   onClick={() => setSection(item.id as MindProSection)}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm font-semibold whitespace-nowrap flex items-center gap-1.5 border ${
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-sm whitespace-nowrap flex items-center gap-1.5 border ${
                     section === item.id
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-indigo-50 text-indigo-900 border-indigo-200'
+                      ? `${INDIGO_BTN} border-[#3730A3]`
+                      : 'bg-indigo-50 text-[#3730A3] border-indigo-200 font-bold'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -279,7 +291,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         {feedback && (
-          <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-sm flex items-center justify-between">
+          <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-sm font-semibold flex items-center justify-between">
             <span>{feedback}</span>
             <button onClick={() => setFeedback(null)}>
               <X className="w-4 h-4" />
@@ -292,11 +304,11 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
           <section className="space-y-5">
             <div className="p-6 rounded-3xl bg-indigo-50 border border-indigo-200 space-y-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center">
+                <div className="w-12 h-12 rounded-2xl bg-[#3730A3] text-white flex items-center justify-center">
                   <Volume2 className="w-6 h-6" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">EFADO Voice Mark</h2>
+                  <h2 className={`text-lg ${NEXUS_HEADING_CLASS}`}>EFADO Voice Mark</h2>
                   <p className="text-sm text-slate-600">
                     Record your voice signature, speak to write posts, or verify your identity by voice.
                   </p>
@@ -306,10 +318,8 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   onClick={handleToggleVoiceSample}
-                  className={`min-h-[48px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 ${
-                    isRecordingVoice
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-white border border-indigo-300 text-indigo-900 hover:bg-indigo-100'
+                  className={`min-h-[48px] px-4 py-3 rounded-2xl text-sm flex items-center justify-center gap-2 ${
+                    isRecordingVoice ? ROSE_BTN : INDIGO_BTN
                   }`}
                 >
                   {isRecordingVoice ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -322,7 +332,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
 
                 <button
                   onClick={handleVoiceToPostDictation}
-                  className="min-h-[48px] px-4 py-3 rounded-2xl bg-white border border-indigo-300 text-indigo-900 hover:bg-indigo-100 font-semibold text-sm flex items-center justify-center gap-2"
+                  className={`min-h-[48px] px-4 py-3 rounded-2xl text-sm flex items-center justify-center gap-2 ${NEXUS_BTN_PRIMARY}`}
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{isListeningSpeech ? 'Listening now...' : 'Voice-to-Post Dictation'}</span>
@@ -342,7 +352,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={handleVerifyAndSaveVoiceMark}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm flex items-center gap-2"
+                  className={`min-h-[44px] px-5 py-2 rounded-xl text-sm flex items-center gap-2 ${INDIGO_BTN}`}
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>Verify & Save Voice Mark</span>
@@ -357,7 +367,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                       setFeedback(err?.message || 'Not sent, please try again.');
                     }
                   }}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm"
+                  className={`min-h-[44px] px-5 py-2 rounded-xl text-sm ${NEXUS_BTN_GREEN}`}
                 >
                   Publish Spoken Text to Gist
                 </button>
@@ -368,8 +378,8 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
               {voiceMarks.map((vm) => (
                 <div key={vm.id} className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-indigo-700 flex items-center gap-1">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span className="text-xs font-bold text-[#3730A3] flex items-center gap-1">
+                      <CheckCircle2 className="w-4 h-4 text-[#1E7A46]" />
                       {vm.title}
                     </span>
                     <span className="text-xs text-slate-500">{formatRelativeTime(vm.createdAt)}</span>
@@ -386,7 +396,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
         {section === 'EFADO_AI' && (
           <section className="p-6 rounded-3xl bg-sky-50 border border-sky-200 space-y-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">EFADO AI Assistant</h2>
+              <h2 className={`text-lg ${NEXUS_HEADING_CLASS}`}>EFADO AI Assistant</h2>
               <p className="text-sm text-slate-600">
                 Your personal writing & planning helper to write gist, reply chats, draft adverts, or plan business.
               </p>
@@ -403,10 +413,8 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                   key={m.id}
                   type="button"
                   onClick={() => setAiMode(m.id as any)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-semibold border ${
-                    aiMode === m.id
-                      ? 'bg-sky-600 text-white border-sky-600'
-                      : 'bg-white text-slate-800 border-sky-200'
+                  className={`min-h-[44px] px-3 py-2 rounded-xl text-sm border ${
+                    aiMode === m.id ? NEXUS_BTN_PRIMARY : 'bg-white text-[#0F4C8C] border-sky-200 font-bold'
                   }`}
                 >
                   {m.label}
@@ -425,7 +433,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
               <button
                 type="submit"
                 disabled={aiLoading}
-                className="min-h-[46px] px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-semibold text-sm flex items-center gap-2"
+                className={`min-h-[46px] px-6 py-2.5 rounded-xl disabled:opacity-50 text-sm flex items-center gap-2 ${NEXUS_BTN_PRIMARY}`}
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{aiLoading ? 'Thinking...' : 'Ask EFADO AI'}</span>
@@ -434,14 +442,14 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
 
             {aiAnswer && (
               <div className="p-5 rounded-2xl bg-white border border-sky-200 space-y-3">
-                <p className="text-xs font-bold uppercase text-sky-700">EFADO AI Suggestion</p>
+                <p className="text-xs font-extrabold uppercase text-[#0F4C8C]">EFADO AI Suggestion</p>
                 <p className="text-sm sm:text-base text-slate-800 whitespace-pre-wrap leading-relaxed">
                   {aiAnswer}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handlePublishAiDraft}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold"
+                    className={`min-h-[42px] px-4 py-2 rounded-xl text-sm ${NEXUS_BTN_GREEN}`}
                   >
                     Publish Draft to Gist World
                   </button>
@@ -450,7 +458,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                       navigator.clipboard?.writeText(aiAnswer);
                       setFeedback('Copied EFADO AI text!');
                     }}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-semibold"
+                    className={`min-h-[42px] px-4 py-2 rounded-xl text-sm ${NEXUS_BTN_DARK}`}
                   >
                     Copy Text
                   </button>
@@ -464,7 +472,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
         {section === 'CHAT_HUMAN' && (
           <section className="p-6 rounded-3xl bg-emerald-50 border border-emerald-200 space-y-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Chat With a Real Human</h2>
+              <h2 className={`text-lg ${NEXUS_HEADING_CLASS}`}>Chat With a Real Human</h2>
               <p className="text-sm text-slate-600">
                 Prefer talking to a real person instead of AI? Reach real human support, mentors, and experts here.
               </p>
@@ -476,10 +484,8 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                   key={t}
                   type="button"
                   onClick={() => setHumanTopic(t)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-semibold border ${
-                    humanTopic === t
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-white text-slate-800 border-emerald-200'
+                  className={`min-h-[44px] px-3 py-2 rounded-xl text-sm border ${
+                    humanTopic === t ? NEXUS_BTN_GREEN : 'bg-white text-[#1E7A46] border-emerald-200 font-bold'
                   }`}
                 >
                   {t}
@@ -498,7 +504,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
               <button
                 type="submit"
                 disabled={humanSending}
-                className="min-h-[48px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm flex items-center gap-2"
+                className={`min-h-[48px] px-6 py-2.5 rounded-xl text-sm flex items-center gap-2 ${NEXUS_BTN_GREEN}`}
               >
                 <Send className="w-4 h-4" />
                 <span>{humanSending ? 'Sending...' : 'Send to Real Human'}</span>
@@ -511,19 +517,19 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
         {section === 'MIND_TECH' && (
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 rounded-3xl bg-purple-50 border border-purple-200 space-y-4">
-              <div className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <Timer className="w-5 h-5 text-purple-700" />
-                <span>Deep Focus & Brain Training</span>
+              <div className="flex items-center gap-2 text-base">
+                <Timer className="w-5 h-5 text-[#6D28D9]" />
+                <span className={NEXUS_HEADING_CLASS}>Deep Focus & Brain Training</span>
               </div>
               <div className="p-5 rounded-2xl bg-white border border-purple-200 text-center space-y-3">
-                <p className="text-4xl font-bold text-slate-900 tabular-nums">
+                <p className="text-4xl font-extrabold text-slate-900 tabular-nums">
                   {String(Math.floor(focusSecondsLeft / 60)).padStart(2, '0')}:
                   {String(focusSecondsLeft % 60).padStart(2, '0')}
                 </p>
                 <div className="flex justify-center gap-2">
                   <button
                     onClick={() => setFocusRunning((r) => !r)}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-purple-600 text-white text-sm font-semibold"
+                    className={`min-h-[42px] px-4 py-2 rounded-xl text-sm ${PURPLE_BTN}`}
                   >
                     {focusRunning ? 'Pause' : 'Start Focus'}
                   </button>
@@ -532,7 +538,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                       setFocusRunning(false);
                       setFocusSecondsLeft(15 * 60);
                     }}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 text-slate-800 text-sm font-semibold"
+                    className={`min-h-[42px] px-4 py-2 rounded-xl text-sm ${NEXUS_BTN_DARK}`}
                   >
                     Reset 15m
                   </button>
@@ -540,14 +546,14 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
               </div>
 
               <div className="p-4 rounded-2xl bg-white border border-purple-200 space-y-2">
-                <p className="text-sm font-bold text-slate-900">Quick Memory Recall Check</p>
-                <p className="text-lg font-bold tracking-widest text-purple-800">
+                <p className={`text-sm ${NEXUS_HEADING_CLASS}`}>Quick Memory Recall Check</p>
+                <p className="text-lg font-extrabold tracking-widest text-[#6D28D9]">
                   {hideMemory ? '••  ••  ••  ••' : memoryNumbers.join('  ')}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={() => setHideMemory((h) => !h)}
-                    className="min-h-[38px] px-3 py-1 rounded-xl bg-purple-100 text-purple-900 text-xs font-semibold"
+                    className={`min-h-[38px] px-3 py-1 rounded-xl text-xs ${PURPLE_BTN}`}
                   >
                     {hideMemory ? 'Show Numbers' : 'Hide & Test Recall'}
                   </button>
@@ -557,7 +563,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                       setHideMemory(false);
                       setMemoryGuess('');
                     }}
-                    className="min-h-[38px] px-3 py-1 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold"
+                    className={`min-h-[38px] px-3 py-1 rounded-xl text-xs ${NEXUS_BTN_DARK}`}
                   >
                     New Numbers
                   </button>
@@ -573,9 +579,9 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
             </div>
 
             <div className="p-5 rounded-3xl bg-amber-50 border border-amber-200 space-y-3">
-              <div className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <Lightbulb className="w-5 h-5 text-amber-700" />
-                <span>Save Clarity & Study Notes</span>
+              <div className="flex items-center gap-2 text-base">
+                <Lightbulb className="w-5 h-5 text-[#B45309]" />
+                <span className={NEXUS_HEADING_CLASS}>Save Clarity & Study Notes</span>
               </div>
               <input
                 type="text"
@@ -606,7 +612,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                     setFeedback(err?.message || 'Not sent, please try again.');
                   }
                 }}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-600 text-white text-sm font-semibold"
+                className={`min-h-[44px] px-5 py-2 rounded-xl text-sm ${AMBER_BTN}`}
               >
                 Save Study Note
               </button>
@@ -633,11 +639,11 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                   onClick={() => setSelectedFaculty(f.name)}
                   className={`p-3.5 rounded-2xl border text-left transition-all ${
                     selectedFaculty === f.name
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : `${f.color} text-slate-900`
+                      ? `${INDIGO_BTN} border-[#3730A3]`
+                      : `${f.color} text-slate-900 font-bold`
                   }`}
                 >
-                  <p className="text-sm font-bold">{f.name}</p>
+                  <p className="text-sm font-extrabold">{f.name}</p>
                   <p className={`text-[11px] mt-0.5 ${selectedFaculty === f.name ? 'text-indigo-100' : 'text-slate-600'}`}>
                     {f.desc}
                   </p>
@@ -646,7 +652,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
             </div>
 
             <div className="p-5 rounded-3xl bg-indigo-50 border border-indigo-200 space-y-3">
-              <h2 className="text-base font-bold text-slate-900">Share in Faculty of {selectedFaculty}</h2>
+              <h2 className={`text-base ${NEXUS_HEADING_CLASS}`}>Share in Faculty of {selectedFaculty}</h2>
               <input
                 type="text"
                 value={facultyTitle}
@@ -676,7 +682,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                     setFeedback(err?.message || 'Not sent, please try again.');
                   }
                 }}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold"
+                className={`min-h-[44px] px-5 py-2 rounded-xl text-sm ${INDIGO_BTN}`}
               >
                 Publish Thought
               </button>
@@ -689,12 +695,12 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                   <article key={item.id} className="p-5 rounded-3xl bg-white border border-slate-200 space-y-3">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
+                        <h3 className={`text-base ${NEXUS_HEADING_CLASS}`}>{item.title}</h3>
                         <p className="text-xs text-slate-500">
                           {item.ownerName || item.authorName} · {formatRelativeTime(item.createdAt)}
                         </p>
                       </div>
-                      <span className="text-xs font-semibold bg-indigo-50 text-indigo-800 px-2.5 py-1 rounded-lg">
+                      <span className="text-xs font-bold bg-indigo-50 text-[#3730A3] px-2.5 py-1 rounded-lg">
                         {item.faculty}
                       </span>
                     </div>
@@ -702,8 +708,8 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => efadoNexusApi.mindPro.toggleLikeEntry(user, item.id, liked)}
-                        className={`min-h-[38px] px-3 py-1 rounded-xl text-xs font-semibold flex items-center gap-1 border ${
-                          liked ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-200'
+                        className={`min-h-[38px] px-3 py-1 rounded-xl text-xs flex items-center gap-1 border ${
+                          liked ? INDIGO_BTN : 'bg-slate-100 text-[#222222] border-slate-300 font-bold'
                         }`}
                       >
                         <Heart className="w-3.5 h-3.5" />
@@ -732,7 +738,7 @@ export const EfadoMindProPage: React.FC<EfadoMindProPageProps> = ({ user, onBack
                             setFeedback(err?.message || 'Not sent, please try again.');
                           }
                         }}
-                        className="min-h-[40px] px-4 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                        className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs ${INDIGO_BTN}`}
                       >
                         Reply
                       </button>

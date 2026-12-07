@@ -2142,6 +2142,131 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // =========================================================================
+    // EFADO NEXUS HUB: Private Contacts, Invites, Follows, Lives, Statuses, Calls
+    // =========================================================================
+    match /users/{userId}/syncedContacts/{contactId} {
+      allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
+    }
+
+    match /invites/{inviteId} {
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.inviterId == request.auth.uid);
+      allow get: if isAdmin() || (isAuthenticated() && resource.data.inviterId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.inviterId == request.auth.uid
+        && request.resource.data.channel in ['WHATSAPP', 'FACEBOOK']
+        && request.resource.data.status in ['SENT', 'JOINED'];
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.inviterId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /follows/{followId} {
+      allow read: if true;
+      allow create, update: if isAdmin() || (
+        isAuthenticated() && (
+          request.resource.data.followerId == request.auth.uid ||
+          request.resource.data.followingId == request.auth.uid
+        )
+      );
+      allow delete: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.followerId == request.auth.uid ||
+          resource.data.followingId == request.auth.uid
+        )
+      );
+    }
+
+    match /chats/{chatId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated();
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+    }
+
+    match /chat_messages/{msgId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() || (isAuthenticated() && request.resource.data.senderId == request.auth.uid);
+      allow update: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.senderId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions', 'starredBy', 'readBy', 'viewOnceOpenedBy', 'deletedFor', 'pollOptions'])
+        )
+      );
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.senderId == request.auth.uid);
+    }
+
+    match /groups/{groupId} {
+      allow read: if true;
+      allow create, update: if isAuthenticated() && request.resource.data.name is string;
+      allow delete: if isAdmin() || (isAuthenticated() && (resource.data.ownerId == request.auth.uid || resource.data.userId == request.auth.uid));
+    }
+
+    match /communities/{communityId} {
+      allow read: if true;
+      allow create, update: if isAuthenticated();
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+    }
+
+    match /channels/{channelId} {
+      allow read: if true;
+      allow create, update: if isAuthenticated();
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+    }
+
+    match /statuses/{statusId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.userId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers', 'viewerNames', 'repliesCount'])
+        )
+      );
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+    }
+
+    match /lives/{liveId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && request.resource.data.hostId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.hostId == request.auth.uid ||
+          (
+            request.resource.data.status == resource.data.status &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewerCount', 'likesCount', 'likedBy', 'giftsTotal', 'pkScoreHost', 'pkScoreGuest', 'handRaisedUsers'])
+          )
+        )
+      );
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.hostId == request.auth.uid);
+
+      match /signals/{signalId} {
+        allow read, write: if isAuthenticated();
+      }
+      match /viewers/{viewerId} {
+        allow read: if true;
+        allow write: if isAuthenticated();
+      }
+    }
+
+    match /live_comments/{commentId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+    }
+
+    match /calls/{callId} {
+      allow read, write: if isAuthenticated();
+      match /signals/{signalId} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    match /efado_errors/{errId} {
+      allow create: if request.resource.data.keys().hasAll(['id', 'area', 'message'])
+        && request.resource.data.area is string && request.resource.data.area.size() <= 120
+        && request.resource.data.message is string && request.resource.data.message.size() <= 500;
+      allow read, update, delete: if isAdmin();
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;

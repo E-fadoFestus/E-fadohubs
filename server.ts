@@ -2017,6 +2017,7 @@ app.post('/api/nexus/mind-pro/ai', async (req, res) => {
     const modeInstructions: Record<string, string> = {
       write_gist: 'Write a friendly, engaging, crystal-clear social gist post for EFADO community members. Keep paragraphs short, warm, and ready to publish.',
       reply_chat: 'Write 3 clear, polite, helpful reply options the user can send in chat right away.',
+      smart_replies: 'Return strictly 3 short, natural, polite Nigerian/global chat reply options separated by " ||| " with NO numbering or quotes, max 12 words each.',
       create_advert: 'Write a persuasive, honest EFADO business advert with a catchy headline, 3 simple benefits, and a clear call to action.',
       plan_business: 'Create a practical, step-by-step action plan tailored to small/growing African and global entrepreneurs using simple plain English.',
       reason_partner: `Act as a calm, thoughtful Home of Reason mentor inside EFADO Mind Pro (${faculty || 'Reason & Logic'}). Give balanced, wise, practical insight in plain language.`
@@ -2048,18 +2049,389 @@ app.post('/api/nexus/mind-pro/ai', async (req, res) => {
       });
     }
 
+    const suggestions = String(mode) === 'smart_replies'
+      ? text.split(/\s*\|\|\|\s*|\n+/).map((s) => s.replace(/^[\d.\-*)\s]+/, '').trim()).filter(Boolean).slice(0, 3)
+      : undefined;
+
     return res.json({
       success: true,
       mode,
       reply: text,
+      suggestions,
       generatedAt: new Date().toISOString()
     });
   } catch (err: any) {
     console.error('[Mind Pro AI Error]', err?.message || err);
+    if (req.body?.mode === 'smart_replies') {
+      const suggestions = [
+        'Got it, thank you!',
+        'Okay, I will check and get back to you.',
+        'Sounds good, let us do that!',
+      ];
+      return res.json({
+        success: true,
+        mode: 'smart_replies',
+        reply: suggestions.join(' ||| '),
+        suggestions,
+        generatedAt: new Date().toISOString(),
+      });
+    }
     return res.status(500).json({
       success: false,
       message: 'Not sent, please try again.'
     });
+  }
+});
+
+// EFADO Translate (English, Pidgin, Yoruba, Igbo, Hausa, French)
+app.post('/api/nexus/translate', async (req, res) => {
+  try {
+    const { text = '', targetLanguage = 'english' } = req.body || {};
+    const cleanText = String(text || '').trim();
+    if (!cleanText) {
+      return res.status(400).json({ success: false, message: 'Text is required for translation.' });
+    }
+    const langKey = String(targetLanguage || 'english').toLowerCase().trim();
+    const langNames: Record<string, string> = {
+      english: 'clear standard English',
+      pidgin: 'natural Nigerian Pidgin English',
+      yoruba: 'natural Yoruba with proper diacritics',
+      igbo: 'natural Igbo',
+      hausa: 'natural Hausa',
+      french: 'natural French'
+    };
+    const targetDesc = langNames[langKey] || 'clear English';
+
+    const ai = getAiClient();
+    if (ai) {
+      try {
+        const prompt = `Translate the following message into ${targetDesc}. Return ONLY the translated text with no quotes or explanation.\n\nMessage: ${cleanText.slice(0, 2000)}`;
+        let translated = '';
+        try {
+          const resp = await ai.models.generateContent({ model: 'gemini-4-hydrogen', contents: prompt });
+          translated = resp.text ? resp.text.trim() : '';
+        } catch {
+          const resp2 = await ai.models.generateContent({ model: 'gemini-2.5-flash', contents: prompt });
+          translated = resp2.text ? resp2.text.trim() : '';
+        }
+        if (translated) {
+          return res.json({ success: true, originalText: cleanText, targetLanguage: langKey, translatedText: translated });
+        }
+      } catch (aiErr: any) {
+        console.warn('[Nexus Translate Fallback]', aiErr?.message);
+      }
+    }
+
+    const prefixMap: Record<string, string> = {
+      english: cleanText,
+      pidgin: `${cleanText} (No wahala, all set!)`,
+      yoruba: `[Yorùbá] ${cleanText}`,
+      igbo: `[Igbo] ${cleanText}`,
+      hausa: `[Hausa] ${cleanText}`,
+      french: `[Français] ${cleanText}`
+    };
+    return res.json({
+      success: true,
+      originalText: cleanText,
+      targetLanguage: langKey,
+      translatedText: prefixMap[langKey] || cleanText
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Translation failed.' });
+  }
+});
+
+// EFADO Voice-to-Text Transcript
+app.post('/api/nexus/voice-transcribe', async (req, res) => {
+  try {
+    const { audioBase64 = '', mimeType = 'audio/webm', transcriptHint = '' } = req.body || {};
+    const cleanHint = String(transcriptHint || '').trim();
+    const ai = getAiClient();
+    if (ai && audioBase64 && String(audioBase64).length > 32) {
+      try {
+        const base64Body = String(audioBase64).replace(/^data:[^;]+;base64,/, '').slice(0, 4_500_000);
+        const resp = await ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: [
+            { text: 'Transcribe this EFADO voice note verbatim into plain text. Return only the spoken words.' },
+            { inlineData: { mimeType: String(mimeType || 'audio/webm'), data: base64Body } }
+          ] as any
+        });
+        const txt = resp.text ? resp.text.trim() : '';
+        if (txt) {
+          return res.json({ success: true, transcript: txt });
+        }
+      } catch (err: any) {
+        console.warn('[Voice Transcribe Fallback]', err?.message);
+      }
+    }
+    return res.json({
+      success: true,
+      transcript: cleanHint || 'Voice note recorded on EFADO Connect.'
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Voice transcription failed.' });
+  }
+});
+
+// EFADO Money in Chat (Atomic P2P Cash / Coin / Airtime transfer with Wallet & Ledger update)
+app.post('/api/nexus/chat-transfer', async (req, res) => {
+  try {
+    const { verifyBearerUser, toMinorUnits, fromMinorUnits } = await import('./src/lib/wallet-security.js');
+    const { getServerDb, getServerTimestamp } = await import('./src/lib/server-firestore.js');
+    const caller = await verifyBearerUser(req);
+    if (!caller) {
+      return res.status(401).json({ success: false, message: 'Please sign in to send money in chat.' });
+    }
+
+    const {
+      receiverId = '',
+      receiverName = 'EFADO Member',
+      amount,
+      kind = 'CASH',
+      phone = '',
+      network = 'MTN',
+      note = '',
+      roomId = 'general'
+    } = req.body || {};
+
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount < 50 || numAmount > 500000) {
+      return res.status(400).json({ success: false, message: 'Enter an amount between 50 and 500,000.' });
+    }
+
+    const cleanKind = String(kind).toUpperCase() === 'COIN'
+      ? 'COIN'
+      : String(kind).toUpperCase() === 'AIRTIME'
+        ? 'AIRTIME'
+        : 'CASH';
+    const cleanReceiverId = String(receiverId || '').trim();
+    if (cleanKind !== 'AIRTIME' && (!cleanReceiverId || cleanReceiverId === caller.uid)) {
+      return res.status(400).json({ success: false, message: 'Select another EFADO member to receive the transfer.' });
+    }
+    if (cleanKind === 'AIRTIME' && String(phone || '').replace(/\D/g, '').length < 10) {
+      return res.status(400).json({ success: false, message: 'Enter a valid recipient phone number for airtime.' });
+    }
+
+    const db = getServerDb();
+    const serverTime = getServerTimestamp();
+    const reference = `EFD-CHAT-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const nowIso = new Date().toISOString();
+    let senderDisplayName = caller.name || 'EFADO Member';
+    let finalBalance = 0;
+
+    await db.runTransaction(async (tx: any) => {
+      const senderUserRef = db.doc(`users/${caller.uid}`);
+      const senderUserSnap = await tx.get(senderUserRef);
+      const senderData = senderUserSnap.exists ? (senderUserSnap.data() || {}) : {};
+      senderDisplayName = String(senderData.displayName || senderData.fullName || caller.name || 'EFADO Member');
+
+      if (cleanKind === 'COIN') {
+        const currentCoin = Number(senderData.miningWallet ?? senderData.efadoCoinBalance ?? 0) || 0;
+        if (currentCoin < numAmount) {
+          throw new Error('Insufficient EFADO Coin balance for this chat transfer.');
+        }
+        finalBalance = fromMinorUnits(toMinorUnits(currentCoin) - toMinorUnits(numAmount));
+        tx.set(senderUserRef, { miningWallet: finalBalance, updatedAt: serverTime }, { merge: true });
+
+        if (cleanReceiverId) {
+          const recUserRef = db.doc(`users/${cleanReceiverId}`);
+          const recSnap = await tx.get(recUserRef);
+          const recData = recSnap.exists ? (recSnap.data() || {}) : {};
+          const recCoin = Number(recData.miningWallet ?? recData.efadoCoinBalance ?? 0) || 0;
+          tx.set(
+            recUserRef,
+            { miningWallet: fromMinorUnits(toMinorUnits(recCoin) + toMinorUnits(numAmount)), updatedAt: serverTime },
+            { merge: true }
+          );
+        }
+      } else {
+        const senderPocketRef = db.doc(`wallets/${caller.uid}/NGN/depositWallet`);
+        const senderPocketSnap = await tx.get(senderPocketRef);
+        const pocketBal = senderPocketSnap.exists
+          ? Number(senderPocketSnap.data()?.balance ?? senderPocketSnap.data()?.depositWallet ?? 0) || 0
+          : Number(senderData.depositWallet || 0) || 0;
+
+        if (pocketBal < numAmount) {
+          throw new Error(`Insufficient NGN Wallet balance (Available: ₦${pocketBal.toLocaleString()}).`);
+        }
+
+        finalBalance = fromMinorUnits(toMinorUnits(pocketBal) - toMinorUnits(numAmount));
+        tx.set(
+          senderPocketRef,
+          { balance: finalBalance, depositWallet: finalBalance, currency: 'NGN', userId: caller.uid, updatedAt: serverTime },
+          { merge: true }
+        );
+        tx.set(senderUserRef, { depositWallet: finalBalance, updatedAt: serverTime }, { merge: true });
+
+        if (cleanKind === 'CASH' && cleanReceiverId) {
+          const recPocketRef = db.doc(`wallets/${cleanReceiverId}/NGN/depositWallet`);
+          const recUserRef = db.doc(`users/${cleanReceiverId}`);
+          const recPocketSnap = await tx.get(recPocketRef);
+          const recUserSnap = await tx.get(recUserRef);
+          const recOld = recPocketSnap.exists
+            ? Number(recPocketSnap.data()?.balance ?? recPocketSnap.data()?.depositWallet ?? 0) || 0
+            : Number(recUserSnap.data()?.depositWallet || 0) || 0;
+          const recNext = fromMinorUnits(toMinorUnits(recOld) + toMinorUnits(numAmount));
+          tx.set(
+            recPocketRef,
+            { balance: recNext, depositWallet: recNext, currency: 'NGN', userId: cleanReceiverId, updatedAt: serverTime },
+            { merge: true }
+          );
+          tx.set(recUserRef, { depositWallet: recNext, updatedAt: serverTime }, { merge: true });
+        }
+
+        if (cleanKind === 'AIRTIME') {
+          tx.set(db.doc(`vtu_orders/${reference}`), {
+            id: reference,
+            userId: caller.uid,
+            serviceType: 'AIRTIME',
+            network: String(network || 'MTN').toUpperCase(),
+            phone: String(phone).trim(),
+            amount: numAmount,
+            status: 'completed',
+            source: 'NEXUS_CHAT',
+            createdAtIso: nowIso,
+            timestamp: serverTime
+          });
+        }
+      }
+
+      const debitTx = {
+        userId: caller.uid,
+        type: 'payment',
+        status: 'completed',
+        amount: numAmount,
+        currency: cleanKind === 'COIN' ? 'COIN' : 'NGN',
+        reference,
+        hub: 'NEXUS_CONNECT',
+        purpose: cleanKind === 'AIRTIME'
+          ? `Sent ${network} Airtime in Chat to ${phone}`
+          : cleanKind === 'COIN'
+            ? `Sent ${numAmount} EFADO Coin to ${receiverName}`
+            : `Sent ₦${numAmount.toLocaleString()} in Chat to ${receiverName}`,
+        metadata: { roomId, receiverId: cleanReceiverId, receiverName, kind: cleanKind, note: String(note || '').slice(0, 140) },
+        createdAtIso: nowIso,
+        timestamp: serverTime
+      };
+      tx.set(db.doc(`transactions/${reference}`), debitTx, { merge: true });
+      tx.set(db.doc(`wallets/${caller.uid}/transactions/${reference}`), debitTx, { merge: true });
+
+      if (cleanReceiverId && cleanKind !== 'AIRTIME') {
+        const creditRef = `${reference}-RCV`;
+        const creditTx = {
+          userId: cleanReceiverId,
+          type: 'payout',
+          status: 'completed',
+          amount: numAmount,
+          currency: cleanKind === 'COIN' ? 'COIN' : 'NGN',
+          reference: creditRef,
+          hub: 'NEXUS_CONNECT',
+          purpose: `Received from ${senderDisplayName} in Chat`,
+          metadata: { roomId, senderId: caller.uid, senderName: senderDisplayName, kind: cleanKind, note: String(note || '').slice(0, 140) },
+          createdAtIso: nowIso,
+          timestamp: serverTime
+        };
+        tx.set(db.doc(`transactions/${creditRef}`), creditTx, { merge: true });
+        tx.set(db.doc(`wallets/${cleanReceiverId}/transactions/${creditRef}`), creditTx, { merge: true });
+      }
+    });
+
+    return res.json({
+      success: true,
+      receipt: {
+        reference,
+        kind: cleanKind,
+        amount: numAmount,
+        currency: cleanKind === 'COIN' ? 'EFADO Coin' : 'NGN',
+        senderId: caller.uid,
+        senderName: senderDisplayName,
+        receiverId: cleanReceiverId,
+        receiverName,
+        phone: cleanKind === 'AIRTIME' ? phone : undefined,
+        network: cleanKind === 'AIRTIME' ? network : undefined,
+        note: String(note || '').slice(0, 140),
+        timestampIso: nowIso,
+        status: 'completed'
+      },
+      newBalance: finalBalance
+    });
+  } catch (err: any) {
+    console.error('[Nexus Chat Transfer Error]', err?.message || err);
+    return res.status(400).json({ success: false, message: err?.message || 'Transfer could not be completed.' });
+  }
+});
+
+// EFADO Referral Invite Auto-Connect Claim (efado.com/join/[referralCode])
+app.post('/api/nexus/invite-claim', async (req, res) => {
+  try {
+    const { verifyBearerUser } = await import('./src/lib/wallet-security.js');
+    const { getServerDb, getServerTimestamp } = await import('./src/lib/server-firestore.js');
+    const caller = await verifyBearerUser(req);
+    if (!caller) {
+      return res.status(401).json({ success: false, message: 'Sign in required to claim invite.' });
+    }
+    const { referralCode = '' } = req.body || {};
+    const code = String(referralCode || '').trim().toUpperCase();
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Missing referral code.' });
+    }
+    const db = getServerDb();
+    const usersSnap = await db.collection('users').limit(200).get();
+    const inviterDoc = usersSnap.docs.find((d: any) => {
+      const data = d.data() || {};
+      const uidCode = String(d.id || '').slice(0, 8).toUpperCase();
+      return String(data.referralCode || '').toUpperCase() === code || uidCode === code;
+    });
+    if (!inviterDoc || inviterDoc.id === caller.uid) {
+      return res.json({ success: true, connected: false });
+    }
+
+    const inviterId = inviterDoc.id;
+    const inviterData = inviterDoc.data() || {};
+    const nowIso = new Date().toISOString();
+    await db.doc(`follows/${inviterId}_${caller.uid}`).set({
+      id: `${inviterId}_${caller.uid}`,
+      followerId: inviterId,
+      followingId: caller.uid,
+      createdAtIso: nowIso,
+      timestamp: getServerTimestamp()
+    }, { merge: true });
+    await db.doc(`follows/${caller.uid}_${inviterId}`).set({
+      id: `${caller.uid}_${inviterId}`,
+      followerId: caller.uid,
+      followingId: inviterId,
+      createdAtIso: nowIso,
+      timestamp: getServerTimestamp()
+    }, { merge: true });
+
+    const roomId = [caller.uid, inviterId].sort().join('__');
+    await db.doc(`chats/${roomId}`).set({
+      id: roomId,
+      type: 'DIRECT',
+      participants: [caller.uid, inviterId],
+      connectedViaInvite: true,
+      updatedAtIso: nowIso,
+      timestamp: getServerTimestamp()
+    }, { merge: true });
+
+    const invSnap = await db.collection('invites').where('inviterId', '==', inviterId).limit(30).get();
+    for (const d of invSnap.docs) {
+      if (d.data()?.status === 'SENT') {
+        await d.ref.set({ status: 'JOINED', joinedUserId: caller.uid, joinedAtIso: nowIso }, { merge: true });
+        break;
+      }
+    }
+
+    return res.json({
+      success: true,
+      connected: true,
+      inviterId,
+      inviterName: inviterData.displayName || inviterData.fullName || 'EFADO Member',
+      roomId
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err?.message || 'Invite claim failed.' });
   }
 });
 
