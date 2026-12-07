@@ -1944,6 +1944,33 @@
         "createdAtIso": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "context", "message"]
+    },
+    "JambWoundsToWingsRecord": {
+      "title": "JAMB Use of English Wounds to Wings Novel Question & Attempt Record",
+      "description": "Stores either an indexed Wounds to Wings novel question (docType='question') or a candidate's JAMB English novel attempt score (docType='attempt').",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docType": { "type": "string", "enum": ["question", "attempt"] },
+        "exam": { "type": "string", "enum": ["JAMB"] },
+        "subjectId": { "type": "string", "enum": ["english"] },
+        "section": { "type": "string", "maxLength": 80 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "questionNumber": { "type": "number" },
+        "text": { "type": "string", "maxLength": 500 },
+        "options": { "type": "array" },
+        "correctAnswer": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 600 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["practice", "master", "likely_repeated"] },
+        "woundsCorrect": { "type": "number" },
+        "woundsTotal": { "type": "number" },
+        "englishScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "date": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "docType", "exam", "subjectId", "section"]
     }
   },
   "firestore": {
@@ -2378,6 +2405,10 @@
     "/crypto_swap_errors/{errId}": {
       "schema": "CryptoSwapError",
       "description": "Diagnostic error logs for Crypto OTC live rate and escrow endpoints."
+    },
+    "/jamb_english_wounds_to_wings/{recordId}": {
+      "schema": "JambWoundsToWingsRecord",
+      "description": "150 Wounds to Wings JAMB Use of English novel questions and student CBT score attempts."
     }
   }
 }

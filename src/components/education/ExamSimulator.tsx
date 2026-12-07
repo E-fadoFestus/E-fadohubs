@@ -60,9 +60,30 @@ import { EfadoZoom } from '../EfadoZoom';
 import { CurrencySelector } from '../CurrencySelector';
 import { useCurrency } from '../../lib/CurrencyContext';
 import { UserProfile } from '../../types';
-import { db, auth, collection, doc, setDoc, getDocs, query, where } from '../../firebase';
+import {
+  db,
+  auth,
+  collection,
+  doc,
+  getDoc,
+  setDoc,
+  getDocs,
+  query,
+  where,
+  writeBatch,
+  handleFirestoreError,
+  FirestoreOperationType,
+} from '../../firebase';
 
-import { EXAM_DATA, ExamCategory, Subject, LIKELY_REPEATED_TAG } from '../../data/examData';
+import {
+  EXAM_DATA,
+  ExamCategory,
+  Subject,
+  Question,
+  LIKELY_REPEATED_TAG,
+  WOUNDS_TO_WINGS_SECTION_TITLE,
+  woundsToWingsQuestions,
+} from '../../data/examData';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import {
   loadSubjectsFromOfflineVault,
@@ -113,6 +134,29 @@ const JAMB_CURRENCY_RATES: Record<string, { symbol: string; ngnPerUnit: number }
 };
 
 const ALLOWED_JAMB_CURRENCY_CODES = Object.keys(JAMB_CURRENCY_RATES);
+
+const ADMIN_EMAILS_SET = new Set([
+  'efado226@gmail.com',
+  'efadofestus@gmail.com',
+  'festdanemh@gmail.com',
+]);
+
+function shuffleQuestionOptions(question: Question): Question {
+  const count = question.options.length;
+  if (count <= 1) return question;
+  const indices = Array.from({ length: count }, (_, idx) => idx);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  const shuffledOptions = indices.map((origIdx) => question.options[origIdx]);
+  const newCorrectAnswer = indices.indexOf(question.correctAnswer);
+  return {
+    ...question,
+    options: shuffledOptions,
+    correctAnswer: newCorrectAnswer >= 0 ? newCorrectAnswer : 0,
+  };
+}
 
 // --- Sub-components ---
 
@@ -409,6 +453,8 @@ export const ExamSimulator: React.FC<{
     speedTactic?: string;
   } | null>(null);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>(['english']); // English is compulsory
+  const [englishSectionFilter, setEnglishSectionFilter] = useState<'all' | 'wounds_to_wings'>('all');
+  const [isWoundsNovelOnlyRun, setIsWoundsNovelOnlyRun] = useState(false);
   const [currentExamSubjects, setCurrentExamSubjects] = useState<Subject[]>([]);
   const [currentSubjectIndex, setCurrentSubjectIndex] = useState(0);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
@@ -423,6 +469,52 @@ export const ExamSimulator: React.FC<{
   const [showEnterPinModal, setShowEnterPinModal] = useState(false);
   const [showBuyPinModal, setShowBuyPinModal] = useState(false);
   const [showPinGateModal, setShowPinGateModal] = useState(false);
+
+  // Sync the 150 Wounds to Wings questions into jamb_english_wounds_to_wings when signed in as Admin
+  useEffect(() => {
+    if (examType !== 'JAMB' || !isOnline) return;
+    const currentEmail = (auth.currentUser?.email || user?.email || '').toLowerCase();
+    const isAdminUser = ADMIN_EMAILS_SET.has(currentEmail) || user?.role === 'admin';
+    if (!auth.currentUser || !isAdminUser) return;
+
+    let active = true;
+    (async () => {
+      try {
+        const sentinelRef = doc(db, 'jamb_english_wounds_to_wings', 'wtw_q_1150');
+        const sentinelSnap = await getDoc(sentinelRef);
+        if (!active || sentinelSnap.exists()) return;
+
+        const batch = writeBatch(db);
+        const nowIso = new Date().toISOString();
+        woundsToWingsQuestions.forEach((q) => {
+          const docId = `wtw_q_${q.id}`;
+          batch.set(doc(db, 'jamb_english_wounds_to_wings', docId), {
+            id: docId,
+            docType: 'question',
+            exam: 'JAMB',
+            subjectId: 'english',
+            section: WOUNDS_TO_WINGS_SECTION_TITLE,
+            questionNumber: q.id,
+            text: q.text,
+            options: q.options.slice(0, 4),
+            correctAnswer: q.correctAnswer,
+            explanation: q.explanation,
+            topic: q.topic || WOUNDS_TO_WINGS_SECTION_TITLE,
+            updatedAt: nowIso,
+          });
+        });
+        await batch.commit();
+      } catch (error) {
+        if (error instanceof Error && error.message.toLowerCase().includes('permission')) {
+          handleFirestoreError(error, FirestoreOperationType.WRITE, 'jamb_english_wounds_to_wings');
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [examType, isOnline, user?.email, user?.role]);
 
   const refreshPinState = useCallback(() => {
     setPinEval(evaluatePinLicense());
@@ -494,7 +586,8 @@ export const ExamSimulator: React.FC<{
 
   // --- Handlers ---
 
-  const handleStartExam = () => {
+  const handleStartExam = (novelOnlyOverride?: boolean) => {
+    const runNovelOnly = typeof novelOnlyOverride === 'boolean' ? novelOnlyOverride : isWoundsNovelOnlyRun;
     const latestPin = evaluatePinLicense();
     const latestDemoRemaining = getDemoRemainingCount();
     setPinEval(latestPin);
@@ -511,16 +604,21 @@ export const ExamSimulator: React.FC<{
       }
     }
 
-    const pickedSubjects = subjectsPool.filter(s => selectedSubjectIds.includes(s.id));
+    const pickedSubjects = runNovelOnly
+      ? subjectsPool.filter((s) => s.id === 'english')
+      : subjectsPool.filter((s) => selectedSubjectIds.includes(s.id));
     const demoCapTotal = !latestPin.isActive && mode === 'practice' ? latestDemoRemaining : null;
 
     const subjects = pickedSubjects.map((s, idx) => {
       // Practice (active PIN): 5 per 4 subjects = 20 questions total (No timer, instant explanation + speed tactic)
-      // Free Demo (no active PIN): capped strictly across 4 subjects up to demoRemaining (max 10 questions free)
+      // Free Demo (no active PIN): capped strictly across picked subjects up to demoRemaining (max 10 questions free)
       // Likely Repeated: 10 per 4 subjects = 40 questions total (30 mins, prioritizes likelyRepeated topics)
       // CBT Mock (master): Real JAMB structure (60 for English, 40 for others = 180 total, 2 hours)
+      // Wounds to Wings Novel-only run (English ONLY): all 150 Wounds to Wings questions
       let targetCount =
-        mode === 'practice'
+        runNovelOnly && s.id === 'english'
+          ? woundsToWingsQuestions.length
+          : mode === 'practice'
           ? 5
           : mode === 'likely_repeated'
           ? 10
@@ -535,7 +633,24 @@ export const ExamSimulator: React.FC<{
       }
 
       let pool = [...s.questions];
-      if (mode === 'likely_repeated') {
+      const useWoundsOnlyFilter =
+        examType === 'JAMB' && s.id === 'english' && (runNovelOnly || englishSectionFilter === 'wounds_to_wings');
+
+      if (useWoundsOnlyFilter) {
+        const novelPool = pool.filter((q) => q.topic === WOUNDS_TO_WINGS_SECTION_TITLE);
+        pool = (novelPool.length > 0 ? novelPool : woundsToWingsQuestions).sort(() => Math.random() - 0.5);
+      } else if (examType === 'JAMB' && s.id === 'english' && mode === 'master') {
+        // Real JAMB English mock combines standard English topics + Wounds to Wings novel questions
+        const novelSubset = pool
+          .filter((q) => q.topic === WOUNDS_TO_WINGS_SECTION_TITLE)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 12);
+        const standardSubset = pool
+          .filter((q) => q.topic !== WOUNDS_TO_WINGS_SECTION_TITLE)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, Math.max(0, targetCount - novelSubset.length));
+        pool = [...standardSubset, ...novelSubset].sort(() => Math.random() - 0.5);
+      } else if (mode === 'likely_repeated') {
         const tagged = pool.filter(q => q.likelyRepeated).sort(() => Math.random() - 0.5);
         const others = pool.filter(q => !q.likelyRepeated).sort(() => Math.random() - 0.5);
         pool = [...tagged, ...others];
@@ -543,7 +658,12 @@ export const ExamSimulator: React.FC<{
         pool = pool.sort(() => Math.random() - 0.5);
       }
 
-      const selectedQuestions = pool.slice(0, Math.min(targetCount, pool.length));
+      const rawSelected = pool.slice(0, Math.min(targetCount, pool.length));
+      // Shuffle options A-D in JAMB English CBT while remapping correctAnswer accurately
+      const selectedQuestions =
+        examType === 'JAMB' && s.id === 'english'
+          ? rawSelected.map((q) => shuffleQuestionOptions(q))
+          : rawSelected;
 
       return {
         ...s,
@@ -556,13 +676,23 @@ export const ExamSimulator: React.FC<{
       return;
     }
 
+    setIsWoundsNovelOnlyRun(runNovelOnly);
     setCurrentExamSubjects(subjects);
     setCurrentSubjectIndex(0);
     setCurrentQuestionIndex(0);
     setResultSavedForCurrentRun(false);
     setView('exam');
     setStartTime(Date.now());
-    setTimeLeft(mode === 'practice' ? 0 : mode === 'likely_repeated' ? 1800 : 7200);
+    // Timer for English remains the same (40 mins for solo English CBT Mock, 2 hrs for full 4-subject Mock, 30 mins Likely Repeated, 0 Practice)
+    const nextTimerSeconds =
+      mode === 'practice'
+        ? 0
+        : mode === 'likely_repeated'
+        ? 1800
+        : runNovelOnly
+        ? 2400
+        : 7200;
+    setTimeLeft(nextTimerSeconds);
     setIsAutoSubmitting(false);
     setShowFeedback(false);
     setLastAnswerStatus(null);
@@ -805,9 +935,49 @@ export const ExamSimulator: React.FC<{
         ...entry,
         userId: auth.currentUser.uid
       }).catch(() => {});
+
+      if (examType === 'JAMB') {
+        const englishRun = currentExamSubjects.find((s) => s.id === 'english');
+        if (englishRun) {
+          const engAnswers = userAnswers[englishRun.id] || {};
+          let woundsTotal = 0;
+          let woundsCorrect = 0;
+          englishRun.questions.forEach((q, idx) => {
+            if (q.topic === WOUNDS_TO_WINGS_SECTION_TITLE) {
+              woundsTotal++;
+              if (engAnswers[idx] === q.correctAnswer) {
+                woundsCorrect++;
+              }
+            }
+          });
+          if (woundsTotal > 0 && isOnline) {
+            const uid = auth.currentUser.uid;
+            const wtwId = `wtw_att_${Date.now()}_${uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)}`;
+            const englishScore = computed.subjectScores[englishRun.name]?.score ?? 0;
+            setDoc(doc(db, 'jamb_english_wounds_to_wings', wtwId), {
+              id: wtwId,
+              docType: 'attempt',
+              exam: 'JAMB',
+              subjectId: 'english',
+              section: WOUNDS_TO_WINGS_SECTION_TITLE,
+              userId: uid,
+              mode,
+              woundsCorrect,
+              woundsTotal,
+              englishScore,
+              totalScore: computed.totalScore,
+              date: entry.date,
+            }).catch((error) => {
+              if (error instanceof Error && error.message.toLowerCase().includes('permission')) {
+                handleFirestoreError(error, FirestoreOperationType.CREATE, 'jamb_english_wounds_to_wings');
+              }
+            });
+          }
+        }
+      }
     }
     setResultSavedForCurrentRun(true);
-  }, [resultSavedForCurrentRun, currentExamSubjects, examType, mode, resultStorageKey, userAnswers]);
+  }, [resultSavedForCurrentRun, currentExamSubjects, examType, isOnline, mode, resultStorageKey, userAnswers]);
 
   useEffect(() => {
     if (view === 'results' && currentExamSubjects.length > 0 && !resultSavedForCurrentRun) {
@@ -2006,19 +2176,76 @@ export const ExamSimulator: React.FC<{
 
             {/* White Checklist Card matching Picture 6 Phones 1 & 2 */}
             <div className="bg-white rounded-[1.75rem] border border-sky-100 shadow-md overflow-hidden">
-              {/* Locked Use of English row */}
+              {/* Locked Use of English row + JAMB Novel Section Selector (English ONLY) */}
               {englishSubject && (
-                <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Lock className="w-5 h-5 text-[#0A1D4E] shrink-0" />
-                    <span className="text-base sm:text-lg font-black text-[#0A1D4E] truncate">
-                      {englishSubject.name}
+                <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Lock className="w-5 h-5 text-[#0A1D4E] shrink-0" />
+                      <div className="min-w-0">
+                        <span className="block text-base sm:text-lg font-black text-[#0A1D4E] truncate">
+                          {englishSubject.name}
+                        </span>
+                        {examType === 'JAMB' && (
+                          <span className="block text-[11px] font-bold text-slate-600">
+                            {englishSubject.questions.length} Questions (incl. Wounds to Wings Novel)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-[11px] font-extrabold shrink-0">
+                      <Lock className="w-3 h-3" />
+                      Compulsory
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-[11px] font-extrabold shrink-0">
-                    <Lock className="w-3 h-3" />
-                    Compulsory
-                  </span>
+
+                  {examType === 'JAMB' && (
+                    <div className="rounded-xl bg-white border border-sky-200 p-2.5 space-y-2">
+                      <p className="text-[11px] font-extrabold text-[#0A1D4E]">
+                        Use of English Sections:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEnglishSectionFilter('all');
+                            setIsWoundsNovelOnlyRun(false);
+                          }}
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-black text-left transition-all cursor-pointer border ${
+                            englishSectionFilter === 'all'
+                              ? 'bg-[#0066F5] text-white border-[#0066F5] shadow-sm'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
+                          }`}
+                        >
+                          All English + Novel ({englishSubject.questions.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEnglishSectionFilter('wounds_to_wings')}
+                          className={`px-2.5 py-2 rounded-lg text-[11px] font-black text-left transition-all cursor-pointer border ${
+                            englishSectionFilter === 'wounds_to_wings'
+                              ? 'bg-[#0A4D2E] text-white border-[#0A4D2E] shadow-sm'
+                              : 'bg-emerald-50/70 text-[#0A4D2E] border-emerald-200 hover:bg-emerald-100/70'
+                          }`}
+                        >
+                          {WOUNDS_TO_WINGS_SECTION_TITLE}
+                        </button>
+                      </div>
+
+                      {englishSectionFilter === 'wounds_to_wings' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsWoundsNovelOnlyRun(true);
+                            setView('instructions');
+                          }}
+                          className="w-full py-2 px-3 rounded-lg bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black tracking-wide transition-all cursor-pointer"
+                        >
+                          Practice Wounds to Wings (150 Qs) — English Only →
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2072,7 +2299,10 @@ export const ExamSimulator: React.FC<{
             <button
               type="button"
               disabled={selectedSubjectIds.length < 4}
-              onClick={() => setView('instructions')}
+              onClick={() => {
+                setIsWoundsNovelOnlyRun(false);
+                setView('instructions');
+              }}
               className={`w-full min-h-[54px] py-3.5 px-6 rounded-2xl text-lg font-black tracking-wide transition-all ${
                 selectedSubjectIds.length < 4
                   ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
@@ -2091,13 +2321,19 @@ export const ExamSimulator: React.FC<{
     const isDemoPractice = !pinEval.isActive && mode === 'practice';
     const totalQuestionsCount = isDemoPractice
       ? demoRemaining
+      : isWoundsNovelOnlyRun
+      ? woundsToWingsQuestions.length
       : mode === 'practice'
       ? 20
       : mode === 'likely_repeated'
       ? 40
       : 180;
     const englishQuestionsCount = isDemoPractice
-      ? Math.ceil(demoRemaining / 4)
+      ? isWoundsNovelOnlyRun
+        ? demoRemaining
+        : Math.ceil(demoRemaining / 4)
+      : isWoundsNovelOnlyRun
+      ? woundsToWingsQuestions.length
       : mode === 'practice'
       ? 5
       : mode === 'likely_repeated'
@@ -2115,6 +2351,8 @@ export const ExamSimulator: React.FC<{
         ? 'No Timer — instant Explanation & Speed Tactic per answer'
         : mode === 'likely_repeated'
         ? '30 Minutes — 🔥 Likely Repeated High-Chance Topics'
+        : isWoundsNovelOnlyRun
+        ? '40 Minutes (Use of English CBT Timer) — Result shown after Submit'
         : '2 Hours (CBT Mock) — Result shown after Submit';
 
     return (
@@ -2124,7 +2362,10 @@ export const ExamSimulator: React.FC<{
             <div className="flex items-center justify-between gap-3 mb-4">
               <button
                 type="button"
-                onClick={() => setView('subjects')}
+                onClick={() => {
+                  setIsWoundsNovelOnlyRun(false);
+                  setView('subjects');
+                }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -2142,22 +2383,28 @@ export const ExamSimulator: React.FC<{
 
               <div className="rounded-xl bg-[#DCEBFF] px-4 py-3 flex items-center gap-2.5 text-[#0A1D4E]">
                 <ClipboardList className="w-5 h-5 text-[#0066F5] shrink-0" />
-                <span className="text-sm font-black">Before the exam starts:</span>
+                <span className="text-sm font-black">
+                  {isWoundsNovelOnlyRun ? WOUNDS_TO_WINGS_SECTION_TITLE : 'Before the exam starts:'}
+                </span>
               </div>
 
               <ul className="space-y-3.5 text-sm sm:text-base font-semibold text-slate-700">
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>You have {totalQuestionsCount} Questions</span>
+                  <span>You have {totalQuestionsCount} Questions (Options Shuffled)</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>English • {englishQuestionsCount} Questions</span>
+                  <span>
+                    English{englishSectionFilter === 'wounds_to_wings' || isWoundsNovelOnlyRun ? ' (Wounds to Wings Novel)' : ''} • {englishQuestionsCount} Questions
+                  </span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
-                  <span>Others • {othersQuestionsCount} Questions each</span>
-                </li>
+                {!isWoundsNovelOnlyRun && (
+                  <li className="flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
+                    <span>Others • {othersQuestionsCount} Questions each</span>
+                  </li>
+                )}
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-5 h-5 text-slate-500 shrink-0 mt-0.5" />
                   <span>Time • {timeSummary}</span>
@@ -2177,7 +2424,7 @@ export const ExamSimulator: React.FC<{
           <div className="mt-5">
             <button
               type="button"
-              onClick={handleStartExam}
+              onClick={() => handleStartExam()}
               className="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-lg font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer"
             >
               START EXAM NOW
@@ -2850,7 +3097,23 @@ export const ExamSimulator: React.FC<{
       );
     }
 
-    const { totalScore, subjectScores } = calculateScore();
+    const { totalScore, correctCount, totalQuestions, subjectScores } = calculateScore();
+    const maxTotalScore = Math.max(100, currentExamSubjects.length * 100);
+    const englishSub = currentExamSubjects.find((s) => s.id === 'english');
+    const woundsSessionStats = englishSub
+      ? englishSub.questions.reduce(
+          (acc, q, idx) => {
+            if (q.topic === WOUNDS_TO_WINGS_SECTION_TITLE) {
+              acc.total += 1;
+              if (userAnswers[englishSub.id]?.[idx] === q.correctAnswer) {
+                acc.correct += 1;
+              }
+            }
+            return acc;
+          },
+          { correct: 0, total: 0 }
+        )
+      : { correct: 0, total: 0 };
 
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
@@ -2877,9 +3140,20 @@ export const ExamSimulator: React.FC<{
                 <span className="text-6xl font-black text-[#0A1D4E] leading-none my-1 tabular-nums">
                   {totalScore}
                 </span>
-                <span className="text-lg font-extrabold text-[#0A1D4E]">/ 400</span>
+                <span className="text-lg font-extrabold text-[#0A1D4E]">/ {maxTotalScore}</span>
               </div>
             </div>
+
+            {woundsSessionStats.total > 0 && (
+              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-center">
+                <p className="text-[11px] font-black text-[#0A4D2E] uppercase tracking-wide">
+                  {WOUNDS_TO_WINGS_SECTION_TITLE}
+                </p>
+                <p className="text-sm font-extrabold text-emerald-900 mt-0.5 tabular-nums">
+                  Novel Score: {woundsSessionStats.correct} / {woundsSessionStats.total} correct ({correctCount}/{totalQuestions} overall)
+                </p>
+              </div>
+            )}
 
             {/* Subject Breakdown Card */}
             <div className="space-y-2.5">
@@ -2913,9 +3187,9 @@ export const ExamSimulator: React.FC<{
             <div className="rounded-2xl bg-[#FFF3CD] border border-[#FDE293] px-4 py-3.5 flex items-center gap-3">
               <Lightbulb className="w-6 h-6 text-[#D97706] shrink-0" />
               <p className="text-xs sm:text-sm font-extrabold text-[#78350F] leading-snug">
-                {totalScore >= 300
-                  ? 'Great! Keep practicing to stay above 300+ 💪'
-                  : 'Good! Practice again to reach 300+ 💪'}
+                {totalScore / maxTotalScore >= 0.75
+                  ? `Great! Keep practicing to stay above ${Math.round(maxTotalScore * 0.75)}+ 💪`
+                  : `Good! Practice again to reach ${Math.round(maxTotalScore * 0.75)}+ 💪`}
               </p>
             </div>
 

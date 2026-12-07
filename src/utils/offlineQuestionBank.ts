@@ -132,7 +132,17 @@ export async function loadSubjectsFromOfflineVault(fallbackSubjects: Subject[]):
       cachedSubjects.forEach((s) => cachedMap.set(s.id, s));
       return fallbackSubjects.map((fallback) => {
         const cached = cachedMap.get(fallback.id);
-        return cached && cached.questions?.length >= fallback.questions.length ? cached : fallback;
+        if (!cached || (cached.questions?.length || 0) < fallback.questions.length) {
+          return fallback;
+        }
+        if (
+          fallback.id === 'english' &&
+          fallback.questions.some((q) => q.topic === 'WOUNDS TO WINGS - JAMB NOVEL - 150 QUESTIONS') &&
+          !cached.questions.some((q) => q.topic === 'WOUNDS TO WINGS - JAMB NOVEL - 150 QUESTIONS')
+        ) {
+          return fallback;
+        }
+        return cached;
       });
     }
   } catch {

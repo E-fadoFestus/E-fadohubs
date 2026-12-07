@@ -1,4 +1,8 @@
 import { englishQuestions } from './questions/english';
+import {
+  woundsToWingsQuestions,
+  WOUNDS_TO_WINGS_SECTION_TITLE,
+} from './questions/englishTopics/topic11_wounds_to_wings';
 import { biologyQuestions } from './questions/biology';
 import { chemistryQuestions } from './questions/chemistry';
 import { physicsQuestions } from './questions/physics';
@@ -27,7 +31,7 @@ import { accountingQuestions } from './questions/accounting';
 import { LIKELY_REPEATED_TAG, Question } from './questionTypes';
 
 // --- Types ---
-export { LIKELY_REPEATED_TAG };
+export { LIKELY_REPEATED_TAG, WOUNDS_TO_WINGS_SECTION_TITLE, woundsToWingsQuestions };
 export type { Question };
 
 export interface Subject {
@@ -68,10 +72,19 @@ const BASE_SUBJECTS: Subject[] = [
   { id: 'accounting', name: 'Principles of Accounts (Accounting)', questions: accountingQuestions },
 ];
 
+const JAMB_SUBJECTS: Subject[] = BASE_SUBJECTS.map((subject) =>
+  subject.id === 'english'
+    ? {
+        ...subject,
+        questions: [...englishQuestions, ...woundsToWingsQuestions],
+      }
+    : subject
+);
+
 export const EXAM_DATA: Record<ExamCategory, { name: string; subjects: Subject[]; seminarTitle: string }> = {
   JAMB: {
     name: 'JAMB (UTME)',
-    subjects: BASE_SUBJECTS,
+    subjects: JAMB_SUBJECTS,
     seminarTitle: 'JAMB Tactical Excellence Webinar'
   },
   WAEC: {

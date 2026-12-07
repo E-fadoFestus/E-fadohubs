@@ -2066,6 +2066,82 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
 
+    // =========================================================================
+    // JAMB Use of English - Wounds to Wings (150 Questions & Candidate Attempts)
+    // =========================================================================
+    function isValidWoundsToWingsRecordId(recordId) {
+      return recordId is string
+        && recordId.size() >= 6
+        && recordId.size() <= 64
+        && recordId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWoundsToWingsQuestion(data) {
+      return data.docType == 'question'
+        && data.keys().hasAll(['id', 'docType', 'exam', 'subjectId', 'section', 'questionNumber', 'text', 'options', 'correctAnswer', 'explanation', 'topic', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'docType', 'exam', 'subjectId', 'section', 'questionNumber', 'text', 'options', 'correctAnswer', 'explanation', 'topic', 'updatedAt'])
+        && data.questionNumber is number && data.questionNumber >= 1001 && data.questionNumber <= 1150
+        && data.text is string && data.text.size() >= 3 && data.text.size() <= 500
+        && data.options is list && data.options.size() == 4
+        && data.options[0] is string && data.options[0].size() >= 1 && data.options[0].size() <= 240
+        && data.options[1] is string && data.options[1].size() >= 1 && data.options[1].size() <= 240
+        && data.options[2] is string && data.options[2].size() >= 1 && data.options[2].size() <= 240
+        && data.options[3] is string && data.options[3].size() >= 1 && data.options[3].size() <= 240
+        && data.correctAnswer in [0, 1, 2, 3]
+        && data.explanation is string && data.explanation.size() >= 3 && data.explanation.size() <= 600
+        && data.topic is string && data.topic.size() >= 3 && data.topic.size() <= 120
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWoundsToWingsAttempt(data) {
+      return data.docType == 'attempt'
+        && data.keys().hasAll(['id', 'docType', 'exam', 'subjectId', 'section', 'userId', 'mode', 'woundsCorrect', 'woundsTotal', 'englishScore', 'totalScore', 'date'])
+        && data.keys().hasOnly(['id', 'docType', 'exam', 'subjectId', 'section', 'userId', 'mode', 'woundsCorrect', 'woundsTotal', 'englishScore', 'totalScore', 'date'])
+        && data.userId is string && data.userId.size() >= 4 && data.userId.size() <= 128
+        && data.mode in ['practice', 'master', 'likely_repeated']
+        && data.woundsCorrect is number && data.woundsCorrect >= 0 && data.woundsCorrect <= 150
+        && data.woundsTotal is number && data.woundsTotal >= 1 && data.woundsTotal <= 150
+        && data.woundsCorrect <= data.woundsTotal
+        && data.englishScore is number && data.englishScore >= 0 && data.englishScore <= 100
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 400
+        && data.date is string && data.date.size() <= 64;
+    }
+
+    function isValidWoundsToWingsRecord(data) {
+      return data.keys().hasAll(['id', 'docType', 'exam', 'subjectId', 'section'])
+        && isValidWoundsToWingsRecordId(data.id)
+        && data.exam == 'JAMB'
+        && data.subjectId == 'english'
+        && data.section is string && data.section.size() >= 3 && data.section.size() <= 80
+        && (isValidWoundsToWingsQuestion(data) || isValidWoundsToWingsAttempt(data));
+    }
+
+    match /jamb_english_wounds_to_wings/{recordId} {
+      allow get: if isAdmin() || (
+        isAuthenticated()
+        && isValidWoundsToWingsRecordId(recordId)
+        && (resource.data.docType == 'question' || resource.data.userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isAuthenticated()
+        && (resource.data.docType == 'question' || resource.data.userId == request.auth.uid)
+      );
+      allow create: if isAuthenticated()
+        && isValidWoundsToWingsRecordId(recordId)
+        && isValidWoundsToWingsRecord(request.resource.data)
+        && request.resource.data.id == recordId
+        && (
+          (isAdmin() && request.resource.data.docType == 'question') ||
+          (request.resource.data.docType == 'attempt' && request.resource.data.userId == request.auth.uid)
+        );
+      allow update: if isAdmin()
+        && isValidWoundsToWingsRecordId(recordId)
+        && isValidWoundsToWingsRecord(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.docType == resource.data.docType;
+      allow delete: if isAdmin();
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;
