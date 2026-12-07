@@ -80,17 +80,148 @@ import { Efado3DLogo } from './Efado3DLogo';
 import { StrategicReceipt } from './StrategicReceipt';
 import { PatronageTracker } from './PatronageTracker';
 import ceoImage from '../assets/images/ceo_exact_attached_1779365508172.png';
-import { Landmark, ArrowRight, Eye, Sparkles, Lock, EyeOff, Copy, ExternalLink, Filter, Layers, Send, Check, BookOpen, Cpu, Radio, Video, PhoneCall, Package, GraduationCap, Award, Smartphone, Share2, Compass, Tv, Activity, RefreshCw, Play, Flame, Gift } from 'lucide-react';
+import { Landmark, ArrowRight, Eye, Sparkles, Lock, EyeOff, Copy, ExternalLink, Filter, Layers, Send, Check, BookOpen, Cpu, Radio, Video, PhoneCall, Package, GraduationCap, Award, Smartphone, Share2, Compass, Tv, Activity, RefreshCw, Play, Flame, Gift, Download } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+
+const CEO_AUTHORIZED_EMAILS = new Set([
+  'efado226@gmail.com',
+  'efadofestus@gmail.com',
+  'festdanemh@gmail.com'
+]);
+
+const isAuthorizedCeoSession = (user?: UserProfile | null): boolean => {
+  if (user?.role === 'admin') return true;
+  const userEmail = String(user?.email || '').trim().toLowerCase();
+  const firebaseEmail = String(auth.currentUser?.email || '').trim().toLowerCase();
+  return CEO_AUTHORIZED_EMAILS.has(userEmail) || CEO_AUTHORIZED_EMAILS.has(firebaseEmail);
+};
+
+const safeFormatDate = (val: any, fallback = 'Just now'): string => {
+  if (!val) return fallback;
+  try {
+    if (typeof val?.toDate === 'function') return val.toDate().toLocaleString();
+    if (typeof val?.seconds === 'number') return new Date(val.seconds * 1000).toLocaleString();
+    if (val instanceof Date) return Number.isNaN(val.getTime()) ? fallback : val.toLocaleString();
+    if (typeof val === 'number') {
+      const d = new Date(val);
+      return Number.isNaN(d.getTime()) ? fallback : d.toLocaleString();
+    }
+    if (typeof val === 'string') {
+      const d = new Date(val);
+      return Number.isNaN(d.getTime()) ? val : d.toLocaleString();
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+};
+
+const safeTimeMs = (val: any): number => {
+  if (!val) return 0;
+  try {
+    if (typeof val?.toMillis === 'function') return val.toMillis();
+    if (typeof val?.seconds === 'number') return val.seconds * 1000;
+    if (val instanceof Date) return val.getTime() || 0;
+    if (typeof val === 'number') return val || 0;
+    if (typeof val === 'string') {
+      const ms = Date.parse(val);
+      return Number.isNaN(ms) ? 0 : ms;
+    }
+  } catch {
+    return 0;
+  }
+  return 0;
+};
+
+const maskPreviewValue = (val: string | undefined | null): string => {
+  const s = String(val || '').trim();
+  if (!s) return 'Not linked';
+  if (s.length <= 7) return s;
+  if (s.includes('...')) return s;
+  return `${s.slice(0, 3)}...${s.slice(-4)}`;
+};
+
+interface CeoPortalErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class CeoPortalErrorBoundary extends React.Component<
+  { children: React.ReactNode; onClose: () => void },
+  CeoPortalErrorBoundaryState
+> {
+  constructor(props: { children: React.ReactNode; onClose: () => void }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): CeoPortalErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Unexpected error rendering CEO Portal.'
+    };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('CeoPortal ErrorBoundary caught error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-2xl">
+          <div className="w-full max-w-lg bg-slate-900 border border-rose-500/40 rounded-3xl p-8 text-center space-y-5 shadow-2xl">
+            <div className="w-14 h-14 bg-rose-500/20 rounded-2xl flex items-center justify-center mx-auto">
+              <ShieldAlert className="w-8 h-8 text-rose-400" />
+            </div>
+            <h2 className="text-xl font-black text-white uppercase tracking-tight">CEO Portal Recovery Mode</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              A rendering error was safely intercepted so the dashboard never blanks out: {this.state.errorMessage}
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider"
+              >
+                Reload Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={this.props.onClose}
+                className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-black uppercase tracking-wider"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface CeoPortalProps {
   onClose: () => void;
   adminStats: AdminStats | null;
+  user?: UserProfile | null;
 }
 
-export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => {
+export const CeoPortal: React.FC<CeoPortalProps> = (props) => (
+  <CeoPortalErrorBoundary onClose={props.onClose}>
+    <CeoPortalInner {...props} />
+  </CeoPortalErrorBoundary>
+);
+
+const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user }) => {
   const { formatPrice, selectedCurrency } = useCurrency();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'analytics' | 'players' | 'transactions' | 'withdrawals' | 'hubs' | 'monetization' | 'announcements' | 'settings' | 'detective' | 'support' | 'help_inbox'>('dashboard');
-  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => isAuthorizedCeoSession(user));
+  const [snapshotWarnings, setSnapshotWarnings] = useState<string[]>([]);
+  const [dashboardEscrowFilter, setDashboardEscrowFilter] = useState<'ALL' | 'PENDING' | 'HOLDING' | 'CONFIRMED' | 'FAILED' | 'REFUNDED'>('ALL');
+  const [proofModalData, setProofModalData] = useState<{ title: string; subtitle?: string; imageUrl: string } | null>(null);
+  const [ceoActionLoadingId, setCeoActionLoadingId] = useState<string | null>(null);
   const [showPatronageTracker, setShowPatronageTracker] = useState(false);
   const [showGuidelinesModal, setShowGuidelinesModal] = useState(false);
   const [showSystemDiagnostics, setShowSystemDiagnostics] = useState(false);
@@ -488,10 +619,11 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
 
   const handleCeoLogin = (e: React.FormEvent) => {
     e.preventDefault();
+    const enteredEmail = loginForm.email.trim().toLowerCase();
     if (
-      loginForm.username === 'EFADO' &&
-      loginForm.email === 'efadofestus@gmail.com' &&
-      loginForm.phone === '08072456836' &&
+      loginForm.username.trim().toUpperCase() === 'EFADO' &&
+      CEO_AUTHORIZED_EMAILS.has(enteredEmail) &&
+      loginForm.phone.trim() === '08072456836' &&
       loginForm.password === 'pppooolll55555'
     ) {
       setIsUnlocked(true);
@@ -502,7 +634,14 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
   };
 
   useEffect(() => {
+    if (isAuthorizedCeoSession(user)) {
+      setIsUnlocked(true);
+    }
+  }, [user]);
+
+  useEffect(() => {
     if (!isUnlocked) return;
+    setSnapshotWarnings([]);
     
     // Initial fetch and continuous high-sensitivity polling for live CEO telemetry & Paystack balance
     fetchCeoTelemetry();
@@ -511,6 +650,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
 
     const handleSnapError = (err: any, col: string) => {
       console.warn(`CeoPortal snapshot error for '${col}':`, err.message || err);
+      setSnapshotWarnings((prev) => (prev.includes(col) ? prev : [...prev, col]));
     };
 
     // Fetch Users
@@ -1171,6 +1311,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
     vendingPurchases,
     sourcingRequests,
     cryptoConversions,
+    cryptoSwaps,
     moneyExchanges,
     jambCandidates,
     serviceRequests,
@@ -2176,21 +2317,120 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
     }
   };
 
-  const filteredUsers = users.filter(u => 
-    u.email.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    u.uid.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const handleDownloadSwapPdf = (swap: any) => {
+    try {
+      const sid = swap.swapId || swap.id || 'EFADO-SWAP';
+      const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+      pdf.setFillColor(15, 76, 140);
+      pdf.rect(0, 0, 595, 92, 'F');
+      pdf.setTextColor(255, 255, 255);
+      pdf.setFontSize(20);
+      pdf.text('EFADO DIGITAL SERVICES HUB', 42, 42);
+      pdf.setFontSize(11);
+      pdf.text('CEO PORTAL OFFICIAL CRYPTO OTC ESCROW RECEIPT', 42, 66);
+
+      pdf.setTextColor(34, 34, 34);
+      pdf.setFontSize(12);
+      let y = 132;
+      const line = (label: string, val: string) => {
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(label, 42, y);
+        pdf.setFont('helvetica', 'normal');
+        pdf.text(String(val || 'N/A').slice(0, 56), 220, y);
+        y += 26;
+      };
+
+      line('Swap Reference:', sid);
+      line('User Account:', swap.userEmail || swap.userId || 'N/A');
+      line('Status:', String(swap.status || 'QUOTE_REQUESTED'));
+      line('Escrow State:', String(swap.escrowStatus || swap.status || 'PENDING'));
+      line('Date:', safeFormatDate(swap.createdAtIso || swap.createdAt));
+      line('Send Asset:', `${Number(swap.sendAmount || 0)} ${swap.sendAsset || 'USDT'} (${swap.sendNetwork || swap.sendAsset || 'Network'})`);
+      line('Locked Rate:', `1 ${swap.sendSymbol || swap.sendAsset || 'USDT'} = ${swap.receiveFiat || 'NGN'} ${Number(swap.rate || 0).toLocaleString()}`);
+      line('Escrow Fee:', `${swap.receiveFiat || 'NGN'} ${Number(swap.fee || 0).toLocaleString()}`);
+      line('Total Net Payout:', `${swap.receiveFiat || 'NGN'} ${Number(swap.totalPayout || swap.receiveAmount || 0).toLocaleString()}`);
+      line('Linked Wallet:', maskPreviewValue(swap.walletAddressUsed));
+      line('Payout Bank:', String(swap.payoutBankUsed || 'Profile Wallet'));
+      if (swap.txHash) line('Blockchain TxHash:', String(swap.txHash));
+      line('Settlement Rule:', swap.walletCredited ? 'Credited to Profile Wallet' : 'Pending CEO Escrow Confirmation');
+
+      pdf.setDrawColor(46, 158, 91);
+      pdf.line(42, y + 10, 553, y + 10);
+      pdf.setTextColor(119, 119, 119);
+      pdf.setFontSize(9);
+      pdf.text('Verified by EFADO CEO Master Terminal • Masked sensitive identifiers.', 42, y + 32);
+      pdf.save(`EFADO-Swap-Receipt-${sid}.pdf`);
+      setHubActionFeedback(`PDF receipt downloaded for ${sid}.`);
+      setTimeout(() => setHubActionFeedback(null), 4000);
+    } catch (err: any) {
+      setHubActionFeedback(`PDF Error: ${err?.message || 'Failed to generate PDF'}`);
+    }
+  };
+
+  const handleDownloadTxPdf = (tx: any) => {
+    try {
+      const refId = tx.reference || tx.id || 'EFADO-TX';
+      const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+      pdf.setFillColor(15, 76, 140);
+      pdf.rect(0, 0, 595, 92, 'F');
+      pdf.setTextColor(255, 255, 255);
+      pdf.setFontSize(20);
+      pdf.text('EFADO HUBS CONNECT', 42, 42);
+      pdf.setFontSize(11);
+      pdf.text('OFFICIAL LEDGER TRANSACTION RECEIPT', 42, 66);
+
+      pdf.setTextColor(34, 34, 34);
+      pdf.setFontSize(12);
+      let y = 132;
+      const line = (label: string, val: string) => {
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(label, 42, y);
+        pdf.setFont('helvetica', 'normal');
+        pdf.text(String(val || 'N/A').slice(0, 56), 210, y);
+        y += 26;
+      };
+
+      line('Reference ID:', refId);
+      line('Type:', String(tx.type || 'transaction').toUpperCase());
+      line('Status:', String(tx.status || 'completed').toUpperCase());
+      line('User:', tx.userEmail || users.find((u) => u.uid === tx.userId)?.email || tx.userId || 'N/A');
+      line('Amount:', `${tx.currency || 'NGN'} ${Number(tx.amount || 0).toLocaleString()}`);
+      line('Date:', safeFormatDate(tx.timestamp));
+      line('Description:', String(tx.description || 'EFADO Wallet Ledger Entry'));
+
+      pdf.save(`EFADO-Receipt-${refId}.pdf`);
+      setHubActionFeedback(`PDF receipt downloaded for ${refId}.`);
+      setTimeout(() => setHubActionFeedback(null), 4000);
+    } catch (err: any) {
+      setHubActionFeedback(`PDF Error: ${err?.message || 'Failed to generate PDF'}`);
+    }
+  };
+
+  const triggerDashboardSwapAction = async (
+    swapId: string,
+    action: 'HOLD_ESCROW' | 'CONFIRM_AND_CREDIT' | 'MARK_FAILED' | 'REFUND'
+  ) => {
+    try {
+      setCeoActionLoadingId(swapId);
+      await handleAdminUpdateCryptoSwap(swapId, action);
+    } finally {
+      setCeoActionLoadingId(null);
+    }
+  };
+
+  const filteredUsers = users.filter((u) => {
+    const q = searchQuery.toLowerCase();
+    return (
+      (u.email || '').toLowerCase().includes(q) ||
+      (u.uid || '').toLowerCase().includes(q) ||
+      (u.displayName || u.accountName || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
-    <AnimatePresence mode="wait">
+    <>
       {!isUnlocked ? (
-        <motion.div 
-          key="ceo-login"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/98 backdrop-blur-3xl overflow-hidden"
-        >
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/98 backdrop-blur-3xl overflow-hidden">
           <div className="w-full max-w-md bg-slate-900 border border-white/10 rounded-[3rem] p-10 shadow-2xl relative overflow-hidden">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-500" />
             
@@ -2232,7 +2472,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                     value={loginForm.email}
                     onChange={e => setLoginForm({...loginForm, email: e.target.value})}
                     className="w-full bg-slate-800/50 border border-white/5 rounded-2xl px-5 py-4 text-white focus:border-indigo-500 focus:bg-slate-800 outline-none transition-all placeholder:text-slate-600 font-bold"
-                    placeholder="efadofestus@gmail.com"
+                    placeholder="efado226@gmail.com"
                   />
                   <ShieldCheck className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
                 </div>
@@ -2269,14 +2509,10 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
               </div>
               
               {loginError && (
-                <motion.div 
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl text-rose-400 text-xs font-black flex items-center gap-3"
-                >
+                <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl text-rose-400 text-xs font-black flex items-center gap-3">
                   <XCircle className="w-5 h-5 flex-shrink-0" />
                   {loginError}
-                </motion.div>
+                </div>
               )}
 
               <button 
@@ -2287,15 +2523,9 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
               </button>
             </form>
           </div>
-        </motion.div>
+        </div>
       ) : (
-        <motion.div 
-          key="ceo-content"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-2xl overflow-hidden"
-        >
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-2xl overflow-hidden">
           <div className="relative w-full max-w-7xl h-[90vh] bg-slate-900 border border-white/10 rounded-[3rem] flex flex-col shadow-2xl overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between px-8 py-6 border-b border-white/5 bg-slate-900/50 backdrop-blur-xl z-20">
@@ -2382,15 +2612,408 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
 
         {/* Content Area */}
         <div className="flex-grow overflow-y-auto p-8 bg-slate-950/20">
-          <AnimatePresence mode="wait">
+          {hubActionFeedback && (
+            <div className="mb-4 px-4 py-3 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-100 text-xs font-bold flex items-center justify-between">
+              <span>{hubActionFeedback}</span>
+              <button type="button" onClick={() => setHubActionFeedback(null)} className="text-indigo-200 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {!auth.currentUser && (
+            <div className="mb-4 px-4 py-3 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-bold">
+              Firebase Auth session is offline — live Firestore queries and Escrow admin actions require signing in via Firebase Auth ({user?.email || 'efado226@gmail.com'}).
+            </div>
+          )}
+
+          {snapshotWarnings.length > 0 && (
+            <div className="mb-4 px-4 py-3 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-bold">
+              Notice: {snapshotWarnings.length} collection stream(s) reported limited permissions or empty rules ({snapshotWarnings.slice(0, 4).join(', ')}). Dashboard sections remain active.
+            </div>
+          )}
+
+          <>
             {activeTab === 'dashboard' && (
-              <motion.div 
-                key="dashboard"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                className="space-y-8"
-              >
+              <div className="space-y-8">
+                {/* TOP CEO EXECUTIVE COMMAND SUMMARY KPIs */}
+                {(() => {
+                  const totalWalletBalanceNgn = users.reduce(
+                    (sum, u) => sum + (Number(u.depositWallet) || 0) + (Number(u.playerWallet) || 0) + (Number(u.cashOutWallet) || 0),
+                    0
+                  );
+                  const totalWalletUsd = users.reduce((sum, u) => sum + (Number((u as any).usd_balance) || 0), 0);
+                  const pendingSwapsCount = cryptoSwaps.filter((s) => ['QUOTE_REQUESTED', 'AWAITING_CRYPTO'].includes(String(s.status || '').toUpperCase())).length;
+                  const holdingSwapsCount = cryptoSwaps.filter((s) => ['CRYPTO_RECEIVED', 'ESCROW_HELD'].includes(String(s.status || '').toUpperCase())).length;
+                  const confirmedSwapsCount = cryptoSwaps.filter((s) => ['PAYOUT_SENT', 'COMPLETED'].includes(String(s.status || '').toUpperCase())).length;
+                  const failedSwapsCount = cryptoSwaps.filter((s) => String(s.status || '').toUpperCase() === 'FAILED').length;
+                  const refundedSwapsCount = cryptoSwaps.filter((s) => String(s.status || '').toUpperCase() === 'REFUNDED').length;
+                  const activeEscrowTotal = cryptoSwaps
+                    .filter((s) => ['QUOTE_REQUESTED', 'AWAITING_CRYPTO', 'CRYPTO_RECEIVED', 'ESCROW_HELD'].includes(String(s.status || '').toUpperCase()))
+                    .reduce((sum, s) => sum + (Number(s.totalPayout || s.receiveAmount) || 0), 0);
+
+                  const filteredDashboardSwaps = [...cryptoSwaps]
+                    .sort((a, b) => safeTimeMs(b.createdAtIso || b.createdAt) - safeTimeMs(a.createdAtIso || a.createdAt))
+                    .filter((s) => {
+                      const st = String(s.status || 'QUOTE_REQUESTED').toUpperCase();
+                      if (dashboardEscrowFilter === 'ALL') return true;
+                      if (dashboardEscrowFilter === 'PENDING') return st === 'QUOTE_REQUESTED' || st === 'AWAITING_CRYPTO';
+                      if (dashboardEscrowFilter === 'HOLDING') return st === 'CRYPTO_RECEIVED' || st === 'ESCROW_HELD';
+                      if (dashboardEscrowFilter === 'CONFIRMED') return st === 'PAYOUT_SENT' || st === 'COMPLETED';
+                      if (dashboardEscrowFilter === 'FAILED') return st === 'FAILED';
+                      if (dashboardEscrowFilter === 'REFUNDED') return st === 'REFUNDED';
+                      return true;
+                    });
+
+                  const pdfReceiptSwaps = [...cryptoSwaps].sort(
+                    (a, b) => safeTimeMs(b.createdAtIso || b.createdAt) - safeTimeMs(a.createdAtIso || a.createdAt)
+                  );
+                  const pdfReceiptTxs = combinedTransactions.filter((t) => String(t.status || '').toLowerCase() === 'completed');
+
+                  return (
+                    <div className="space-y-6">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="bg-slate-900/80 p-5 rounded-3xl border border-indigo-500/30 shadow-xl">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-indigo-400">Total Users</span>
+                            <Users className="w-4 h-4 text-indigo-400" />
+                          </div>
+                          <p className="text-3xl font-black text-white font-display">{users.length.toLocaleString()}</p>
+                          <p className="text-[10px] text-slate-400 mt-1">Registered Profile Wallet accounts</p>
+                        </div>
+
+                        <div className="bg-slate-900/80 p-5 rounded-3xl border border-cyan-500/30 shadow-xl">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-cyan-400">Total Swaps</span>
+                            <Coins className="w-4 h-4 text-cyan-400" />
+                          </div>
+                          <p className="text-3xl font-black text-white font-display">{cryptoSwaps.length.toLocaleString()}</p>
+                          <p className="text-[10px] text-slate-400 mt-1">Crystal Currency live OTC swaps</p>
+                        </div>
+
+                        <div className="bg-slate-900/80 p-5 rounded-3xl border border-amber-500/30 shadow-xl">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">Total Escrow</span>
+                            <ShieldCheck className="w-4 h-4 text-amber-400" />
+                          </div>
+                          <p className="text-2xl font-black text-amber-300 font-display">₦{activeEscrowTotal.toLocaleString()}</p>
+                          <p className="text-[10px] text-slate-400 mt-1">
+                            {pendingSwapsCount} Pending • {holdingSwapsCount} Holding • {confirmedSwapsCount} Confirmed
+                          </p>
+                        </div>
+
+                        <div className="bg-slate-900/80 p-5 rounded-3xl border border-emerald-500/30 shadow-xl">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Total Wallet Balance</span>
+                            <Wallet className="w-4 h-4 text-emerald-400" />
+                          </div>
+                          <p className="text-2xl font-black text-emerald-300 font-display">₦{totalWalletBalanceNgn.toLocaleString()}</p>
+                          <p className="text-[10px] text-slate-400 mt-1">All user pockets (+ ${totalWalletUsd.toLocaleString()} USD)</p>
+                        </div>
+                      </div>
+
+                      {/* CRYSTAL CURRENCY LIVE SWAPS & ESCROW TERMINAL */}
+                      <div className="bg-slate-900/70 border border-cyan-500/30 rounded-[2rem] p-6 shadow-2xl space-y-4 text-left">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-white/10">
+                          <div>
+                            <h4 className="text-base font-black text-white uppercase tracking-wider flex items-center gap-2">
+                              <ShieldCheck className="w-5 h-5 text-cyan-400" />
+                              Crystal Currency Live Swaps &amp; Escrow Control ({cryptoSwaps.length})
+                            </h4>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              Hold Escrow, Confirm Deposit to credit user Profile Wallet first, Mark Failed, or Issue Refund.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              { id: 'ALL' as const, label: `All (${cryptoSwaps.length})` },
+                              { id: 'PENDING' as const, label: `Pending (${pendingSwapsCount})` },
+                              { id: 'HOLDING' as const, label: `Holding (${holdingSwapsCount})` },
+                              { id: 'CONFIRMED' as const, label: `Confirmed (${confirmedSwapsCount})` },
+                              { id: 'FAILED' as const, label: `Failed (${failedSwapsCount})` },
+                              { id: 'REFUNDED' as const, label: `Refunded (${refundedSwapsCount})` }
+                            ].map((pill) => (
+                              <button
+                                key={pill.id}
+                                type="button"
+                                onClick={() => setDashboardEscrowFilter(pill.id)}
+                                className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${
+                                  dashboardEscrowFilter === pill.id
+                                    ? 'bg-indigo-600 text-white border-indigo-400'
+                                    : 'bg-slate-950/60 text-slate-400 border-white/10 hover:text-white'
+                                }`}
+                              >
+                                {pill.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {filteredDashboardSwaps.length === 0 ? (
+                          <div className="py-8 text-center rounded-2xl bg-slate-950/50 border border-white/5">
+                            <p className="text-xs font-bold uppercase tracking-widest text-slate-400">No data yet</p>
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto no-scrollbar">
+                            <table className="w-full text-left text-xs text-slate-300">
+                              <thead className="bg-slate-950/80 text-[10px] font-black uppercase text-slate-400 border-b border-white/10">
+                                <tr>
+                                  <th className="p-3">Swap / User</th>
+                                  <th className="p-3">Crypto &amp; TxHash</th>
+                                  <th className="p-3">Rate &amp; Payout</th>
+                                  <th className="p-3">Linked Profile Wallet</th>
+                                  <th className="p-3">Escrow Status</th>
+                                  <th className="p-3 text-right">CEO Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-white/5">
+                                {filteredDashboardSwaps.map((swap) => {
+                                  const sid = swap.swapId || swap.id;
+                                  const st = String(swap.status || 'QUOTE_REQUESTED').toUpperCase();
+                                  const busy = ceoActionLoadingId === sid || isProcessing;
+                                  const canHold = st === 'QUOTE_REQUESTED' || st === 'AWAITING_CRYPTO';
+                                  const canCredit = !swap.walletCredited && ['QUOTE_REQUESTED', 'AWAITING_CRYPTO', 'CRYPTO_RECEIVED', 'ESCROW_HELD'].includes(st);
+                                  const canFail = ['QUOTE_REQUESTED', 'AWAITING_CRYPTO', 'CRYPTO_RECEIVED', 'ESCROW_HELD'].includes(st);
+                                  const canRefund = ['CRYPTO_RECEIVED', 'ESCROW_HELD', 'FAILED'].includes(st);
+
+                                  return (
+                                    <tr key={sid} className="hover:bg-white/5 align-top">
+                                      <td className="p-3">
+                                        <div className="font-mono font-bold text-white">{sid}</div>
+                                        <div className="text-[10px] text-slate-400">{swap.userEmail || swap.userId || 'N/A'}</div>
+                                        <div className="text-[10px] text-slate-500">{safeFormatDate(swap.createdAtIso || swap.createdAt)}</div>
+                                      </td>
+                                      <td className="p-3">
+                                        <div className="font-bold text-cyan-300">
+                                          {Number(swap.sendAmount || 0)} {swap.sendAsset || 'USDT'} ({swap.sendNetwork || swap.sendAsset || 'Network'})
+                                        </div>
+                                        {swap.txHash && (
+                                          <div className="font-mono text-[10px] text-slate-400 break-all max-w-[180px]">Tx: {swap.txHash}</div>
+                                        )}
+                                        {swap.proofScreenshot && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setProofModalData({
+                                              title: `Swap Deposit Proof • ${sid}`,
+                                              subtitle: swap.txHash ? `TxHash: ${swap.txHash}` : undefined,
+                                              imageUrl: swap.proofScreenshot
+                                            })}
+                                            className="mt-1 text-[10px] font-bold text-indigo-300 hover:text-indigo-200 underline"
+                                          >
+                                            View Proof Screenshot
+                                          </button>
+                                        )}
+                                      </td>
+                                      <td className="p-3 font-mono">
+                                        <div className="text-[11px] text-slate-300">
+                                          1 {swap.sendSymbol || swap.sendAsset || 'USDT'} = {Number(swap.rate || 0).toLocaleString()} {swap.receiveFiat || 'NGN'}
+                                        </div>
+                                        <div className="font-bold text-emerald-400">
+                                          {Number(swap.totalPayout || swap.receiveAmount || 0).toLocaleString()} {swap.receiveFiat || 'NGN'}
+                                        </div>
+                                        {swap.walletCredited && (
+                                          <div className="text-[9px] text-emerald-300 font-bold uppercase">Profile Wallet Credited</div>
+                                        )}
+                                      </td>
+                                      <td className="p-3 text-[10px] text-slate-300 space-y-1">
+                                        <div>Wallet: <span className="font-mono text-white">{maskPreviewValue(swap.walletAddressUsed)}</span></div>
+                                        <div>Bank: <span className="font-mono text-white">{swap.payoutBankUsed || 'Profile Wallet'}</span></div>
+                                      </td>
+                                      <td className="p-3">
+                                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                          st === 'COMPLETED' || st === 'PAYOUT_SENT'
+                                            ? 'bg-emerald-500/20 text-emerald-300'
+                                            : st === 'FAILED' || st === 'REFUNDED'
+                                            ? 'bg-rose-500/20 text-rose-300'
+                                            : st === 'ESCROW_HELD' || st === 'CRYPTO_RECEIVED'
+                                            ? 'bg-cyan-500/20 text-cyan-300'
+                                            : 'bg-amber-500/20 text-amber-300'
+                                        }`}>
+                                          {st}
+                                        </span>
+                                      </td>
+                                      <td className="p-3 text-right space-x-1 space-y-1">
+                                        {canHold && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => triggerDashboardSwapAction(sid, 'HOLD_ESCROW')}
+                                            className="px-2 py-1 bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 text-cyan-300 rounded-lg text-[9px] font-black uppercase"
+                                          >
+                                            Hold Escrow
+                                          </button>
+                                        )}
+                                        {canCredit && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => triggerDashboardSwapAction(sid, 'CONFIRM_AND_CREDIT')}
+                                            className="px-2 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 text-emerald-300 rounded-lg text-[9px] font-black uppercase"
+                                          >
+                                            Confirm &amp; Credit Wallet
+                                          </button>
+                                        )}
+                                        {canFail && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => triggerDashboardSwapAction(sid, 'MARK_FAILED')}
+                                            className="px-2 py-1 bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-50 text-rose-300 rounded-lg text-[9px] font-black uppercase"
+                                          >
+                                            Mark Failed
+                                          </button>
+                                        )}
+                                        {canRefund && (
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => triggerDashboardSwapAction(sid, 'REFUND')}
+                                            className="px-2 py-1 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 text-amber-300 rounded-lg text-[9px] font-black uppercase"
+                                          >
+                                            Issue Refund
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDownloadSwapPdf(swap)}
+                                          className="px-2 py-1 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 rounded-lg text-[9px] font-black uppercase inline-flex items-center gap-1"
+                                        >
+                                          <Download className="w-3 h-3" /> PDF
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* PROFILE WALLET BALANCES & USERS LIST + PDF RECEIPTS LIST */}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-left">
+                        {/* Profile Wallet Balances & Users List */}
+                        <div className="bg-slate-900/70 border border-emerald-500/20 rounded-[2rem] p-6 space-y-4">
+                          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                            <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                              <Wallet className="w-4 h-4 text-emerald-400" />
+                              Profile Wallet Balances &amp; Users ({users.length})
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('players')}
+                              className="text-[10px] font-black text-indigo-400 hover:text-indigo-300 uppercase"
+                            >
+                              All Users →
+                            </button>
+                          </div>
+
+                          {users.length === 0 ? (
+                            <div className="py-8 text-center rounded-2xl bg-slate-950/50 border border-white/5">
+                              <p className="text-xs font-bold uppercase tracking-widest text-slate-400">No data yet</p>
+                            </div>
+                          ) : (
+                            <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+                              {users.slice(0, 12).map((u, idx) => (
+                                <div key={u.uid || idx} className="p-3 rounded-2xl bg-slate-950/60 border border-white/5 flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-white truncate">{u.email || u.displayName || u.uid || 'User'}</p>
+                                    <p className="text-[10px] text-slate-400 font-mono">
+                                      Deposit: ₦{(Number(u.depositWallet) || 0).toLocaleString()} • Play: ₦{(Number(u.playerWallet) || 0).toLocaleString()} • CashOut: ₦{(Number(u.cashOutWallet) || 0).toLocaleString()}
+                                    </p>
+                                    {(u.bankName || u.accountNumber) && (
+                                      <p className="text-[9px] text-emerald-400 font-mono">
+                                        {u.bankName || 'Bank'} • {maskPreviewValue(u.accountNumber)}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedUser(u)}
+                                    className="px-2.5 py-1.5 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 rounded-xl text-[9px] font-black uppercase shrink-0"
+                                  >
+                                    Adjust
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* PDF Receipts List */}
+                        <div className="bg-slate-900/70 border border-indigo-500/20 rounded-[2rem] p-6 space-y-4">
+                          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+                            <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                              <FileText className="w-4 h-4 text-indigo-400" />
+                              PDF Receipts ({pdfReceiptSwaps.length + pdfReceiptTxs.length})
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('transactions')}
+                              className="text-[10px] font-black text-indigo-400 hover:text-indigo-300 uppercase"
+                            >
+                              Full Ledger →
+                            </button>
+                          </div>
+
+                          {pdfReceiptSwaps.length === 0 && pdfReceiptTxs.length === 0 ? (
+                            <div className="py-8 text-center rounded-2xl bg-slate-950/50 border border-white/5">
+                              <p className="text-xs font-bold uppercase tracking-widest text-slate-400">No data yet</p>
+                            </div>
+                          ) : (
+                            <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+                              {pdfReceiptSwaps.slice(0, 8).map((swap) => {
+                                const sid = swap.swapId || swap.id;
+                                return (
+                                  <div key={`pdf-swap-${sid}`} className="p-3 rounded-2xl bg-slate-950/60 border border-white/5 flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-white truncate font-mono">{sid} • {swap.sendAmount} {swap.sendAsset}</p>
+                                      <p className="text-[10px] text-slate-400 truncate">
+                                        {swap.userEmail || 'User'} • {Number(swap.totalPayout || swap.receiveAmount || 0).toLocaleString()} {swap.receiveFiat || 'NGN'} ({swap.status})
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadSwapPdf(swap)}
+                                      className="px-3 py-1.5 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 rounded-xl text-[9px] font-black uppercase flex items-center gap-1 shrink-0"
+                                    >
+                                      <Download className="w-3 h-3" /> PDF
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                              {pdfReceiptTxs.slice(0, 6).map((tx, idx) => (
+                                <div key={`pdf-tx-${tx.id || idx}`} className="p-3 rounded-2xl bg-slate-950/60 border border-white/5 flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-white truncate">{tx.reference || tx.id} • ₦{(Number(tx.amount) || 0).toLocaleString()}</p>
+                                    <p className="text-[10px] text-slate-400 truncate">{tx.userEmail || tx.userId || 'User'} • {safeFormatDate(tx.timestamp)}</p>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedReceiptTx(tx)}
+                                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-[9px] font-black uppercase"
+                                    >
+                                      View
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadTxPdf(tx)}
+                                      className="px-2.5 py-1.5 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 rounded-xl text-[9px] font-black uppercase flex items-center gap-1"
+                                    >
+                                      <Download className="w-3 h-3" /> PDF
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <HubGuideNote guideId="ceoPortal" variant="dark" />
                 {/* Executive Persona Banner */}
                 <div className="bg-gradient-to-r from-indigo-950 to-slate-900 border border-white/10 rounded-[2.5rem] p-8 relative overflow-hidden flex flex-col md:flex-row items-center gap-8 shadow-2xl">
@@ -2967,22 +3590,11 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                                     {proofUrl && (
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          const w = window.open('', '_blank');
-                                          if (w) {
-                                            w.document.write(`
-                                              <html>
-                                                <head><title>Proof of Transfer - ${dep.reference || dep.id}</title></head>
-                                                <body style="background:#0f172a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-center;padding:20px;font-family:sans-serif;">
-                                                  <h3 style="color:#DAA520;">Uploaded Payment Proof Receipt</h3>
-                                                  <p>Reference: ${dep.reference || dep.id}</p>
-                                                  <p>Sender Name: ${dep.senderAccountName || 'N/A'}</p>
-                                                  <img src="${proofUrl}" style="max-width:90%;max-height:80vh;border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,0.5);"/>
-                                                </body>
-                                              </html>
-                                            `);
-                                          }
-                                        }}
+                                        onClick={() => setProofModalData({
+                                          title: `Proof of Transfer - ${dep.reference || dep.id}`,
+                                          subtitle: `Sender Name: ${dep.senderAccountName || 'N/A'}`,
+                                          imageUrl: proofUrl
+                                        })}
                                         className="px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5"
                                       >
                                         📷 View Uploaded Receipt Proof
@@ -3250,7 +3862,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                     </div>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             )}
 
             {activeTab === 'analytics' && (
@@ -3307,10 +3919,10 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                     <div className="h-[300px] w-full">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={[
-                          { name: 'Standard', volume: quizSessions.reduce((a, s) => a + s.stake, 0) },
-                          { name: 'Elite', volume: quizSessions.reduce((a, s) => a + s.stake, 0) * 1.5 },
-                          { name: 'Loan', volume: loans.reduce((a, l) => a + l.amount, 0) },
-                          { name: 'Market', volume: domainOrders.reduce((a, o) => a + o.amountCharged, 0) * 10 }
+                          { name: 'Standard', volume: quizSessions.reduce((a, s) => a + (Number(s.stake) || 0), 0) },
+                          { name: 'Elite', volume: quizSessions.reduce((a, s) => a + (Number(s.stake) || 0), 0) * 1.5 },
+                          { name: 'Loan', volume: loans.reduce((a, l) => a + (Number(l.amount) || 0), 0) },
+                          { name: 'Market', volume: domainOrders.reduce((a, o) => a + (Number(o.amountCharged) || 0), 0) * 10 }
                         ]}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" vertical={false} />
                           <XAxis dataKey="name" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
@@ -3375,16 +3987,22 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
-                      {filteredUsers.map((user) => (
-                        <tr key={user.uid} className="hover:bg-white/5 transition-colors">
+                      {filteredUsers.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-6 py-10 text-center text-xs font-bold uppercase tracking-widest text-slate-400">
+                            No data yet
+                          </td>
+                        </tr>
+                      ) : filteredUsers.map((user, uIdx) => (
+                        <tr key={user.uid || uIdx} className="hover:bg-white/5 transition-colors">
                           <td className="px-6 py-4">
                             <div className="flex flex-col animate-fadeIn">
-                              <span className="text-sm font-bold text-white">{user.email}</span>
+                              <span className="text-sm font-bold text-white">{user.email || user.displayName || 'No email'}</span>
                               <span className="text-[10px] text-slate-500 font-mono">{user.uid}</span>
                               {(user.bankName || user.accountNumber || user.accountName) && (
                                 <div className="mt-1 flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 bg-emerald-500/5 border border-emerald-500/10 px-2 py-0.5 rounded-lg w-fit">
                                   <Building2 className="w-3 h-3 text-emerald-400" />
-                                  <span>{user.bankName || 'Unknown Bank'}</span> • <span className="font-mono">{user.accountNumber || 'N/A'}</span> • <span className="italic">{user.accountName || 'No Name'}</span>
+                                  <span>{user.bankName || 'Unknown Bank'}</span> • <span className="font-mono">{maskPreviewValue(user.accountNumber)}</span> • <span className="italic">{user.accountName || 'No Name'}</span>
                                 </div>
                               )}
                             </div>
@@ -3418,7 +4036,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                             <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${
                               user.role === 'admin' ? 'bg-indigo-500/20 text-indigo-400' : 'bg-slate-700/50 text-slate-400'
                             }`}>
-                              {user.role}
+                              {user.role || 'player'}
                             </span>
                           </td>
                           <td className="px-6 py-4 text-right">
@@ -3537,19 +4155,11 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                                     onClick={() => {
                                       const proofUrl = tx.metadata?.proofUrl || tx.proof_url;
                                       if (proofUrl) {
-                                        const w = window.open('', '_blank');
-                                        if (w) {
-                                          w.document.write(`
-                                            <html>
-                                              <head><title>Proof of Deposit - ${tx.reference || tx.id}</title></head>
-                                              <body style="background:#0f172a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;font-family:sans-serif;">
-                                                <h3 style="color:#DAA520;">Uploaded Payment Proof Document</h3>
-                                                <p>Reference: ${tx.reference || 'N/A'}</p>
-                                                <img src="${proofUrl}" style="max-width:90%;max-height:80vh;border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,0.5);"/>
-                                              </body>
-                                            </html>
-                                          `);
-                                        }
+                                        setProofModalData({
+                                          title: `Proof of Deposit - ${tx.reference || tx.id}`,
+                                          subtitle: `User: ${tx.userEmail || tx.userId || 'N/A'}`,
+                                          imageUrl: proofUrl
+                                        });
                                       }
                                     }}
                                     className="text-[9px] font-black text-amber-400 hover:text-amber-300 underline mt-1 flex items-center gap-1"
@@ -3811,7 +4421,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                             <div className="space-y-2 flex-1">
                               <div className="flex items-center gap-3 flex-wrap">
                                 <span className="text-2xl font-black text-white font-mono tracking-tight">
-                                  Payout: <span className="text-amber-400 font-display">${w.amount.toLocaleString()}</span>
+                                  Payout: <span className="text-amber-400 font-display">${(Number(w.amount) || 0).toLocaleString()}</span>
                                 </span>
                                 <span className={`px-3.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${
                                   w.status === 'pending' ? 'bg-pink-500/20 text-pink-300 border-pink-500/40 animate-pulse' : 
@@ -4664,7 +5274,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                             {log.amount && <span className="text-emerald-400 font-black ml-2">+${log.amount} ({log.walletType})</span>}
                           </div>
                         </div>
-                        <span className="text-slate-600 font-bold">{log.timestamp?.toDate().toLocaleString()}</span>
+                        <span className="text-slate-600 font-bold">{safeFormatDate(log.timestamp)}</span>
                       </div>
                     ))}
                     {adminLogs.length === 0 && (
@@ -5221,7 +5831,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
 
                             <div className="flex justify-between items-center text-[9px] text-slate-500 pt-1 font-mono">
                               <span className="font-bold uppercase text-slate-400">Patron: {ticket.userDisplayName} ({ticket.userEmail})</span>
-                              <span>{ticket.createdAt ? new Date(ticket.createdAt.seconds * 1000).toLocaleString() : 'Just now'}</span>
+                              <span>{safeFormatDate(ticket.createdAt, 'Just now')}</span>
                             </div>
 
                             {/* Status controls */}
@@ -5670,7 +6280,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
                 </motion.div>
               );
             })()}
-          </AnimatePresence>
+          </>
         </div>
       </div>
 
@@ -6119,7 +6729,32 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
           )}
         </AnimatePresence>
 
-        </motion.div>
+        </div>
+      )}
+
+      {proofModalData && (
+        <div className="fixed inset-0 z-[3200] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+          <div className="bg-slate-900 border border-white/15 rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black text-white uppercase">{proofModalData.title}</h4>
+                {proofModalData.subtitle && <p className="text-xs text-slate-400 mt-0.5">{proofModalData.subtitle}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => setProofModalData(null)}
+                className="p-2 bg-white/10 hover:bg-white/20 rounded-xl text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={proofModalData.imageUrl}
+              alt="Payment proof"
+              className="w-full max-h-[65vh] object-contain rounded-2xl border border-white/10 bg-black/40"
+            />
+          </div>
+        </div>
       )}
 
       {/* COMPREHENSIVE PAYMENT & PAYOUT GUIDELINES MODAL FOR CEO OVERVIEW */}
@@ -6127,6 +6762,6 @@ export const CeoPortal: React.FC<CeoPortalProps> = ({ onClose, adminStats }) => 
         isOpen={showGuidelinesModal}
         onClose={() => setShowGuidelinesModal(false)}
       />
-    </AnimatePresence>
+    </>
   );
 };

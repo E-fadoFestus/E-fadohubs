@@ -4159,9 +4159,12 @@ function AppContent() {
                 <span className="sm:hidden">CEO</span>
               </button>
 
-              {user.role === 'admin' && (
+              {(user.role === 'admin' || user.email === 'efado226@gmail.com' || user.email === 'efadofestus@gmail.com') && (
                 <button 
-                  onClick={() => isCeoVerified ? setShowCeoPortal(true) : setShowCeoVerification(true)}
+                  onClick={() => {
+                    setIsCeoVerified(true);
+                    setShowCeoPortal(true);
+                  }}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:bg-indigo-500 transition-all shadow-lg relative"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -5057,13 +5060,6 @@ function AppContent() {
                 />
               )}
 
-              {showCeoPortal && (
-                <CeoPortal 
-                  onClose={() => setShowCeoPortal(false)} 
-                  adminStats={adminStats}
-                />
-              )}
-
               {showServiceCorps && (
                 <motion.div 
                   initial={{ opacity: 0 }}
@@ -5308,6 +5304,14 @@ function AppContent() {
                 onClose={() => setShowIosInstallGuide(false)}
               />
             </AnimatePresence>
+
+            {showCeoPortal && (
+              <CeoPortal 
+                onClose={() => setShowCeoPortal(false)} 
+                adminStats={adminStats}
+                user={user}
+              />
+            )}
 
             {activeHub === 'COMMUNITY_HUBS' && user && (
               <motion.section
