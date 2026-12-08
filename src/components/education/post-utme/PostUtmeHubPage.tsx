@@ -62,6 +62,7 @@ import {
   clearLocalPostUtmePinActivation,
   evaluatePostUtmePinLicense,
   getPostUtmeFreeTestsRemaining,
+  type PostUtmeSubSector,
 } from '../../../utils/postUtmePinActivation';
 import { efadoNexusApi } from '../../../services/efadoNexusApi';
 import {
@@ -139,7 +140,10 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   );
   const [isSyncingVault, setIsSyncingVault] = useState(false);
 
-  const [pinEval, setPinEval] = useState(() => evaluatePostUtmePinLicense());
+  const defaultSubSector: PostUtmeSubSector =
+    initialGroupFilter === 'POLYTECHNIC' ? 'POSTUTME_POLY' : 'POSTUTME_UNI';
+
+  const [pinEval, setPinEval] = useState(() => evaluatePostUtmePinLicense(defaultSubSector));
   const [freeTestsRemaining, setFreeTestsRemaining] = useState(() =>
     getPostUtmeFreeTestsRemaining()
   );
@@ -160,12 +164,22 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
     POLYTECHNIC: initialGroupFilter === 'POLYTECHNIC',
   });
   const [schoolSearch, setSchoolSearch] = useState('');
-  const [selectedSchoolId, setSelectedSchoolId] = useState<string>(POST_UTME_SCHOOLS[0].id);
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string>(() => {
+    if (initialGroupFilter === 'POLYTECHNIC') {
+      return POST_UTME_SCHOOLS.find((s) => s.group === 'POLYTECHNIC')?.id || POST_UTME_SCHOOLS[0].id;
+    }
+    return POST_UTME_SCHOOLS[0].id;
+  });
 
   const selectedSchool = useMemo(
     () => POST_UTME_SCHOOLS.find((s) => s.id === selectedSchoolId) || POST_UTME_SCHOOLS[0],
     [selectedSchoolId]
   );
+
+  const activeSubSector: PostUtmeSubSector =
+    selectedSchool.group === 'POLYTECHNIC' || initialGroupFilter === 'POLYTECHNIC'
+      ? 'POSTUTME_POLY'
+      : 'POSTUTME_UNI';
 
   const [selectedCourseId, setSelectedCourseId] = useState<string>(selectedSchool.courses[0].id);
 
@@ -174,6 +188,10 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
       setSelectedCourseId(selectedSchool.courses[0].id);
     }
   }, [selectedSchool, selectedCourseId]);
+
+  useEffect(() => {
+    setPinEval(evaluatePostUtmePinLicense(activeSubSector));
+  }, [activeSubSector]);
 
   const selectedCourse: PostUtmeCourse = useMemo(
     () =>
@@ -224,10 +242,10 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   const isPostUtmeAdmin = isPostUtmePinAdmin(user);
 
   const refreshPinState = useCallback(() => {
-    setPinEval(evaluatePostUtmePinLicense());
+    setPinEval(evaluatePostUtmePinLicense(activeSubSector));
     setFreeTestsRemaining(getPostUtmeFreeTestsRemaining());
     setSchoolPinRefreshTick((t) => t + 1);
-  }, []);
+  }, [activeSubSector]);
 
   const handleOpenBuyPin = useCallback(
     (pkgId?: string, schoolScope: PostUtmeSchoolScope | null = null) => {
@@ -1030,8 +1048,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                   </p>
                   <p className="text-[11px] font-bold text-emerald-800 mt-0.5">
                     {pinEval.activation?.type === 'CENTRE' ? 'CENTRE PIN' : 'SINGLE PIN'} • All{' '}
-                    {POST_UTME_SCHOOLS.length} Schools Unlocked ({pinEval.daysRemaining} day
-                    {pinEval.daysRemaining === 1 ? '' : 's'} left)
+                    {POST_UTME_SCHOOLS.length} Schools Unlocked ({pinEval.timeRemainingLabel} left)
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1059,7 +1076,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 <div className="rounded-xl bg-amber-100 border border-amber-400 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-amber-950 text-xs font-black">
                   <span className="flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                    Your Post-UTME PIN expires soon. Renew before exam day.
+                    Your Post-UTME PIN expires in {pinEval.timeRemainingLabel}. Renew before exam day.
                   </span>
                   <button
                     type="button"
@@ -1809,6 +1826,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
         }}
         defaultName={user?.displayName || ''}
         schoolScope={enterPinSchoolScope}
+        subSector={activeSubSector}
       />
 
       <PostUtmeBuyNewPinModal
@@ -1822,11 +1840,13 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           setShowEnterPinModal(true);
         }}
         onOpenPaystackBuyPin={() => handleOpenBuyPin(undefined, buyPinModalSchoolScope)}
+        subSector={activeSubSector}
       />
 
       <PostUtmeCentreOwnerDashboardModal
         isOpen={showCentreDashboardModal}
         onClose={() => setShowCentreDashboardModal(false)}
+        subSector={activeSubSector}
       />
     </div>
   );

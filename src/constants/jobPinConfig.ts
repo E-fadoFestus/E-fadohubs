@@ -17,7 +17,7 @@ export interface JobCentrePinPackage {
 }
 
 export const JOB_SINGLE_PIN_PACKAGES: JobSinglePinPackage[] = [
-  { id: 'single_7d', priceNgn: 500, durationDays: 7, label: '7 Days Practice' },
+  { id: 'single_7d', priceNgn: 500, durationDays: 1, label: '1 Day Practice' },
   { id: 'single_30d', priceNgn: 1000, durationDays: 30, label: '30 Days Practice' },
   { id: 'single_60d', priceNgn: 2000, durationDays: 60, label: '60 Days Practice' },
   {
@@ -44,8 +44,14 @@ export const JOB_CENTRE_PIN_PACKAGES: JobCentrePinPackage[] = [
 
 export const JOB_PIN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-export const JOB_PIN_REGEX =
+export const JOB_PRIMARY_PIN_REGEX =
+  /^EFADO-JOB INTERVIEW-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
+export const JOB_LEGACY_PIN_REGEX =
   /^EFADO-JOB-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
+export const JOB_PIN_REGEX =
+  /^EFADO-(JOB INTERVIEW|JOB)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
 export const JOB_PIN_ADMIN_EMAILS = new Set([
   'efado226@gmail.com',
@@ -65,11 +71,17 @@ export function isJobPinAdmin(
 export function normalizeJobPin(raw: string): string {
   const cleaned = String(raw || '')
     .toUpperCase()
-    .replace(/[^A-Z0-9-]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[^A-Z0-9-\s]/g, '')
     .trim();
   if (JOB_PIN_REGEX.test(cleaned)) return cleaned;
 
-  const alnumOnly = cleaned.replace(/-/g, '');
+  const alnumOnly = cleaned.replace(/[\s-]+/g, '');
+  if (alnumOnly.startsWith('EFADOJOBINTERVIEW') && alnumOnly.length === 25) {
+    const p1 = alnumOnly.slice(17, 21);
+    const p2 = alnumOnly.slice(21, 25);
+    return `EFADO-JOB INTERVIEW-${p1}-${p2}`;
+  }
   if (alnumOnly.startsWith('EFADOJOB') && alnumOnly.length === 16) {
     const p1 = alnumOnly.slice(8, 12);
     const p2 = alnumOnly.slice(12, 16);
@@ -91,7 +103,7 @@ export function generateSingleJobPinCodeBrowser(): string {
     seg1 += JOB_PIN_ALPHABET[bytes[i] % JOB_PIN_ALPHABET.length];
     seg2 += JOB_PIN_ALPHABET[bytes[i + 4] % JOB_PIN_ALPHABET.length];
   }
-  return `EFADO-JOB-${seg1}-${seg2}`;
+  return `EFADO-JOB INTERVIEW-${seg1}-${seg2}`;
 }
 
 export interface JobPinRecord {
@@ -116,8 +128,10 @@ export interface JobPinRecord {
   source?: 'ADMIN' | 'PAYSTACK' | 'VOUCHER' | 'BANK_TRANSFER';
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paystackReference?: string | null;
+  studentName?: string | null;
   buyerName?: string | null;
   buyerPhoneMasked?: string | null;
+  buyerPhoneNormalized?: string | null;
   blockedAt?: string | null;
   blockedReason?: string | null;
   vendorId?: string | null;

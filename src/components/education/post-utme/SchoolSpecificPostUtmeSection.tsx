@@ -469,7 +469,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                       {isUnlocked ? (
                         <span className="text-[#1D6B43] flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>{school.shortName} PIN Active ({pinState.daysRemaining}d)</span>
+                          <span>{school.shortName} PIN Active ({pinState.timeRemainingLabel})</span>
                         </span>
                       ) : (
                         <span className="text-amber-700 flex items-center gap-1">
@@ -625,7 +625,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
               <div className="px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-[#1D6B43] text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>
-                  {activeSchool.shortName} PIN Active ({activePinState.daysRemaining}d left)
+                  {activeSchool.shortName} PIN Active ({activePinState.timeRemainingLabel} left)
                 </span>
               </div>
             ) : (
@@ -1330,8 +1330,7 @@ export const SchoolSpecificPostUtmeSection: React.FC<SchoolSpecificPostUtmeSecti
                     </p>
                     <p className="font-bold">PIN: {activePinState.activation?.pin}</p>
                     <p className="font-medium">
-                      Valid until {activePinState.formattedExpiry} ({activePinState.daysRemaining}{' '}
-                      days left)
+                      Valid until {activePinState.formattedExpiry} ({activePinState.timeRemainingLabel} left)
                     </p>
                   </div>
                 ) : (

@@ -101,6 +101,10 @@
       "destination": "/api/class-groups-router?__route=/api/class-groups/:path*"
     },
     {
+      "source": "/api/unified-admin/:path*",
+      "destination": "/api/jamb-pins-router?__route=/api/unified-admin/:path*"
+    },
+    {
       "source": "/api/jamb-admin/:path*",
       "destination": "/api/jamb-pins-router?__route=/api/jamb-admin/:path*"
     },
@@ -131,6 +135,14 @@
     {
       "source": "/api/post-utme-pins/:path*",
       "destination": "/api/post-utme-pins-router?__route=/api/post-utme-pins/:path*"
+    },
+    {
+      "source": "/api/job-admin/:path*",
+      "destination": "/api/job-pins-router?__route=/api/job-admin/:path*"
+    },
+    {
+      "source": "/api/job-pins/:path*",
+      "destination": "/api/job-pins-router?__route=/api/job-pins/:path*"
     },
     {
       "source": "/api/exam-payments/:path*",

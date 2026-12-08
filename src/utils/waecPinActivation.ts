@@ -1,4 +1,5 @@
 import type { WaecPinType } from '../constants/waecPinConfig';
+import { formatRemainingDuration } from '../constants/cbtSectorPinConfig';
 
 const WAEC_DEVICE_ID_LS_KEY = 'efado_waec_device_id';
 const WAEC_PIN_ACTIVATION_LS_KEY = 'efado_waec_pin_activation';
@@ -27,6 +28,9 @@ export interface WaecPinLicenseEvaluation {
   isExpired: boolean;
   isExpiringSoon: boolean;
   daysRemaining: number;
+  hoursRemaining: number;
+  minutesRemaining: number;
+  timeRemainingLabel: string;
   formattedExpiry: string;
   activation: LocalWaecPinActivation | null;
 }
@@ -133,6 +137,9 @@ export function evaluateWaecPinLicense(): WaecPinLicenseEvaluation {
       isExpired: false,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: '',
       formattedExpiry: '',
       activation: null,
     };
@@ -147,6 +154,9 @@ export function evaluateWaecPinLicense(): WaecPinLicenseEvaluation {
       isExpired: true,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: 'Expired',
       formattedExpiry: new Date(activation.expiresAt).toLocaleDateString('en-NG', {
         day: 'numeric',
         month: 'short',
@@ -157,7 +167,7 @@ export function evaluateWaecPinLicense(): WaecPinLicenseEvaluation {
   }
 
   const msLeft = expiresMs - nowMs;
-  const daysRemaining = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
+  const duration = formatRemainingDuration(msLeft);
   const formattedExpiry = new Date(expiresMs).toLocaleDateString('en-NG', {
     day: 'numeric',
     month: 'short',
@@ -168,8 +178,11 @@ export function evaluateWaecPinLicense(): WaecPinLicenseEvaluation {
     hasActivation: true,
     isActive: true,
     isExpired: false,
-    isExpiringSoon: daysRemaining <= 3,
-    daysRemaining,
+    isExpiringSoon: msLeft <= 3 * 86_400_000,
+    daysRemaining: duration.daysRemaining,
+    hoursRemaining: duration.hoursRemaining,
+    minutesRemaining: duration.minutesRemaining,
+    timeRemainingLabel: duration.timeRemainingLabel,
     formattedExpiry,
     activation,
   };

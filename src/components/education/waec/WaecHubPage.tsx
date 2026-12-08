@@ -226,8 +226,7 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
                   </p>
                   <p className="text-[11px] font-bold text-emerald-800 mt-0.5">
                     {pinEval.activation?.type === 'CENTRE' ? 'CENTRE PIN' : 'SINGLE PIN'} • Offline
-                    WAEC Practice Unlocked ({pinEval.daysRemaining} day
-                    {pinEval.daysRemaining === 1 ? '' : 's'} left)
+                    WAEC Practice Unlocked ({pinEval.timeRemainingLabel} left)
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -252,7 +251,7 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
                 <div className="rounded-xl bg-amber-100 border border-amber-400 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-amber-950 text-xs font-black">
                     <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                    <span>Your WAEC PIN will expire in 3 days. Renew to continue practicing.</span>
+                    <span>Your WAEC PIN expires in {pinEval.timeRemainingLabel}. Renew to continue practicing.</span>
                   </div>
                   <button
                     type="button"

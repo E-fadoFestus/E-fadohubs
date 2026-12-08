@@ -874,7 +874,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
                     Active PIN Unlocked: Core CBT + All 3 Phase-1 Job Sectors
                   </p>
                   <p className="text-xs font-medium text-emerald-800 mt-0.5 tabular-nums">
-                    PIN {pinEval.activation.pin} · Expires {pinEval.formattedExpiry} ({pinEval.daysRemaining} days left)
+                    PIN {pinEval.activation.pin} · Expires {pinEval.formattedExpiry} ({pinEval.timeRemainingLabel} left)
                   </p>
                 </div>
               </div>
@@ -898,7 +898,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
                       : 'Free Core CBT Trial Completed — Activate PIN for Full Access'}
                   </p>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    EFADO Job Interview CBT PIN (EFADO-JOB-XXXX-XXXX): Paystack Instant Checkout, Access Bank Transfer Manual PIN, or Voucher / Scratch Card.
+                    EFADO Job CBT PIN (EFADO-JOB INTERVIEW-XXXX-XXXX): Paystack Instant Checkout, Access Bank Transfer Manual PIN, or Voucher / Scratch Card.
                   </p>
                 </div>
               </div>

@@ -701,7 +701,7 @@ export const WaecBuyPinPage: React.FC<WaecBuyPinPageProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-black text-[#0A1D4E]">
-                              {pkg.id === 'single_season' ? 'Full Season Until WAEC' : `${pkg.durationDays} Days`}
+                              {pkg.id === 'single_season' ? 'Full Season Until WAEC' : pkg.durationDays === 1 ? '1 Day' : `${pkg.durationDays} Days`}
                             </span>
                             <span className="text-base font-black text-[#0A4D2E]">
                               ₦{pkg.priceNgn.toLocaleString()}

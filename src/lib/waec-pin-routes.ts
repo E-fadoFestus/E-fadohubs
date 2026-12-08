@@ -11,6 +11,8 @@ import {
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
   checkCrossSectorPinFormat,
+  doesBackendNameMatchRecord,
+  doesBackendPhoneMatchRecord,
   findForeignSectorPinInCollections,
   verifyPinRecordSector,
 } from './cbt-sector-pin-helper.js';
@@ -127,7 +129,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
         if (foreign.found) {
           return res.status(403).json({ ok: false, message: foreign.message });
         }
-        return res.status(404).json({ ok: false, message: 'Invalid WAEC PIN. Check and try again.' });
+        return res.status(404).json({ ok: false, message: 'PIN not found' });
       }
       const prePin = prePinSnap.data() as WaecPinRecord;
 
@@ -137,15 +139,18 @@ export function registerWaecPinRoutes(app: express.Application): void {
       }
 
       if (prePin.status === 'BLOCKED') {
-        return res.status(403).json({ ok: false, message: 'This WAEC PIN has been blocked by Admin.' });
+        return res.status(403).json({ ok: false, message: 'This PIN has been deactivated by Admin.' });
       }
 
       const nowMs = Date.now();
       if (prePin.expiresAt && nowMs >= new Date(prePin.expiresAt).getTime()) {
-        return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
+        return res.status(403).json({ ok: false, message: 'PIN expired - Buy New PIN' });
       }
       if (prePin.status === 'EXPIRED') {
-        return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
+        return res.status(403).json({ ok: false, message: 'PIN expired - Buy New PIN' });
+      }
+      if (!doesBackendNameMatchRecord(name, prePin) || !doesBackendPhoneMatchRecord(phoneRaw, prePin)) {
+        return res.status(403).json({ ok: false, message: 'Name/Phone does not match' });
       }
 
       if (prePin.type === 'CENTRE') {
@@ -156,7 +161,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
             return res.status(403).json({ ok: false, message: 'This student has been blocked by Admin.' });
           }
           if (existingStudent.expiresAt && nowMs >= new Date(existingStudent.expiresAt).getTime()) {
-            return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
+            return res.status(403).json({ ok: false, message: 'PIN expired - Buy New PIN' });
           }
           const expiresAt =
             existingStudent.expiresAt ||
@@ -186,7 +191,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
       const txResult = await db.runTransaction(async (tx: any) => {
         const pinSnap = await tx.get(pinRef);
         if (!docExists(pinSnap)) {
-          throw new WaecPinVerificationError(404, 'Invalid WAEC PIN. Check and try again.');
+          throw new WaecPinVerificationError(404, 'PIN not found');
         }
 
         const blockedSnap = await tx.get(blockedDeviceRef).catch(() => null);
@@ -204,24 +209,62 @@ export function registerWaecPinRoutes(app: express.Application): void {
         const txNowIso = new Date(txNowMs).toISOString();
 
         if (pinData.status === 'BLOCKED') {
-          throw new WaecPinVerificationError(403, 'This WAEC PIN has been blocked by Admin.');
+          throw new WaecPinVerificationError(403, 'This PIN has been deactivated by Admin.');
         }
         if (pinData.status === 'EXPIRED') {
-          throw new WaecPinVerificationError(403, 'This PIN has expired. Buy new PIN.');
+          throw new WaecPinVerificationError(403, 'PIN expired - Buy New PIN');
         }
         if (pinData.expiresAt && txNowMs >= new Date(pinData.expiresAt).getTime()) {
-          throw new WaecPinVerificationError(403, 'This PIN has expired. Buy new PIN.');
+          throw new WaecPinVerificationError(403, 'PIN expired - Buy New PIN');
+        }
+        if (!doesBackendNameMatchRecord(name, pinData) || !doesBackendPhoneMatchRecord(phoneRaw, pinData)) {
+          throw new WaecPinVerificationError(403, 'Name/Phone does not match');
         }
 
         if (pinData.type === 'SINGLE') {
-          if (pinData.isUsed === true || pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
-            if (pinData.deviceId && pinData.deviceId !== deviceId) {
-              throw new WaecPinVerificationError(403, 'This PIN is already used on another device.');
+          if (pinData.status === 'ACTIVE' && Boolean(pinData.deviceId) && pinData.deviceId === deviceId) {
+            const existingStudentSnap = await tx.get(studentRef).catch(() => null);
+            const fallbackActivatedAt = pinData.activatedAt || txNowIso;
+            const fallbackExpiresAt =
+              pinData.expiresAt || new Date(txNowMs + Number(pinData.durationDays || 1) * 86_400_000).toISOString();
+            if (docExists(existingStudentSnap)) {
+              const prevStudent = existingStudentSnap.data() as WaecPinStudentRecord;
+              if (prevStudent.blocked) {
+                throw new WaecPinVerificationError(403, 'This student has been blocked by Admin.');
+              }
+              return { updatedPin: pinData, studentRecord: prevStudent };
             }
-            throw new WaecPinVerificationError(403, 'This PIN has been used.');
+            return {
+              updatedPin: pinData,
+              studentRecord: {
+                id: studentDocId,
+                pinCode: pin,
+                pinType: 'SINGLE' as const,
+                studentName: pinData.activatedByName || name,
+                studentPhoneMasked: pinData.activatedByPhoneMasked || maskedPhone,
+                deviceId,
+                slotNumber: 1,
+                activatedAt: fallbackActivatedAt,
+                expiresAt: fallbackExpiresAt,
+              },
+            };
           }
 
-          const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 30) * 86_400_000).toISOString();
+          const isUnclaimedAdminActive =
+            pinData.status === 'ACTIVE' &&
+            pinData.isUsed !== true &&
+            Number(pinData.usedCount || 0) === 0 &&
+            !pinData.deviceId;
+          const isClaimable = pinData.status === 'UNUSED' || isUnclaimedAdminActive;
+
+          if (pinData.isUsed === true || !isClaimable || Number(pinData.usedCount || 0) > 0 || Boolean(pinData.deviceId)) {
+            if (pinData.deviceId && pinData.deviceId !== deviceId) {
+              throw new WaecPinVerificationError(403, 'PIN already used on another device');
+            }
+            throw new WaecPinVerificationError(403, 'PIN already used');
+          }
+
+          const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 1) * 86_400_000).toISOString();
           const updatedPin: WaecPinRecord = {
             ...pinData,
             pinCode: pin,
@@ -1987,7 +2030,15 @@ export function registerWaecPinRoutes(app: express.Application): void {
         pinType === 'SINGLE' ? 1 : Math.max(1, Math.min(5000, Math.round(Number(req.body?.maxStudents) || 10)));
       const durationLabel =
         String(req.body?.durationLabel || '').trim().slice(0, 120) ||
-        (pinType === 'SINGLE' ? `${durationDays} Days Practice` : `${maxStudents} Students`);
+        (pinType === 'SINGLE'
+          ? durationDays === 1
+            ? '1 Day Practice'
+            : `${durationDays} Days Practice`
+          : `${maxStudents} Students`);
+      const studentName = String(req.body?.studentName || req.body?.name || '').trim().slice(0, 120) || null;
+      const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
+      const phoneNormalized = phoneRaw ? normalizeWaecNigerianPhoneDigits(phoneRaw) : null;
+      const phoneMasked = phoneRaw ? maskPhoneNumber(phoneRaw) : null;
 
       const db = getServerDb();
       const nowIso = new Date().toISOString();
@@ -2009,7 +2060,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
           durationLabel,
           maxStudents,
           usedCount: 0,
-          status: 'UNUSED',
+          status: 'ACTIVE',
           deviceId: null,
           activatedByName: null,
           activatedByPhoneMasked: null,
@@ -2020,8 +2071,10 @@ export function registerWaecPinRoutes(app: express.Application): void {
           source: 'ADMIN',
           paymentStatus: 'ADMIN_BATCH',
           paystackReference: null,
-          buyerName: null,
-          buyerPhoneMasked: null,
+          studentName,
+          buyerName: studentName,
+          buyerPhoneNormalized: phoneNormalized || null,
+          buyerPhoneMasked: phoneMasked,
         });
       }
 
@@ -2047,7 +2100,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
     }
   });
 
-  // 17. Block / Unblock / Delete UNUSED WAEC PIN
+  // 17. Block / Unblock / Delete UNUSED or Unclaimed ACTIVE WAEC PIN
   app.post('/api/waec-admin/pins/block', async (req: express.Request, res: express.Response) => {
     setAdminCorsHeaders(req, res);
     const session = verifyWaecAdminRequestSession(req, true);
@@ -2100,11 +2153,7 @@ export function registerWaecPinRoutes(app: express.Application): void {
       }
       const rec = snap.data() as WaecPinRecord;
       const isExpired = Boolean(rec.expiresAt && Date.now() >= new Date(rec.expiresAt).getTime());
-      const restoredStatus: WaecPinStatus = isExpired
-        ? 'EXPIRED'
-        : Number(rec.usedCount || 0) > 0 || rec.activatedAt
-          ? 'ACTIVE'
-          : 'UNUSED';
+      const restoredStatus: WaecPinStatus = isExpired ? 'EXPIRED' : 'ACTIVE';
 
       await pinRef.update({
         status: restoredStatus,
@@ -2138,8 +2187,8 @@ export function registerWaecPinRoutes(app: express.Application): void {
         return res.status(404).json({ ok: false, message: 'WAEC PIN not found.' });
       }
       const rec = snap.data() as WaecPinRecord;
-      if (rec.status !== 'UNUSED' || Number(rec.usedCount || 0) > 0) {
-        return res.status(400).json({ ok: false, message: 'Only UNUSED WAEC PINs can be deleted.' });
+      if ((rec.status !== 'UNUSED' && rec.status !== 'ACTIVE') || Number(rec.usedCount || 0) > 0 || rec.isUsed) {
+        return res.status(400).json({ ok: false, message: 'Only unused WAEC PINs can be deleted.' });
       }
       await pinRef.delete();
       return res.json({ ok: true, pin });

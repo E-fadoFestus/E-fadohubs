@@ -10,6 +10,7 @@ import {
   saveLocalPostUtmePinActivation,
   saveSchoolPostUtmePinActivation,
   type LocalPostUtmePinActivation,
+  type PostUtmeSubSector,
 } from '../../../utils/postUtmePinActivation';
 
 export type PostUtmeSchoolScope = SectorSchoolScope;
@@ -24,18 +25,22 @@ interface PostUtmeEnterPinModalProps {
   initialName?: string;
   initialPhone?: string;
   schoolScope?: PostUtmeSchoolScope | null;
+  subSector?: PostUtmeSubSector;
 }
 
-export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = (props) => (
+export const PostUtmeEnterPinModal: React.FC<PostUtmeEnterPinModalProps> = ({
+  subSector = 'POSTUTME_UNI',
+  ...props
+}) => (
   <SharedEnterPinModal
     {...props}
-    sectorCode="POSTUTME"
+    sectorCode={subSector}
     getDeviceId={getOrCreatePostUtmeDeviceId}
     saveLocalActivation={(activation, scope) => {
       if (scope?.id) {
-        saveSchoolPostUtmePinActivation(scope.id, activation);
+        saveSchoolPostUtmePinActivation(scope.id, { ...activation, subSector });
       } else {
-        saveLocalPostUtmePinActivation(activation);
+        saveLocalPostUtmePinActivation(activation, subSector);
       }
     }}
   />
@@ -46,17 +51,22 @@ interface PostUtmeBuyNewPinModalProps {
   onClose: () => void;
   onOpenEnterPin: () => void;
   onOpenPaystackBuyPin?: () => void;
+  subSector?: PostUtmeSubSector;
 }
 
-export const PostUtmeBuyNewPinModal: React.FC<PostUtmeBuyNewPinModalProps> = (props) => (
-  <SharedBuyNewPinModal {...props} sectorCode="POSTUTME" />
-);
+export const PostUtmeBuyNewPinModal: React.FC<PostUtmeBuyNewPinModalProps> = ({
+  subSector = 'POSTUTME_UNI',
+  ...props
+}) => <SharedBuyNewPinModal {...props} sectorCode={subSector} />;
 
 interface PostUtmeCentreOwnerDashboardModalProps {
   isOpen: boolean;
   onClose: () => void;
+  subSector?: PostUtmeSubSector;
 }
 
-export const PostUtmeCentreOwnerDashboardModal: React.FC<PostUtmeCentreOwnerDashboardModalProps> = (
-  props
-) => <SharedCentreOwnerDashboardModal {...props} sectorCode="POSTUTME" />;
+export const PostUtmeCentreOwnerDashboardModal: React.FC<PostUtmeCentreOwnerDashboardModalProps> = ({
+  subSector = 'POSTUTME_UNI',
+  ...props
+}) => <SharedCentreOwnerDashboardModal {...props} sectorCode={subSector} />;
+

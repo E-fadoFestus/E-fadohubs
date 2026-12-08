@@ -745,7 +745,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-black text-[#0A1D4E] flex items-center gap-1.5">
                               {pkg.isBundle && <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
-                              {pkg.id.includes('season') ? '12 Months of POST UTME Mock / Practice' : `${pkg.durationDays} Days`}
+                              {pkg.id.includes('season') ? '12 Months of POST UTME Mock / Practice' : pkg.durationDays === 1 ? '1 Day' : `${pkg.durationDays} Days`}
                             </span>
                             <div className="text-right">
                               {pkg.originalPriceNgn && (

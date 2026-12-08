@@ -699,7 +699,7 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-black text-[#0A1D4E]">
-                              {pkg.id === 'single_season' ? '12 Months Access' : `${pkg.durationDays} Days`}
+                              {pkg.id === 'single_season' ? '12 Months Access' : pkg.durationDays === 1 ? '1 Day' : `${pkg.durationDays} Days`}
                             </span>
                             <span className="text-base font-black text-[#0A4D2E]">
                               ₦{pkg.priceNgn.toLocaleString()}

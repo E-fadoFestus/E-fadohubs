@@ -17,7 +17,7 @@ export interface NecoCentrePinPackage {
 }
 
 export const NECO_SINGLE_PIN_PACKAGES: NecoSinglePinPackage[] = [
-  { id: 'single_7d', priceNgn: 500, durationDays: 7, label: '7 Days Practice' },
+  { id: 'single_7d', priceNgn: 500, durationDays: 1, label: '1 Day Practice' },
   { id: 'single_30d', priceNgn: 1000, durationDays: 30, label: '30 Days Practice' },
   { id: 'single_60d', priceNgn: 2000, durationDays: 60, label: '60 Days Practice' },
   {
@@ -117,8 +117,10 @@ export interface NecoPinRecord {
   source?: 'ADMIN' | 'PAYSTACK';
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paystackReference?: string | null;
+  studentName?: string | null;
   buyerName?: string | null;
   buyerPhoneMasked?: string | null;
+  buyerPhoneNormalized?: string | null;
   blockedAt?: string | null;
   blockedReason?: string | null;
   vendorId?: string | null;

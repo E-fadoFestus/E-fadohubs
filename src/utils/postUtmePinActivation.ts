@@ -1,7 +1,10 @@
 import type { PostUtmePinType } from '../constants/postUtmePinConfig';
+import { formatRemainingDuration } from '../constants/cbtSectorPinConfig';
 
 const POST_UTME_DEVICE_ID_LS_KEY = 'efado_post_utme_device_id';
 const POST_UTME_PIN_ACTIVATION_LS_KEY = 'efado_post_utme_pin_activation';
+const POST_UTME_UNI_PIN_ACTIVATION_LS_KEY = 'efado_post_utme_pin_activation_UNI';
+const POST_UTME_POLY_PIN_ACTIVATION_LS_KEY = 'efado_post_utme_pin_activation_POLY';
 const POST_UTME_FREE_TRIAL_USED_LS_KEY = 'efado_post_utme_free_trial_tests_used';
 const POST_UTME_IDB_NAME = 'efado_post_utme_cbt_offline_db';
 const POST_UTME_IDB_STORE_META = 'metadata';
@@ -9,6 +12,8 @@ const POST_UTME_IDB_STORE_META = 'metadata';
 const POST_UTME_SCHOOL_PIN_MAP_LS_KEY = 'efado_post_utme_school_pin_activations';
 
 export const POST_UTME_FREE_TRIAL_TEST_LIMIT = 1;
+
+export type PostUtmeSubSector = 'POSTUTME_UNI' | 'POSTUTME_POLY';
 
 export interface LocalPostUtmePinActivation {
   pin: string;
@@ -21,6 +26,7 @@ export interface LocalPostUtmePinActivation {
   activatedAt: string;
   expiresAt: string;
   verifiedOnlineAt: string;
+  subSector?: PostUtmeSubSector | null;
   schoolId?: string | null;
   schoolName?: string | null;
 }
@@ -31,6 +37,9 @@ export interface PostUtmePinLicenseEvaluation {
   isExpired: boolean;
   isExpiringSoon: boolean;
   daysRemaining: number;
+  hoursRemaining: number;
+  minutesRemaining: number;
+  timeRemainingLabel: string;
   formattedExpiry: string;
   activation: LocalPostUtmePinActivation | null;
 }
@@ -95,30 +104,98 @@ export function getOrCreatePostUtmeDeviceId(): string {
   return newId;
 }
 
-export function saveLocalPostUtmePinActivation(activation: LocalPostUtmePinActivation): void {
+export function detectSubSectorFromActivation(
+  activation: LocalPostUtmePinActivation | null
+): PostUtmeSubSector | null {
+  if (!activation) return null;
+  if (activation.subSector === 'POSTUTME_UNI' || activation.subSector === 'POSTUTME_POLY') {
+    return activation.subSector;
+  }
+  const upperPin = String(activation.pin || '').toUpperCase();
+  if (upperPin.startsWith('EFADO-PUTME-UNI-')) return 'POSTUTME_UNI';
+  if (upperPin.startsWith('EFADO-PUTME-POLY-')) return 'POSTUTME_POLY';
+  return null;
+}
+
+export function saveLocalPostUtmePinActivation(
+  activation: LocalPostUtmePinActivation,
+  subSector?: PostUtmeSubSector | null
+): void {
+  const resolvedSub = subSector || detectSubSectorFromActivation(activation);
+  const enriched: LocalPostUtmePinActivation = resolvedSub
+    ? { ...activation, subSector: resolvedSub }
+    : activation;
   try {
-    localStorage.setItem(POST_UTME_PIN_ACTIVATION_LS_KEY, JSON.stringify(activation));
+    localStorage.setItem(POST_UTME_PIN_ACTIVATION_LS_KEY, JSON.stringify(enriched));
+    if (resolvedSub === 'POSTUTME_UNI') {
+      localStorage.setItem(POST_UTME_UNI_PIN_ACTIVATION_LS_KEY, JSON.stringify(enriched));
+    } else if (resolvedSub === 'POSTUTME_POLY') {
+      localStorage.setItem(POST_UTME_POLY_PIN_ACTIVATION_LS_KEY, JSON.stringify(enriched));
+    }
   } catch {
     // ignore
   }
-  writeMetaToIdb('pin_activation', activation);
+  writeMetaToIdb(
+    resolvedSub === 'POSTUTME_UNI'
+      ? 'pin_activation_uni'
+      : resolvedSub === 'POSTUTME_POLY'
+        ? 'pin_activation_poly'
+        : 'pin_activation',
+    enriched
+  );
 }
 
-export function clearLocalPostUtmePinActivation(): void {
+export function clearLocalPostUtmePinActivation(subSector?: PostUtmeSubSector): void {
   try {
-    localStorage.removeItem(POST_UTME_PIN_ACTIVATION_LS_KEY);
+    if (!subSector) {
+      localStorage.removeItem(POST_UTME_PIN_ACTIVATION_LS_KEY);
+      localStorage.removeItem(POST_UTME_UNI_PIN_ACTIVATION_LS_KEY);
+      localStorage.removeItem(POST_UTME_POLY_PIN_ACTIVATION_LS_KEY);
+    } else if (subSector === 'POSTUTME_UNI') {
+      localStorage.removeItem(POST_UTME_UNI_PIN_ACTIVATION_LS_KEY);
+    } else if (subSector === 'POSTUTME_POLY') {
+      localStorage.removeItem(POST_UTME_POLY_PIN_ACTIVATION_LS_KEY);
+    }
   } catch {
     // ignore
   }
   writeMetaToIdb('pin_activation', null);
 }
 
-export function readLocalPostUtmePinActivation(): LocalPostUtmePinActivation | null {
+export function readLocalPostUtmePinActivation(
+  subSector?: PostUtmeSubSector
+): LocalPostUtmePinActivation | null {
   try {
+    const currentDeviceId = getOrCreatePostUtmeDeviceId();
+    if (subSector) {
+      const scopedKey =
+        subSector === 'POSTUTME_POLY'
+          ? POST_UTME_POLY_PIN_ACTIVATION_LS_KEY
+          : POST_UTME_UNI_PIN_ACTIVATION_LS_KEY;
+      const scopedRaw = localStorage.getItem(scopedKey);
+      if (scopedRaw) {
+        const parsed = JSON.parse(scopedRaw) as LocalPostUtmePinActivation;
+        if (parsed && parsed.pin && parsed.expiresAt && parsed.deviceId === currentDeviceId) {
+          return parsed;
+        }
+      }
+      // Fallback to shared key ONLY if it belongs to same subSector or is an unscoped legacy PIN
+      const raw = localStorage.getItem(POST_UTME_PIN_ACTIVATION_LS_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LocalPostUtmePinActivation;
+      if (!parsed || !parsed.pin || !parsed.expiresAt || parsed.deviceId !== currentDeviceId) {
+        return null;
+      }
+      const detected = detectSubSectorFromActivation(parsed);
+      if (detected && detected !== subSector) {
+        return null;
+      }
+      return parsed;
+    }
+
     const raw = localStorage.getItem(POST_UTME_PIN_ACTIVATION_LS_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalPostUtmePinActivation;
-    const currentDeviceId = getOrCreatePostUtmeDeviceId();
     if (!parsed || !parsed.pin || !parsed.expiresAt || parsed.deviceId !== currentDeviceId) {
       return null;
     }
@@ -128,8 +205,10 @@ export function readLocalPostUtmePinActivation(): LocalPostUtmePinActivation | n
   }
 }
 
-export function evaluatePostUtmePinLicense(): PostUtmePinLicenseEvaluation {
-  const activation = readLocalPostUtmePinActivation();
+export function evaluatePostUtmePinLicense(
+  subSector?: PostUtmeSubSector
+): PostUtmePinLicenseEvaluation {
+  const activation = readLocalPostUtmePinActivation(subSector);
   if (!activation) {
     return {
       hasActivation: false,
@@ -137,6 +216,9 @@ export function evaluatePostUtmePinLicense(): PostUtmePinLicenseEvaluation {
       isExpired: false,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: '',
       formattedExpiry: '',
       activation: null,
     };
@@ -151,6 +233,9 @@ export function evaluatePostUtmePinLicense(): PostUtmePinLicenseEvaluation {
       isExpired: true,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: 'Expired',
       formattedExpiry: new Date(activation.expiresAt).toLocaleDateString('en-NG', {
         day: 'numeric',
         month: 'short',
@@ -161,7 +246,7 @@ export function evaluatePostUtmePinLicense(): PostUtmePinLicenseEvaluation {
   }
 
   const msLeft = expiresMs - nowMs;
-  const daysRemaining = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
+  const duration = formatRemainingDuration(msLeft);
   const formattedExpiry = new Date(expiresMs).toLocaleDateString('en-NG', {
     day: 'numeric',
     month: 'short',
@@ -172,8 +257,11 @@ export function evaluatePostUtmePinLicense(): PostUtmePinLicenseEvaluation {
     hasActivation: true,
     isActive: true,
     isExpired: false,
-    isExpiringSoon: daysRemaining <= 3,
-    daysRemaining,
+    isExpiringSoon: msLeft <= 3 * 86_400_000,
+    daysRemaining: duration.daysRemaining,
+    hoursRemaining: duration.hoursRemaining,
+    minutesRemaining: duration.minutesRemaining,
+    timeRemainingLabel: duration.timeRemainingLabel,
     formattedExpiry,
     activation,
   };
@@ -248,6 +336,9 @@ export function evaluatePostUtmePinLicenseForSchool(schoolId: string): PostUtmeP
       isExpired: false,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: '',
       formattedExpiry: '',
       activation: null,
     };
@@ -262,6 +353,9 @@ export function evaluatePostUtmePinLicenseForSchool(schoolId: string): PostUtmeP
       isExpired: true,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: 'Expired',
       formattedExpiry: new Date(activation.expiresAt).toLocaleDateString('en-NG', {
         day: 'numeric',
         month: 'short',
@@ -272,7 +366,7 @@ export function evaluatePostUtmePinLicenseForSchool(schoolId: string): PostUtmeP
   }
 
   const msLeft = expiresMs - nowMs;
-  const daysRemaining = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
+  const duration = formatRemainingDuration(msLeft);
   const formattedExpiry = new Date(expiresMs).toLocaleDateString('en-NG', {
     day: 'numeric',
     month: 'short',
@@ -283,8 +377,11 @@ export function evaluatePostUtmePinLicenseForSchool(schoolId: string): PostUtmeP
     hasActivation: true,
     isActive: true,
     isExpired: false,
-    isExpiringSoon: daysRemaining <= 3,
-    daysRemaining,
+    isExpiringSoon: msLeft <= 3 * 86_400_000,
+    daysRemaining: duration.daysRemaining,
+    hoursRemaining: duration.hoursRemaining,
+    minutesRemaining: duration.minutesRemaining,
+    timeRemainingLabel: duration.timeRemainingLabel,
     formattedExpiry,
     activation,
   };

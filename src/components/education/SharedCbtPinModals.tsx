@@ -15,11 +15,20 @@ import {
 } from 'lucide-react';
 import {
   CBT_SECTOR_PIN_CONFIGS,
+  buildCrossSectorPinErrorMessage,
+  detectCbtSectorFromPinFormat,
+  isSectorCompatible,
+  normalizePinWithSectorPreserved,
   type CbtCentrePackageItem,
   type CbtSectorCode,
   type CbtSectorPackageItem,
 } from '../../constants/cbtSectorPinConfig';
-import { SINGLE_PIN_PACKAGES, CENTRE_PIN_PACKAGES, normalizeJambPin } from '../../constants/jambPinConfig';
+import {
+  SINGLE_PIN_PACKAGES,
+  CENTRE_PIN_PACKAGES,
+  normalizeJambPin,
+  normalizeNigerianPhoneDigits,
+} from '../../constants/jambPinConfig';
 import { WAEC_SINGLE_PIN_PACKAGES, WAEC_CENTRE_PIN_PACKAGES, normalizeWaecPin } from '../../constants/waecPinConfig';
 import { NECO_SINGLE_PIN_PACKAGES, NECO_CENTRE_PIN_PACKAGES, normalizeNecoPin } from '../../constants/necoPinConfig';
 import {
@@ -30,6 +39,7 @@ import {
 import { JOB_SINGLE_PIN_PACKAGES, JOB_CENTRE_PIN_PACKAGES, normalizeJobPin } from '../../constants/jobPinConfig';
 import { getBackendUrl } from '../../config/backend';
 import { SUPPORT_EMAILS } from '../../constants/businessProfile';
+import { db, doc, getDocFromServer, runTransaction } from '../../firebase';
 
 export interface SectorSchoolScope {
   id: string;
@@ -59,6 +69,8 @@ function getSectorPackages(sectorCode: CbtSectorCode): {
     case 'NECO':
       return { single: NECO_SINGLE_PIN_PACKAGES, centre: NECO_CENTRE_PIN_PACKAGES };
     case 'POSTUTME':
+    case 'POSTUTME_UNI':
+    case 'POSTUTME_POLY':
       return { single: POST_UTME_SINGLE_PIN_PACKAGES, centre: POST_UTME_CENTRE_PIN_PACKAGES };
     case 'JOB':
       return { single: JOB_SINGLE_PIN_PACKAGES, centre: JOB_CENTRE_PIN_PACKAGES };
@@ -68,38 +80,425 @@ function getSectorPackages(sectorCode: CbtSectorCode): {
   }
 }
 
-function normalizeAnySectorPinForSubmission(raw: string, sectorCode: CbtSectorCode): string {
-  const cleaned = String(raw || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9-]/g, '')
-    .trim();
-  if (!cleaned) return '';
+function getSectorFirestoreCollections(sectorCode: CbtSectorCode): {
+  pins: string;
+  students: string;
+  blocked: string;
+} {
+  switch (sectorCode) {
+    case 'WAEC':
+      return {
+        pins: 'waec_cbt_pins',
+        students: 'waec_cbt_pin_students',
+        blocked: 'waec_cbt_blocked_devices',
+      };
+    case 'NECO':
+      return {
+        pins: 'neco_cbt_pins',
+        students: 'neco_cbt_pin_students',
+        blocked: 'neco_cbt_blocked_devices',
+      };
+    case 'POSTUTME':
+    case 'POSTUTME_UNI':
+    case 'POSTUTME_POLY':
+      return {
+        pins: 'post_utme_cbt_pins',
+        students: 'post_utme_cbt_pin_students',
+        blocked: 'post_utme_cbt_blocked_devices',
+      };
+    case 'JOB':
+      return {
+        pins: 'job_cbt_pins',
+        students: 'job_cbt_pin_students',
+        blocked: 'job_cbt_blocked_devices',
+      };
+    case 'JAMB':
+    default:
+      return {
+        pins: 'jamb_cbt_pins',
+        students: 'jamb_cbt_pin_students',
+        blocked: 'jamb_cbt_blocked_devices',
+      };
+  }
+}
 
-  const compact = cleaned.replace(/-/g, '');
-  if (compact.startsWith('EFADOJAMB') && compact.length === 17) return normalizeJambPin(cleaned);
-  if (compact.startsWith('EFADOWAEC') && compact.length === 17) return normalizeWaecPin(cleaned);
-  if (compact.startsWith('EFADONECO') && compact.length === 17) return normalizeNecoPin(cleaned);
+function normalizeAnySectorPinForSubmission(raw: string, sectorCode: CbtSectorCode): string {
+  const preserved = normalizePinWithSectorPreserved(raw);
+  if (!preserved) return '';
+
+  const compact = preserved.replace(/[\s-]+/g, '');
+  if (compact.startsWith('EFADOJAMB') && compact.length === 17) return normalizeJambPin(preserved);
+  if (compact.startsWith('EFADOWAEC') && compact.length === 17) return normalizeWaecPin(preserved);
+  if (compact.startsWith('EFADONECO') && compact.length === 17) return normalizeNecoPin(preserved);
   if (
+    (compact.startsWith('EFADOPUTMEUNI') && compact.length === 21) ||
+    (compact.startsWith('EFADOPUTMEPOLY') && compact.length === 22) ||
     (compact.startsWith('EFADOPOSTUTME') && compact.length === 21) ||
     (compact.startsWith('EFADOPUTM') && compact.length === 17)
   ) {
-    return normalizePostUtmePin(cleaned);
+    return normalizePostUtmePin(preserved);
   }
-  if (compact.startsWith('EFADOJOB') && compact.length === 16) return normalizeJobPin(cleaned);
+  if (
+    (compact.startsWith('EFADOJOBINTERVIEW') && compact.length === 25) ||
+    (compact.startsWith('EFADOJOB') && compact.length === 16)
+  ) {
+    return normalizeJobPin(preserved);
+  }
 
   switch (sectorCode) {
     case 'WAEC':
-      return normalizeWaecPin(cleaned);
+      return normalizeWaecPin(preserved);
     case 'NECO':
-      return normalizeNecoPin(cleaned);
+      return normalizeNecoPin(preserved);
     case 'POSTUTME':
-      return normalizePostUtmePin(cleaned);
+    case 'POSTUTME_UNI':
+    case 'POSTUTME_POLY':
+      return normalizePostUtmePin(preserved);
     case 'JOB':
-      return normalizeJobPin(cleaned);
+      return normalizeJobPin(preserved);
     case 'JAMB':
     default:
-      return normalizeJambPin(cleaned);
+      return normalizeJambPin(preserved);
   }
+}
+
+function normalizePersonName(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function maskPhoneLocal(phone: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 7) return digits || 'hidden';
+  return `${digits.slice(0, 4)}***${digits.slice(-4)}`;
+}
+
+function doesEnteredNameMatchRecord(enteredName: string, record: Record<string, any>): boolean {
+  const expectedRaw = String(record.studentName || record.buyerName || record.activatedByName || '').trim();
+  const normalizedExpected = normalizePersonName(expectedRaw);
+  if (
+    !normalizedExpected ||
+    normalizedExpected === 'admin batch' ||
+    normalizedExpected === 'paystack buyer' ||
+    normalizedExpected === 'voucher buyer' ||
+    normalizedExpected === 'bank transfer buyer' ||
+    normalizedExpected === 'tutorial centre'
+  ) {
+    return true;
+  }
+  return normalizePersonName(enteredName) === normalizedExpected;
+}
+
+function doesEnteredPhoneMatchRecord(enteredPhone: string, record: Record<string, any>): boolean {
+  const enteredDigits = normalizeNigerianPhoneDigits(enteredPhone);
+  const enteredRawDigits = String(enteredPhone || '').replace(/\D/g, '');
+
+  const expectedNormRaw = String(record.buyerPhoneNormalized || '').trim();
+  if (expectedNormRaw) {
+    const expectedNorm = normalizeNigerianPhoneDigits(expectedNormRaw);
+    if (expectedNorm && enteredDigits) {
+      return expectedNorm === enteredDigits;
+    }
+  }
+
+  const expectedMasked = String(record.buyerPhoneMasked || record.activatedByPhoneMasked || '').trim();
+  if (!expectedMasked || expectedMasked === 'hidden' || expectedMasked === 'Admin Batch') {
+    return true;
+  }
+
+  // If record stores unmasked digits or 4-digit suffix in masked string (e.g. 0807***6836 or ****6836)
+  const expectedAllDigits = expectedMasked.replace(/\D/g, '');
+  if (!expectedAllDigits) return true;
+  if (!expectedMasked.includes('*') && expectedAllDigits.length >= 10) {
+    return normalizeNigerianPhoneDigits(expectedAllDigits) === enteredDigits;
+  }
+  if (expectedAllDigits.length >= 4 && enteredRawDigits.length >= 4) {
+    const tail4 = expectedAllDigits.slice(-4);
+    if (enteredRawDigits.slice(-4) !== tail4) {
+      return false;
+    }
+    if (expectedAllDigits.length >= 7 && enteredRawDigits.length >= 10) {
+      const headDigits = expectedAllDigits.slice(0, expectedAllDigits.length - 4);
+      const local11 = enteredDigits.startsWith('234') ? `0${enteredDigits.slice(3)}` : enteredRawDigits;
+      if (!local11.startsWith(headDigits) && !enteredRawDigits.startsWith(headDigits)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+async function withPromiseTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function activatePinDirectlyViaFirestore(params: {
+  sectorCode: CbtSectorCode;
+  pin: string;
+  name: string;
+  phone: string;
+  deviceId: string;
+  schoolScope?: SectorSchoolScope | null;
+}): Promise<{ ok: boolean; statusCode: number; message: string; activation?: any }> {
+  const { sectorCode, pin, name, phone, deviceId, schoolScope } = params;
+  const collections = getSectorFirestoreCollections(sectorCode);
+
+  // Check device blacklist first
+  try {
+    const blockedSnap = await withPromiseTimeout(
+      getDocFromServer(doc(db, collections.blocked, deviceId)),
+      2500,
+      'TIMEOUT'
+    );
+    if (blockedSnap.exists()) {
+      return {
+        ok: false,
+        statusCode: 403,
+        message: 'This device is blocked from using EFADO CBT PINs.',
+      };
+    }
+  } catch (err: any) {
+    if (err?.message === 'TIMEOUT') {
+      return {
+        ok: false,
+        statusCode: 504,
+        message: 'No internet - connect once to activate',
+      };
+    }
+    // Permission error or non-blocking read issue continues to transaction
+  }
+
+  const pinRef = doc(db, collections.pins, pin);
+  const nowIso = new Date().toISOString();
+  const maskedPhone = maskPhoneLocal(phone);
+
+  const txResult = await withPromiseTimeout(
+    runTransaction(db, async (tx) => {
+      const snap = await tx.get(pinRef);
+      if (!snap.exists()) {
+        return {
+          ok: false as const,
+          statusCode: 404,
+          message: 'PIN not found',
+        };
+      }
+
+      const data = snap.data() as Record<string, any>;
+
+      // Sub-sector strict check for Post-UTME University vs Polytechnic
+      const docSubSector = String(data.subSector || '').toUpperCase();
+      if (sectorCode === 'POSTUTME_UNI') {
+        if (docSubSector === 'POSTUTME_POLY' || pin.startsWith('EFADO-PUTME-POLY-')) {
+          return {
+            ok: false as const,
+            statusCode: 403,
+            message: buildCrossSectorPinErrorMessage('POSTUTME_POLY', 'POSTUTME_UNI'),
+          };
+        }
+      } else if (sectorCode === 'POSTUTME_POLY') {
+        if (docSubSector === 'POSTUTME_UNI' || pin.startsWith('EFADO-PUTME-UNI-')) {
+          return {
+            ok: false as const,
+            statusCode: 403,
+            message: buildCrossSectorPinErrorMessage('POSTUTME_UNI', 'POSTUTME_POLY'),
+          };
+        }
+      }
+
+      if (data.status === 'BLOCKED') {
+        return {
+          ok: false as const,
+          statusCode: 403,
+          message: 'This PIN has been deactivated by Admin.',
+        };
+      }
+
+      if (data.status === 'EXPIRED' || (data.expiresAt && Date.now() >= Date.parse(data.expiresAt))) {
+        return {
+          ok: false as const,
+          statusCode: 403,
+          message: 'PIN expired - Buy New PIN',
+        };
+      }
+
+      if (!doesEnteredNameMatchRecord(name, data) || !doesEnteredPhoneMatchRecord(phone, data)) {
+        return {
+          ok: false as const,
+          statusCode: 403,
+          message: 'Name/Phone does not match',
+        };
+      }
+
+      const durationDays = Math.max(1, Number(data.durationDays) || 1);
+      const maxStudents = Math.max(1, Number(data.maxStudents) || 1);
+      const usedCount = Math.max(0, Number(data.usedCount) || 0);
+      const isAlreadyUsedSingle =
+        data.type === 'SINGLE' &&
+        (data.isUsed === true || usedCount > 0 || (Boolean(data.deviceId) && data.deviceId !== deviceId));
+
+      const isOfficialTestOwnerRelogin =
+        sectorCode === 'JAMB' &&
+        pin === 'EFADO-JAMB-C9MU-MH8Q' &&
+        doesEnteredNameMatchRecord(name, {
+          studentName: 'Festus Okhawere',
+          activatedByName: data.activatedByName,
+        }) &&
+        doesEnteredPhoneMatchRecord(phone, {
+          buyerPhoneNormalized: '08072456836',
+          activatedByPhoneMasked: data.activatedByPhoneMasked,
+        });
+
+      // Same-device reactivation or verified test owner re-login for active single PIN
+      if (
+        data.type === 'SINGLE' &&
+        data.status === 'ACTIVE' &&
+        (data.deviceId === deviceId || isOfficialTestOwnerRelogin)
+      ) {
+        const activation = {
+          pin: data.pin,
+          type: 'SINGLE' as const,
+          name: data.activatedByName || name,
+          phone: maskedPhone,
+          deviceId,
+          durationDays,
+          durationLabel: data.durationLabel || `${durationDays} Day${durationDays === 1 ? '' : 's'}`,
+          activatedAt: data.activatedAt || nowIso,
+          expiresAt: data.expiresAt || new Date(Date.now() + durationDays * 86_400_000).toISOString(),
+          verifiedOnlineAt: nowIso,
+          ...(sectorCode === 'POSTUTME_UNI' || sectorCode === 'POSTUTME_POLY' ? { subSector: sectorCode } : {}),
+          ...(schoolScope ? { schoolId: schoolScope.id, schoolName: schoolScope.fullName } : {}),
+        };
+        return {
+          ok: true as const,
+          statusCode: 200,
+          message: CBT_SECTOR_PIN_CONFIGS[sectorCode].activateSuccessText,
+          activation,
+        };
+      }
+
+      if (data.type === 'SINGLE' && isAlreadyUsedSingle) {
+        return {
+          ok: false as const,
+          statusCode: 409,
+          message:
+            data.deviceId && data.deviceId !== deviceId
+              ? 'PIN already used on another device'
+              : 'PIN already used',
+        };
+      }
+
+      const studentDocId = `${pin}_${deviceId}`;
+      const studentRef = doc(db, collections.students, studentDocId);
+
+      if (data.type === 'CENTRE') {
+        const existingSlot = await tx.get(studentRef);
+        if (existingSlot.exists()) {
+          const slotData = existingSlot.data() as Record<string, any>;
+          if (slotData.blocked) {
+            return {
+              ok: false as const,
+              statusCode: 403,
+              message: 'Your access on this Centre PIN has been paused by Admin.',
+            };
+          }
+          const activation = {
+            pin: data.pin,
+            type: 'CENTRE' as const,
+            name: slotData.studentName || name,
+            phone: slotData.studentPhoneMasked || maskedPhone,
+            deviceId,
+            durationDays,
+            durationLabel: data.durationLabel || `${durationDays} Days`,
+            activatedAt: slotData.activatedAt || nowIso,
+            expiresAt: slotData.expiresAt || data.expiresAt || new Date(Date.now() + durationDays * 86_400_000).toISOString(),
+            verifiedOnlineAt: nowIso,
+            ...(sectorCode === 'POSTUTME_UNI' || sectorCode === 'POSTUTME_POLY' ? { subSector: sectorCode } : {}),
+            ...(schoolScope ? { schoolId: schoolScope.id, schoolName: schoolScope.fullName } : {}),
+          };
+          return {
+            ok: true as const,
+            statusCode: 200,
+            message: CBT_SECTOR_PIN_CONFIGS[sectorCode].activateSuccessText,
+            activation,
+          };
+        }
+
+        if (usedCount >= maxStudents) {
+          return {
+            ok: false as const,
+            statusCode: 409,
+            message: 'PIN already used',
+          };
+        }
+      }
+
+      const nextSlot = usedCount + 1;
+      const activatedAt = data.activatedAt || nowIso;
+      const expiresAt =
+        data.expiresAt || new Date(Date.now() + durationDays * 86_400_000).toISOString();
+
+      tx.update(pinRef, {
+        status: 'ACTIVE',
+        isUsed: true,
+        usedCount: nextSlot,
+        deviceId: data.type === 'SINGLE' ? deviceId : data.deviceId || deviceId,
+        activatedByName: data.activatedByName || name,
+        activatedByPhoneMasked: data.activatedByPhoneMasked || maskedPhone,
+        activatedAt,
+        expiresAt,
+      });
+
+      tx.set(studentRef, {
+        id: studentDocId,
+        pinCode: pin,
+        pinType: data.type,
+        studentName: name,
+        studentPhoneMasked: maskedPhone,
+        deviceId,
+        slotNumber: nextSlot,
+        activatedAt,
+        expiresAt,
+      });
+
+      const activation = {
+        pin: data.pin,
+        type: data.type,
+        name,
+        phone: maskedPhone,
+        deviceId,
+        durationDays,
+        durationLabel: data.durationLabel || `${durationDays} Day${durationDays === 1 ? '' : 's'}`,
+        activatedAt,
+        expiresAt,
+        verifiedOnlineAt: nowIso,
+        ...(sectorCode === 'POSTUTME_UNI' || sectorCode === 'POSTUTME_POLY' ? { subSector: sectorCode } : {}),
+        ...(schoolScope ? { schoolId: schoolScope.id, schoolName: schoolScope.fullName } : {}),
+      };
+
+      return {
+        ok: true as const,
+        statusCode: 200,
+        message: CBT_SECTOR_PIN_CONFIGS[sectorCode].activateSuccessText,
+        activation,
+      };
+    }),
+    4200,
+    'FIRESTORE_TIMEOUT'
+  );
+
+  return txResult;
 }
 
 export interface SharedEnterPinModalProps {
@@ -145,6 +544,7 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
     if (!isOpen) return;
     setErrorMsg(null);
     setWelcomeMessage(null);
+    setSubmitting(false);
     if (initialPin) setPinInput(initialPin.toUpperCase());
     if (initialName || defaultName) setName(initialName || defaultName);
     if (initialPhone) setPhone(initialPhone);
@@ -172,61 +572,140 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
 
   const handleActivate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
     setWelcomeMessage(null);
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setErrorMsg('Connect to internet to Activate PIN');
+      setErrorMsg('No internet - connect once to activate');
       return;
     }
 
-    const cleanName = name.trim();
+    const cleanName = name.trim().replace(/\s+/g, ' ');
     const cleanPhone = phone.trim();
     const formattedPin = normalizeAnySectorPinForSubmission(pinInput, sectorCode);
 
     if (cleanName.length < 2) {
-      setErrorMsg('Please enter your Name.');
+      setErrorMsg('Please enter your Student Name.');
       return;
     }
-    if (cleanPhone.length < 7) {
+    if (cleanPhone.replace(/\D/g, '').length < 7) {
       setErrorMsg('Please enter a valid Phone Number.');
       return;
     }
     if (!formattedPin) {
-      setErrorMsg('Invalid PIN. Check and try again.');
+      setErrorMsg('PIN not found');
+      return;
+    }
+
+    const detectedSector = detectCbtSectorFromPinFormat(formattedPin);
+    if (detectedSector && !isSectorCompatible(detectedSector, sectorCode)) {
+      setErrorMsg(buildCrossSectorPinErrorMessage(detectedSector, sectorCode));
+      return;
+    }
+
+    if (!cfg.pinRegex.test(formattedPin) && !(cfg.legacyPinRegex && cfg.legacyPinRegex.test(formattedPin))) {
+      setErrorMsg(`Invalid PIN format. Expected ${cfg.pinPlaceholder}`);
       return;
     }
 
     setSubmitting(true);
     try {
       const deviceId = getDeviceId();
-      const resp = await fetch(getBackendUrl(`${cfg.apiBasePath}/activate`), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: cleanName,
-          phone: cleanPhone,
-          pin: formattedPin,
-          deviceId,
-          sector: sectorCode,
-          ...(schoolScope ? { schoolId: schoolScope.id, schoolName: schoolScope.shortName } : {}),
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
 
-      if (!resp.ok || !data?.ok || !data?.activation) {
-        setErrorMsg(data?.message || 'Invalid PIN. Check and try again.');
+      const runActivationFlow = async () => {
+        // Attempt backend API first with strict 4.8s timeout so UI never stalls
+        let apiFailureMessage: string | null = null;
+        let shouldFallbackDirect = false;
+
+        try {
+          const controller = new AbortController();
+          const abortTimer = setTimeout(() => controller.abort(), 4800);
+          try {
+            const resp = await fetch(getBackendUrl(`${cfg.apiBasePath}/activate`), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                name: cleanName,
+                phone: cleanPhone,
+                pin: formattedPin,
+                deviceId,
+                sector: sectorCode,
+                ...(schoolScope ? { schoolId: schoolScope.id, schoolName: schoolScope.shortName } : {}),
+              }),
+            });
+
+            const contentType = String(resp.headers.get('content-type') || '').toLowerCase();
+            if (!contentType.includes('application/json')) {
+              shouldFallbackDirect = true;
+            } else {
+              const data = await resp.json().catch(() => null);
+              if (resp.ok && data?.ok && data?.activation) {
+                return { ok: true as const, activation: data.activation, message: data.message };
+              }
+              if (resp.status >= 500 || resp.status === 404 || !data) {
+                shouldFallbackDirect = true;
+                apiFailureMessage = data?.message || null;
+              } else {
+                apiFailureMessage = data?.message || 'PIN verification failed.';
+              }
+            }
+          } finally {
+            clearTimeout(abortTimer);
+          }
+        } catch {
+          shouldFallbackDirect = true;
+        }
+
+        if (!shouldFallbackDirect && apiFailureMessage) {
+          return { ok: false as const, message: apiFailureMessage };
+        }
+
+        // Direct Firestore client fallback (runs when backend times out, returns 5xx/HTML, or 404)
+        try {
+          const directRes = await activatePinDirectlyViaFirestore({
+            sectorCode,
+            pin: formattedPin,
+            name: cleanName,
+            phone: cleanPhone,
+            deviceId,
+            schoolScope,
+          });
+          if (directRes.ok && directRes.activation) {
+            return { ok: true as const, activation: directRes.activation, message: directRes.message };
+          }
+          return { ok: false as const, message: directRes.message || apiFailureMessage || 'PIN not found' };
+        } catch (err: any) {
+          if (err?.message === 'FIRESTORE_TIMEOUT') {
+            return { ok: false as const, message: 'No internet - connect once to activate' };
+          }
+          return {
+            ok: false as const,
+            message: apiFailureMessage || 'No internet - connect once to activate',
+          };
+        }
+      };
+
+      const outcome = await withPromiseTimeout(
+        runActivationFlow(),
+        9500,
+        'No internet - connect once to activate'
+      );
+
+      if (!outcome.ok || !outcome.activation) {
+        setErrorMsg(outcome.message || 'PIN not found');
         return;
       }
 
-      saveLocalActivation(data.activation, schoolScope);
-      setWelcomeMessage(data.message || cfg.activateSuccessText);
+      saveLocalActivation(outcome.activation, schoolScope);
+      setWelcomeMessage(outcome.message || cfg.activateSuccessText);
       setTimeout(() => {
-        onActivated(data.activation);
+        onActivated(outcome.activation);
         onClose();
-      }, 900);
-    } catch {
-      setErrorMsg('Connect to internet to Activate PIN');
+      }, 750);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'No internet - connect once to activate');
     } finally {
       setSubmitting(false);
     }
@@ -249,7 +728,7 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
             <KeyRound className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-[#0A1D4E]">ACTIVATE {cfg.displaySectorName} PIN</h2>
+            <h2 className="text-lg sm:text-xl font-black text-[#0A1D4E]">{cfg.activateModalTitle}</h2>
             <p className="text-xs font-semibold text-slate-600">
               {schoolScope
                 ? `Unlock ${schoolScope.shortName} Post-UTME Full Practice & CBT`
@@ -283,13 +762,13 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
 
             <div>
               <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                {cfg.studentNoun} Name *
+                Student Name *
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={`Enter your full name`}
+                placeholder="Enter your full name"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-[#0A1D4E] focus:outline-none focus:ring-2 focus:ring-[#0A4D2E]"
                 required
               />
@@ -303,7 +782,7 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="e.g. 08031234567"
+                placeholder="e.g. 08072456836"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-[#0A1D4E] focus:outline-none focus:ring-2 focus:ring-[#0A4D2E]"
                 required
               />
@@ -311,7 +790,7 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
 
             <div>
               <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                {cfg.displaySectorName} PIN (Format: {cfg.pinFormatLabel}) *
+                PIN *
               </label>
               <input
                 type="text"
@@ -335,11 +814,11 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
               disabled={submitting}
               className={`w-full py-3.5 px-4 rounded-xl ${accentBtnClass} disabled:opacity-60 text-white text-sm font-black shadow-md transition-all cursor-pointer`}
             >
-              {submitting ? `Verifying ${sectorName} PIN...` : `ACTIVATE ${cfg.displaySectorName} PIN`}
+              {submitting ? `Verifying ${sectorName} PIN...` : 'Verify & Activate PIN'}
             </button>
 
             <div className="pt-1 flex items-center justify-between text-xs font-bold">
-              <span className="text-slate-500">Don&apos;t have a {sectorName} PIN?</span>
+              <span className="text-slate-500">Don&apos;t have a PIN?</span>
               {onOpenBuyPin && (
                 <button
                   type="button"

@@ -135,6 +135,25 @@ async function getClientDb() {
   }
 }
 
+const CLIENT_FALLBACK_TIMEOUT_MS = 5000;
+
+async function withClientTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Firestore ${label} timed out after ${CLIENT_FALLBACK_TIMEOUT_MS}ms`)),
+          CLIENT_FALLBACK_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function wrapClientQuery(
   collectionPath: string,
   filters: Array<{ field: string; op: any; value: any }> = [],
@@ -165,7 +184,7 @@ function wrapClientQuery(
         constraints.push(limit(limitCount));
       }
       const q = constraints.length ? query(colRef, ...constraints) : colRef;
-      const snap = await getDocs(q);
+      const snap = await withClientTimeout(getDocs(q), `query(${collectionPath})`);
       const docs = snap.docs.map((d) => ({
         id: d.id,
         exists: true,
@@ -173,7 +192,7 @@ function wrapClientQuery(
         ref: {
           _path: `${collectionPath}/${d.id}`,
           async delete() {
-            return await deleteDoc(d.ref);
+            return await withClientTimeout(deleteDoc(d.ref), `delete(${collectionPath}/${d.id})`);
           }
         }
       }));
@@ -189,7 +208,7 @@ function wrapClientQuery(
     async add(data: any) {
       const clientDb = await getClientDb();
       const colRef = collection(clientDb, collectionPath);
-      const added = await addDoc(colRef, data);
+      const added = await withClientTimeout(addDoc(colRef, data), `add(${collectionPath})`);
       return { id: added.id, path: `${collectionPath}/${added.id}` };
     },
     doc(docId?: string) {
@@ -206,7 +225,7 @@ function createClientDocRef(docPath: string) {
     async get() {
       const clientDb = await getClientDb();
       const d = doc(clientDb, docPath);
-      const snap = await getDoc(d);
+      const snap = await withClientTimeout(getDoc(d), `get(${docPath})`);
       return {
         id: snap.id,
         exists: snap.exists(),
@@ -216,17 +235,17 @@ function createClientDocRef(docPath: string) {
     async set(data: any, options?: { merge?: boolean }) {
       const clientDb = await getClientDb();
       const d = doc(clientDb, docPath);
-      return await setDoc(d, data, options || {});
+      return await withClientTimeout(setDoc(d, data, options || {}), `set(${docPath})`);
     },
     async update(data: any) {
       const clientDb = await getClientDb();
       const d = doc(clientDb, docPath);
-      return await updateDoc(d, data);
+      return await withClientTimeout(updateDoc(d, data), `update(${docPath})`);
     },
     async delete() {
       const clientDb = await getClientDb();
       const d = doc(clientDb, docPath);
-      return await deleteDoc(d);
+      return await withClientTimeout(deleteDoc(d), `delete(${docPath})`);
     }
   };
 }
@@ -244,32 +263,35 @@ function createClientDbAdapter() {
     },
     async runTransaction(updateFn: (tx: any) => Promise<any>) {
       const clientDb = await getClientDb();
-      return await runTransaction(clientDb, async (clientTx) => {
-        const txAdapter = {
-          async get(docRef: any) {
-            const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
-            const snap = await clientTx.get(rawDoc);
-            return {
-              id: snap.id,
-              exists: snap.exists(),
-              data: () => snap.data()
-            };
-          },
-          set(docRef: any, data: any, options?: { merge?: boolean }) {
-            const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
-            return clientTx.set(rawDoc, data, options || {});
-          },
-          update(docRef: any, data: any) {
-            const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
-            return clientTx.update(rawDoc, data);
-          },
-          delete(docRef: any) {
-            const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
-            return clientTx.delete(rawDoc);
-          }
-        };
-        return await updateFn(txAdapter);
-      });
+      return await withClientTimeout(
+        runTransaction(clientDb, async (clientTx) => {
+          const txAdapter = {
+            async get(docRef: any) {
+              const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
+              const snap = await clientTx.get(rawDoc);
+              return {
+                id: snap.id,
+                exists: snap.exists(),
+                data: () => snap.data()
+              };
+            },
+            set(docRef: any, data: any, options?: { merge?: boolean }) {
+              const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
+              return clientTx.set(rawDoc, data, options || {});
+            },
+            update(docRef: any, data: any) {
+              const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
+              return clientTx.update(rawDoc, data);
+            },
+            delete(docRef: any) {
+              const rawDoc = docRef._d || (docRef._path ? doc(clientDb, docRef._path) : docRef);
+              return clientTx.delete(rawDoc);
+            }
+          };
+          return await updateFn(txAdapter);
+        }),
+        'runTransaction'
+      );
     }
   };
 }

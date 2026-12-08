@@ -715,7 +715,7 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-black text-[#2E1065]">
-                              {pkg.id === 'single_season' ? 'Full Season Until NECO' : `${pkg.durationDays} Days`}
+                              {pkg.id === 'single_season' ? 'Full Season Until NECO' : pkg.durationDays === 1 ? '1 Day' : `${pkg.durationDays} Days`}
                             </span>
                             <span className="text-base font-black text-[#4C1D95]">
                               ₦{pkg.priceNgn.toLocaleString()}

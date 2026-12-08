@@ -20,7 +20,7 @@ export interface PostUtmeCentrePinPackage {
 }
 
 export const POST_UTME_SINGLE_PIN_PACKAGES: PostUtmeSinglePinPackage[] = [
-  { id: 'single_7d', priceNgn: 500, durationDays: 7, label: '7 Days Post-UTME Practice' },
+  { id: 'single_7d', priceNgn: 500, durationDays: 1, label: '1 Day Post-UTME Practice' },
   { id: 'single_30d', priceNgn: 1000, durationDays: 30, label: '30 Days Post-UTME Practice' },
   { id: 'single_60d', priceNgn: 2000, durationDays: 60, label: '60 Days Post-UTME Practice' },
   {
@@ -66,6 +66,12 @@ export const POST_UTME_CENTRE_PIN_PACKAGES: PostUtmeCentrePinPackage[] = [
 // Excludes O, 0, I, 1 for unambiguous reading/typing on printed vendor cards
 export const POST_UTME_PIN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+export const POST_UTME_UNI_PIN_REGEX =
+  /^EFADO-PUTME-UNI-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
+export const POST_UTME_POLY_PIN_REGEX =
+  /^EFADO-PUTME-POLY-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+
 export const POST_UTME_PRIMARY_PIN_REGEX =
   /^EFADO-POSTUTME-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
@@ -73,7 +79,7 @@ export const POST_UTME_LEGACY_PIN_REGEX =
   /^EFADO-PUTM-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
 export const POST_UTME_PIN_REGEX =
-  /^EFADO-(POSTUTME|PUTM)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
+  /^EFADO-(PUTME-UNI|PUTME-POLY|POSTUTME|PUTM)-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 
 export const POST_UTME_PIN_ADMIN_EMAILS = new Set([
   'efado226@gmail.com',
@@ -100,6 +106,12 @@ export function normalizePostUtmePin(raw: string): string {
   if (POST_UTME_PIN_REGEX.test(cleaned)) return cleaned;
 
   const alnumOnly = cleaned.replace(/-/g, '');
+  if (alnumOnly.startsWith('EFADOPUTMEUNI') && alnumOnly.length === 21) {
+    return `EFADO-PUTME-UNI-${alnumOnly.slice(13, 17)}-${alnumOnly.slice(17, 21)}`;
+  }
+  if (alnumOnly.startsWith('EFADOPUTMEPOLY') && alnumOnly.length === 22) {
+    return `EFADO-PUTME-POLY-${alnumOnly.slice(14, 18)}-${alnumOnly.slice(18, 22)}`;
+  }
   if (alnumOnly.startsWith('EFADOPOSTUTME') && alnumOnly.length === 21) {
     const p1 = alnumOnly.slice(13, 17);
     const p2 = alnumOnly.slice(17, 21);
@@ -113,7 +125,9 @@ export function normalizePostUtmePin(raw: string): string {
   return cleaned;
 }
 
-export function generateSinglePostUtmePinCodeBrowser(): string {
+export function generateSinglePostUtmePinCodeBrowser(
+  subSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' = 'POSTUTME_UNI'
+): string {
   const bytes = new Uint8Array(8);
   if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
     window.crypto.getRandomValues(bytes);
@@ -126,13 +140,15 @@ export function generateSinglePostUtmePinCodeBrowser(): string {
     seg1 += POST_UTME_PIN_ALPHABET[bytes[i] % POST_UTME_PIN_ALPHABET.length];
     seg2 += POST_UTME_PIN_ALPHABET[bytes[i + 4] % POST_UTME_PIN_ALPHABET.length];
   }
-  return `EFADO-POSTUTME-${seg1}-${seg2}`;
+  const prefix = subSector === 'POSTUTME_POLY' ? 'EFADO-PUTME-POLY' : 'EFADO-PUTME-UNI';
+  return `${prefix}-${seg1}-${seg2}`;
 }
 
 export interface PostUtmePinRecord {
   pin: string;
   pinCode?: string;
-  sector?: 'POSTUTME';
+  sector?: 'POSTUTME' | 'POSTUTME_UNI' | 'POSTUTME_POLY';
+  subSector?: 'POSTUTME_UNI' | 'POSTUTME_POLY' | null;
   isUsed?: boolean;
   type: PostUtmePinType;
   priceNgn: number;
@@ -151,8 +167,10 @@ export interface PostUtmePinRecord {
   source?: 'ADMIN' | 'PAYSTACK';
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paystackReference?: string | null;
+  studentName?: string | null;
   buyerName?: string | null;
   buyerPhoneMasked?: string | null;
+  buyerPhoneNormalized?: string | null;
   blockedAt?: string | null;
   blockedReason?: string | null;
   vendorId?: string | null;

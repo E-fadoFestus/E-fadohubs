@@ -1,4 +1,5 @@
 import type { JobPinType } from '../constants/jobPinConfig';
+import { formatRemainingDuration } from '../constants/cbtSectorPinConfig';
 
 const JOB_DEVICE_ID_LS_KEY = 'efado_job_device_id';
 const JOB_PIN_ACTIVATION_LS_KEY = 'efado_job_pin_activation';
@@ -24,6 +25,9 @@ export interface JobPinLicenseEvaluation {
   isExpired: boolean;
   isExpiringSoon: boolean;
   daysRemaining: number;
+  hoursRemaining: number;
+  minutesRemaining: number;
+  timeRemainingLabel: string;
   formattedExpiry: string;
   activation: LocalJobPinActivation | null;
 }
@@ -127,6 +131,9 @@ export function evaluateJobPinLicense(nowMs = Date.now()): JobPinLicenseEvaluati
       isExpired: false,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: '',
       formattedExpiry: '',
       activation: null,
     };
@@ -140,6 +147,9 @@ export function evaluateJobPinLicense(nowMs = Date.now()): JobPinLicenseEvaluati
       isExpired: true,
       isExpiringSoon: false,
       daysRemaining: 0,
+      hoursRemaining: 0,
+      minutesRemaining: 0,
+      timeRemainingLabel: 'Expired',
       formattedExpiry: 'Invalid date',
       activation,
     };
@@ -147,7 +157,7 @@ export function evaluateJobPinLicense(nowMs = Date.now()): JobPinLicenseEvaluati
 
   const diffMs = expiryMs - nowMs;
   const isExpired = diffMs <= 0;
-  const daysRemaining = isExpired ? 0 : Math.ceil(diffMs / 86_400_000);
+  const duration = formatRemainingDuration(diffMs);
   const formattedExpiry = new Date(expiryMs).toLocaleDateString('en-NG', {
     day: 'numeric',
     month: 'short',
@@ -158,8 +168,11 @@ export function evaluateJobPinLicense(nowMs = Date.now()): JobPinLicenseEvaluati
     hasActivation: true,
     isActive: !isExpired,
     isExpired,
-    isExpiringSoon: !isExpired && daysRemaining <= 3,
-    daysRemaining,
+    isExpiringSoon: !isExpired && diffMs <= 3 * 86_400_000,
+    daysRemaining: duration.daysRemaining,
+    hoursRemaining: duration.hoursRemaining,
+    minutesRemaining: duration.minutesRemaining,
+    timeRemainingLabel: isExpired ? 'Expired' : duration.timeRemainingLabel,
     formattedExpiry,
     activation,
   };

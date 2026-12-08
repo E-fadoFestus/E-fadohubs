@@ -243,7 +243,7 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
                       month: 'short',
                       year: 'numeric',
                     })
-                  : `Starts on activation (${item.durationDays} days)`;
+                  : `Starts on activation (${item.durationDays} ${item.durationDays === 1 ? 'day' : 'days'})`;
 
                 return (
                   <div

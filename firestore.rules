@@ -427,7 +427,7 @@ service cloud.firestore {
       return recordId is string
         && recordId.size() >= 10
         && recordId.size() <= 160
-        && recordId.matches('^[a-zA-Z0-9_.\\-]+$');
+        && recordId.matches('^[a-zA-Z0-9_. \\-]+$');
     }
 
     function isValidPaystackOrderId(reference) {
@@ -501,6 +501,8 @@ service cloud.firestore {
         && (!('paystackReference' in data) || data.paystackReference == null || isValidPaystackOrderId(data.paystackReference))
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
         && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
+        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
+        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
         && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
@@ -534,7 +536,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status == 'UNUSED'
+            && oldData.status in ['UNUSED', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -647,8 +649,10 @@ service cloud.firestore {
       allow create: if isValidPinId(pinCode)
         && isValidJambPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
+        && request.resource.data.deviceId == null
         && (isAdmin() || isValidPaystackIssuedPinCreate(request.resource.data) || isValidVoucherIssuedPinCreate(request.resource.data, 'JAMB'));
       allow update: if isValidPinId(pinCode)
         && isValidJambPin(request.resource.data)
@@ -776,6 +780,8 @@ service cloud.firestore {
         && (!('paystackReference' in data) || data.paystackReference == null || isValidWaecPaystackOrderId(data.paystackReference))
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
         && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
+        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
+        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
         && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
@@ -809,7 +815,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status == 'UNUSED'
+            && oldData.status in ['UNUSED', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -920,8 +926,10 @@ service cloud.firestore {
       allow create: if isValidWaecPinId(pinCode)
         && isValidWaecCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
+        && request.resource.data.deviceId == null
         && (isAdmin() || isValidWaecPaystackIssuedPinCreate(request.resource.data) || isValidVoucherIssuedPinCreate(request.resource.data, 'WAEC'));
       allow update: if isValidWaecPinId(pinCode)
         && isValidWaecCbtPin(request.resource.data)
@@ -1058,6 +1066,8 @@ service cloud.firestore {
         && (!('paystackReference' in data) || data.paystackReference == null || isValidNecoPaystackOrderId(data.paystackReference))
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
         && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
+        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
+        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
         && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
@@ -1091,7 +1101,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status == 'UNUSED'
+            && oldData.status in ['UNUSED', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1202,8 +1212,10 @@ service cloud.firestore {
       allow create: if isValidNecoPinId(pinCode)
         && isValidNecoCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
+        && request.resource.data.deviceId == null
         && (isAdmin() || isValidNecoPaystackIssuedPinCreate(request.resource.data) || isValidVoucherIssuedPinCreate(request.resource.data, 'NECO'));
       allow update: if isValidNecoPinId(pinCode)
         && isValidNecoCbtPin(request.resource.data)
@@ -1305,7 +1317,9 @@ service cloud.firestore {
     function isValidPostUtmePinId(pinCode) {
       return pinCode is string
         && (
-          (pinCode.size() == 24 && pinCode.matches('^EFADO-POSTUTME-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+          (pinCode.size() == 25 && pinCode.matches('^EFADO-PUTME-UNI-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+          || (pinCode.size() == 26 && pinCode.matches('^EFADO-PUTME-POLY-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+          || (pinCode.size() == 24 && pinCode.matches('^EFADO-POSTUTME-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
           || (pinCode.size() == 20 && pinCode.matches('^EFADO-PUTM-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
         );
     }
@@ -1322,6 +1336,7 @@ service cloud.firestore {
         && isValidPostUtmePinId(data.pin)
         && (!('pinCode' in data) || data.pinCode == data.pin)
         && (!('sector' in data) || data.sector == 'POSTUTME')
+        && (!('subSector' in data) || data.subSector == null || data.subSector in ['POSTUTME_UNI', 'POSTUTME_POLY'])
         && (!('isUsed' in data) || data.isUsed is bool)
         && data.type in ['SINGLE', 'CENTRE']
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
@@ -1342,6 +1357,8 @@ service cloud.firestore {
         && (!('paystackReference' in data) || data.paystackReference == null || isValidPostUtmePaystackOrderId(data.paystackReference))
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
         && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
+        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
+        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
         && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
@@ -1375,7 +1392,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status == 'UNUSED'
+            && oldData.status in ['UNUSED', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1491,8 +1508,10 @@ service cloud.firestore {
       allow create: if isValidPostUtmePinId(pinCode)
         && isValidPostUtmeCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
+        && request.resource.data.deviceId == null
         && (isAdmin() || isValidPostUtmePaystackIssuedPinCreate(request.resource.data) || isValidVoucherIssuedPinCreate(request.resource.data, 'POST_UTME'));
       allow update: if isValidPostUtmePinId(pinCode)
         && isValidPostUtmeCbtPin(request.resource.data)
@@ -1593,8 +1612,10 @@ service cloud.firestore {
 
     function isValidJobPinId(pinCode) {
       return pinCode is string
-        && pinCode.size() == 19
-        && pinCode.matches('^EFADO-JOB-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$');
+        && (
+          (pinCode.size() == 29 && pinCode.matches('^EFADO-JOB INTERVIEW-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+          || (pinCode.size() == 19 && pinCode.matches('^EFADO-JOB-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$'))
+        );
     }
 
     function isValidJobPaystackOrderId(reference) {
@@ -1629,6 +1650,8 @@ service cloud.firestore {
         && (!('paystackReference' in data) || data.paystackReference == null || isValidJobPaystackOrderId(data.paystackReference))
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
         && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
+        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
+        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
         && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
@@ -1662,7 +1685,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status == 'UNUSED'
+            && oldData.status in ['UNUSED', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1760,8 +1783,10 @@ service cloud.firestore {
       allow create: if isValidJobPinId(pinCode)
         && isValidJobCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status == 'UNUSED'
+        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
+        && request.resource.data.deviceId == null
         && (isAdmin() || isValidJobPaystackIssuedPinCreate(request.resource.data) || isValidVoucherIssuedPinCreate(request.resource.data, 'JOB'));
       allow update: if isValidJobPinId(pinCode)
         && isValidJobCbtPin(request.resource.data)
@@ -1872,7 +1897,7 @@ service cloud.firestore {
         && (!('usedByName' in data) || data.usedByName == null || (data.usedByName is string && data.usedByName.size() <= 120))
         && (!('usedByPhoneMasked' in data) || data.usedByPhoneMasked == null || (data.usedByPhoneMasked is string && data.usedByPhoneMasked.size() <= 40))
         && (!('usedDeviceId' in data) || data.usedDeviceId == null || isValidDeviceId(data.usedDeviceId))
-        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 24))
+        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 32))
         && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
         && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
     }
@@ -1895,7 +1920,7 @@ service cloud.firestore {
         && newData.get('blockedReason', null) == oldData.get('blockedReason', null)
         && newData.usedAt is string && newData.usedAt.size() <= 64
         && isValidDeviceId(newData.usedDeviceId)
-        && newData.issuedPin is string && newData.issuedPin.size() >= 19 && newData.issuedPin.size() <= 24;
+        && newData.issuedPin is string && newData.issuedPin.size() >= 19 && newData.issuedPin.size() <= 32;
     }
 
     function isValidPendingPaymentId(paymentId) {
@@ -1922,7 +1947,7 @@ service cloud.firestore {
         && data.proofNote is string && data.proofNote.size() <= 400
         && data.transferReference is string && data.transferReference.size() <= 32
         && data.status in ['PENDING', 'APPROVED', 'REJECTED']
-        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 24))
+        && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 32))
         && (!('reviewedByEmail' in data) || data.reviewedByEmail == null || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160))
         && (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
         && (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 240))

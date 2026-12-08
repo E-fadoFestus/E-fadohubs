@@ -11,6 +11,8 @@ import {
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import {
   checkCrossSectorPinFormat,
+  doesBackendNameMatchRecord,
+  doesBackendPhoneMatchRecord,
   findForeignSectorPinInCollections,
   verifyPinRecordSector,
 } from './cbt-sector-pin-helper.js';
@@ -92,6 +94,13 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         .slice(0, 40);
       const requestedSchoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
 
+      const requestedSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | 'POSTUTME' =
+        req.body?.subSector === 'POSTUTME_POLY' || req.body?.sector === 'POSTUTME_POLY'
+          ? 'POSTUTME_POLY'
+          : req.body?.subSector === 'POSTUTME_UNI' || req.body?.sector === 'POSTUTME_UNI'
+            ? 'POSTUTME_UNI'
+            : 'POSTUTME';
+
       if (!name || name.length < 2) {
         return res.status(400).json({ ok: false, message: 'Please enter your full name.' });
       }
@@ -99,7 +108,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         return res.status(400).json({ ok: false, message: 'Please enter a valid phone number.' });
       }
 
-      const crossCheck = checkCrossSectorPinFormat(rawPinInput, 'POSTUTME');
+      const crossCheck = checkCrossSectorPinFormat(rawPinInput, requestedSubSector);
       if (crossCheck.mismatch) {
         return res.status(403).json({ ok: false, message: crossCheck.message });
       }
@@ -129,29 +138,32 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
 
       const prePinSnap = await pinRef.get();
       if (!docExists(prePinSnap)) {
-        const foreign = await findForeignSectorPinInCollections(db, pin, 'POSTUTME');
+        const foreign = await findForeignSectorPinInCollections(db, pin, requestedSubSector);
         if (foreign.found) {
           return res.status(403).json({ ok: false, message: foreign.message });
         }
-        return res.status(404).json({ ok: false, message: 'Invalid Post-UTME PIN. Check and try again.' });
+        return res.status(404).json({ ok: false, message: 'PIN not found' });
       }
       const prePin = prePinSnap.data() as PostUtmePinRecord;
 
-      const preSectorCheck = verifyPinRecordSector(prePin, 'POSTUTME');
+      const preSectorCheck = verifyPinRecordSector(prePin, requestedSubSector);
       if (!preSectorCheck.ok) {
         return res.status(403).json({ ok: false, message: preSectorCheck.message });
       }
 
       if (prePin.status === 'BLOCKED') {
-        return res.status(403).json({ ok: false, message: 'This Post-UTME PIN has been blocked by Admin.' });
+        return res.status(403).json({ ok: false, message: 'This PIN has been deactivated by Admin.' });
       }
 
       const nowMs = Date.now();
       if (prePin.expiresAt && nowMs >= new Date(prePin.expiresAt).getTime()) {
-        return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
+        return res.status(403).json({ ok: false, message: 'PIN expired - Buy New PIN' });
       }
       if (prePin.status === 'EXPIRED') {
-        return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
+        return res.status(403).json({ ok: false, message: 'PIN expired - Buy New PIN' });
+      }
+      if (!doesBackendNameMatchRecord(name, prePin) || !doesBackendPhoneMatchRecord(phoneRaw, prePin)) {
+        return res.status(403).json({ ok: false, message: 'Name/Phone does not match' });
       }
 
       if (prePin.schoolId && requestedSchoolId && prePin.schoolId !== requestedSchoolId) {
@@ -169,7 +181,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
             return res.status(403).json({ ok: false, message: 'This student has been blocked by Admin.' });
           }
           if (existingStudent.expiresAt && nowMs >= new Date(existingStudent.expiresAt).getTime()) {
-            return res.status(403).json({ ok: false, message: 'This PIN has expired. Buy new PIN.' });
+            return res.status(403).json({ ok: false, message: 'PIN expired - Buy New PIN' });
           }
           const expiresAt =
             existingStudent.expiresAt ||
@@ -201,7 +213,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       const txResult = await db.runTransaction(async (tx: any) => {
         const pinSnap = await tx.get(pinRef);
         if (!docExists(pinSnap)) {
-          throw new PostUtmePinVerificationError(404, 'Invalid Post-UTME PIN. Check and try again.');
+          throw new PostUtmePinVerificationError(404, 'PIN not found');
         }
 
         const blockedSnap = await tx.get(blockedDeviceRef).catch(() => null);
@@ -210,7 +222,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         }
 
         const pinData = pinSnap.data() as PostUtmePinRecord;
-        const txSectorCheck = verifyPinRecordSector(pinData, 'POSTUTME');
+        const txSectorCheck = verifyPinRecordSector(pinData, requestedSubSector);
         if (!txSectorCheck.ok) {
           throw new PostUtmePinVerificationError(403, txSectorCheck.message);
         }
@@ -219,13 +231,16 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         const txNowIso = new Date(txNowMs).toISOString();
 
         if (pinData.status === 'BLOCKED') {
-          throw new PostUtmePinVerificationError(403, 'This Post-UTME PIN has been blocked by Admin.');
+          throw new PostUtmePinVerificationError(403, 'This PIN has been deactivated by Admin.');
         }
         if (pinData.status === 'EXPIRED') {
-          throw new PostUtmePinVerificationError(403, 'This PIN has expired. Buy new PIN.');
+          throw new PostUtmePinVerificationError(403, 'PIN expired - Buy New PIN');
         }
         if (pinData.expiresAt && txNowMs >= new Date(pinData.expiresAt).getTime()) {
-          throw new PostUtmePinVerificationError(403, 'This PIN has expired. Buy new PIN.');
+          throw new PostUtmePinVerificationError(403, 'PIN expired - Buy New PIN');
+        }
+        if (!doesBackendNameMatchRecord(name, pinData) || !doesBackendPhoneMatchRecord(phoneRaw, pinData)) {
+          throw new PostUtmePinVerificationError(403, 'Name/Phone does not match');
         }
 
         if (pinData.schoolId && requestedSchoolId && pinData.schoolId !== requestedSchoolId) {
@@ -239,14 +254,49 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         const boundSchoolName = pinData.schoolName || requestedSchoolName || null;
 
         if (pinData.type === 'SINGLE') {
-          if (pinData.isUsed === true || pinData.status !== 'UNUSED' || pinData.usedCount > 0 || pinData.deviceId) {
-            if (pinData.deviceId && pinData.deviceId !== deviceId) {
-              throw new PostUtmePinVerificationError(403, 'This PIN is already used on another device.');
+          if (pinData.status === 'ACTIVE' && Boolean(pinData.deviceId) && pinData.deviceId === deviceId) {
+            const existingStudentSnap = await tx.get(studentRef).catch(() => null);
+            const fallbackActivatedAt = pinData.activatedAt || txNowIso;
+            const fallbackExpiresAt =
+              pinData.expiresAt || new Date(txNowMs + Number(pinData.durationDays || 1) * 86_400_000).toISOString();
+            if (docExists(existingStudentSnap)) {
+              const prevStudent = existingStudentSnap.data() as PostUtmePinStudentRecord;
+              if (prevStudent.blocked) {
+                throw new PostUtmePinVerificationError(403, 'This student has been blocked by Admin.');
+              }
+              return { updatedPin: pinData, studentRecord: prevStudent };
             }
-            throw new PostUtmePinVerificationError(403, 'This PIN has been used.');
+            return {
+              updatedPin: pinData,
+              studentRecord: {
+                id: studentDocId,
+                pinCode: pin,
+                pinType: 'SINGLE' as const,
+                studentName: pinData.activatedByName || name,
+                studentPhoneMasked: pinData.activatedByPhoneMasked || maskedPhone,
+                deviceId,
+                slotNumber: 1,
+                activatedAt: fallbackActivatedAt,
+                expiresAt: fallbackExpiresAt,
+              },
+            };
           }
 
-          const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 30) * 86_400_000).toISOString();
+          const isUnclaimedAdminActive =
+            pinData.status === 'ACTIVE' &&
+            pinData.isUsed !== true &&
+            Number(pinData.usedCount || 0) === 0 &&
+            !pinData.deviceId;
+          const isClaimable = pinData.status === 'UNUSED' || isUnclaimedAdminActive;
+
+          if (pinData.isUsed === true || !isClaimable || Number(pinData.usedCount || 0) > 0 || Boolean(pinData.deviceId)) {
+            if (pinData.deviceId && pinData.deviceId !== deviceId) {
+              throw new PostUtmePinVerificationError(403, 'PIN already used on another device');
+            }
+            throw new PostUtmePinVerificationError(403, 'PIN already used');
+          }
+
+          const expiresAt = new Date(txNowMs + Number(pinData.durationDays || 1) * 86_400_000).toISOString();
           const updatedPin: PostUtmePinRecord = {
             ...pinData,
             pinCode: pin,
@@ -571,7 +621,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
     return mergePostUtmePinPricing(DEFAULT_POST_UTME_PIN_PRICING);
   }
 
-  function generateServerPostUtmePinCode(): string {
+  function generateServerPostUtmePinCode(subSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' = 'POSTUTME_UNI'): string {
     const bytes = crypto.randomBytes(8);
     let seg1 = '';
     let seg2 = '';
@@ -579,7 +629,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       seg1 += POST_UTME_PIN_ALPHABET[bytes[i] % POST_UTME_PIN_ALPHABET.length];
       seg2 += POST_UTME_PIN_ALPHABET[bytes[i + 4] % POST_UTME_PIN_ALPHABET.length];
     }
-    return `EFADO-POSTUTME-${seg1}-${seg2}`;
+    const prefix = subSector === 'POSTUTME_POLY' ? 'EFADO-PUTME-POLY' : 'EFADO-PUTME-UNI';
+    return `${prefix}-${seg1}-${seg2}`;
   }
 
   function generatePaystackPostUtmeRefServer(): string {
@@ -2008,7 +2059,17 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         pinType === 'SINGLE' ? 1 : Math.max(1, Math.min(5000, Math.round(Number(req.body?.maxStudents) || 10)));
       const durationLabel =
         String(req.body?.durationLabel || '').trim().slice(0, 120) ||
-        (pinType === 'SINGLE' ? `${durationDays} Days Post-UTME Practice` : `${maxStudents} Aspirants`);
+        (pinType === 'SINGLE'
+          ? durationDays === 1
+            ? '1 Day Post-UTME Practice'
+            : `${durationDays} Days Post-UTME Practice`
+          : `${maxStudents} Aspirants`);
+      const subSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' =
+        req.body?.subSector === 'POSTUTME_POLY' ? 'POSTUTME_POLY' : 'POSTUTME_UNI';
+      const studentName = String(req.body?.studentName || req.body?.name || '').trim().slice(0, 120) || null;
+      const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
+      const phoneNormalized = phoneRaw ? normalizePostUtmeNigerianPhoneDigits(phoneRaw) : null;
+      const phoneMasked = phoneRaw ? maskPhoneNumber(phoneRaw) : null;
 
       const db = getServerDb();
       const nowIso = new Date().toISOString();
@@ -2016,13 +2077,14 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       const seen = new Set<string>();
 
       while (generated.length < qty) {
-        const candidate = generateServerPostUtmePinCode();
+        const candidate = generateServerPostUtmePinCode(subSector);
         if (seen.has(candidate)) continue;
         seen.add(candidate);
         generated.push({
           pin: candidate,
           pinCode: candidate,
           sector: 'POSTUTME',
+          subSector,
           isUsed: false,
           type: pinType,
           priceNgn,
@@ -2030,7 +2092,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           durationLabel,
           maxStudents,
           usedCount: 0,
-          status: 'UNUSED',
+          status: 'ACTIVE',
           deviceId: null,
           activatedByName: null,
           activatedByPhoneMasked: null,
@@ -2041,8 +2103,10 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           source: 'ADMIN',
           paymentStatus: 'ADMIN_BATCH',
           paystackReference: null,
-          buyerName: null,
-          buyerPhoneMasked: null,
+          studentName,
+          buyerName: studentName,
+          buyerPhoneNormalized: phoneNormalized || null,
+          buyerPhoneMasked: phoneMasked,
         });
       }
 
@@ -2068,7 +2132,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
     }
   });
 
-  // 17. Block / Unblock / Delete UNUSED Post-UTME PIN
+  // 17. Block / Unblock / Delete UNUSED or Unclaimed ACTIVE Post-UTME PIN
   app.post('/api/post-utme-admin/pins/block', async (req: express.Request, res: express.Response) => {
     setAdminCorsHeaders(req, res);
     const session = verifyPutmAdminRequestSession(req, true);
@@ -2111,11 +2175,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       if (!docExists(snap)) return res.status(404).json({ ok: false, message: 'Post-UTME PIN not found.' });
       const rec = snap.data() as PostUtmePinRecord;
       const isExpired = Boolean(rec.expiresAt && Date.now() >= new Date(rec.expiresAt).getTime());
-      const restoredStatus: PostUtmePinStatus = isExpired
-        ? 'EXPIRED'
-        : Number(rec.usedCount || 0) > 0 || rec.activatedAt
-          ? 'ACTIVE'
-          : 'UNUSED';
+      const restoredStatus: PostUtmePinStatus = isExpired ? 'EXPIRED' : 'ACTIVE';
 
       await pinRef.update({ status: restoredStatus, blockedAt: null, blockedReason: null });
       return res.json({ ok: true, pin, status: restoredStatus });
@@ -2141,8 +2201,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
       const snap = await pinRef.get();
       if (!docExists(snap)) return res.status(404).json({ ok: false, message: 'Post-UTME PIN not found.' });
       const rec = snap.data() as PostUtmePinRecord;
-      if (rec.status !== 'UNUSED' || Number(rec.usedCount || 0) > 0) {
-        return res.status(400).json({ ok: false, message: 'Only UNUSED Post-UTME PINs can be deleted.' });
+      if ((rec.status !== 'UNUSED' && rec.status !== 'ACTIVE') || Number(rec.usedCount || 0) > 0 || rec.isUsed) {
+        return res.status(400).json({ ok: false, message: 'Only unused Post-UTME PINs can be deleted.' });
       }
       await pinRef.delete();
       return res.json({ ok: true, pin });

@@ -112,7 +112,10 @@ function normalizeExamType(raw: unknown): ExamPaymentType | null {
   return null;
 }
 
-function getExamCollectionConfig(exam: ExamPaymentType): {
+function getExamCollectionConfig(
+  exam: ExamPaymentType,
+  postUtmeSubSector?: 'POSTUTME_UNI' | 'POSTUTME_POLY'
+): {
   pinsCollection: string;
   studentsCollection: string;
   settingsCollection: string;
@@ -141,7 +144,7 @@ function getExamCollectionConfig(exam: ExamPaymentType): {
         pinsCollection: 'post_utme_cbt_pins',
         studentsCollection: 'post_utme_cbt_pin_students',
         settingsCollection: 'post_utme_cbt_settings',
-        pinPrefix: 'EFADO-POSTUTME',
+        pinPrefix: postUtmeSubSector === 'POSTUTME_POLY' ? 'EFADO-PUTME-POLY' : 'EFADO-PUTME-UNI',
         alphabet: POST_UTME_PIN_ALPHABET,
       };
     case 'JOB':
@@ -149,7 +152,7 @@ function getExamCollectionConfig(exam: ExamPaymentType): {
         pinsCollection: 'job_cbt_pins',
         studentsCollection: 'job_cbt_pin_students',
         settingsCollection: 'job_cbt_settings',
-        pinPrefix: 'EFADO-JOB',
+        pinPrefix: 'EFADO-JOB INTERVIEW',
         alphabet: JOB_PIN_ALPHABET,
       };
     case 'JAMB':
@@ -164,8 +167,11 @@ function getExamCollectionConfig(exam: ExamPaymentType): {
   }
 }
 
-function generateExamPinCode(exam: ExamPaymentType): string {
-  const cfg = getExamCollectionConfig(exam);
+function generateExamPinCode(
+  exam: ExamPaymentType,
+  postUtmeSubSector?: 'POSTUTME_UNI' | 'POSTUTME_POLY'
+): string {
+  const cfg = getExamCollectionConfig(exam, postUtmeSubSector);
   const bytes = crypto.randomBytes(8);
   let seg1 = '';
   let seg2 = '';
@@ -562,7 +568,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
         const nowIso = new Date().toISOString();
         const durationDays = Number(vData.durationDays || 30);
-        const durationLabel = String(vData.durationLabel || `${durationDays} Days Practice`);
+        const durationLabel =
+          String(vData.durationLabel || '').trim() ||
+          (durationDays === 1 ? '1 Day Practice' : `${durationDays} Days Practice`);
         const priceNgn = Number(vData.priceNgn || 1000);
 
         const pinDoc = {
@@ -626,7 +634,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           const pSnap = await tx.get(pinRef);
           if (!docExists(pSnap)) return;
           const pData = pSnap.data();
-          if (pData.status !== 'UNUSED') return;
+          if ((pData.status !== 'UNUSED' && pData.status !== 'ACTIVE') || pData.isUsed === true || Number(pData.usedCount || 0) > 0) return;
 
           tx.update(pinRef, {
             ...pData,

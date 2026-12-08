@@ -720,7 +720,7 @@ export const NecoExamSimulator: React.FC<{
                   <div className="rounded-xl bg-amber-100 border border-amber-300 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-black text-amber-950 flex items-center gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      Your NECO PIN will expire in 3 days. Renew to continue practicing.
+                      Your NECO PIN expires in {pinEval.timeRemainingLabel}. Renew to continue practicing.
                     </span>
                     <button
                       type="button"
