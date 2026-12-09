@@ -9,6 +9,7 @@ import {
   verifyBearerUser,
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
+import { sendAutoPinNotifications, syncStoreVoucherOnPinActivate } from './auto-pin-delivery.js';
 import {
   checkCrossSectorPinFormat,
   doesBackendNameMatchRecord,
@@ -350,7 +351,7 @@ export function registerJambPinRoutes(app: express.Application): void {
             throw new PinVerificationError(403, 'This student has been blocked by Admin.');
           }
           if (prevStudent.expiresAt && txNowMs >= new Date(prevStudent.expiresAt).getTime()) {
-            throw new PinVerificationError(403, 'This PIN has expired. Buy new PIN.');
+            throw new PinVerificationError(403, 'PIN Expired - Buy New PIN');
           }
           return { updatedPin: pinData, studentRecord: prevStudent };
         }
@@ -394,6 +395,17 @@ export function registerJambPinRoutes(app: express.Application): void {
         tx.update(pinRef, updatedPin);
         tx.set(studentRef, studentRecord);
         return { updatedPin, studentRecord };
+      });
+
+      void syncStoreVoucherOnPinActivate(db, {
+        pin,
+        pinData: txResult.updatedPin,
+        name,
+        phoneRaw,
+        maskedPhone,
+        deviceId,
+        activatedAt: txResult.studentRecord.activatedAt,
+        expiresAt: txResult.studentRecord.expiresAt,
       });
 
       const expiresAt = txResult.studentRecord.expiresAt;
@@ -466,7 +478,7 @@ export function registerJambPinRoutes(app: express.Application): void {
         return res.status(403).json({ ok: false, valid: false, blocked: true, message: 'This student/device has been blocked by Admin.' });
       }
       if (pinData.status === 'EXPIRED' || (pinData.expiresAt && Date.now() >= new Date(pinData.expiresAt).getTime())) {
-        return res.status(403).json({ ok: false, valid: false, expired: true, message: 'This PIN has expired. Buy new PIN.' });
+        return res.status(403).json({ ok: false, valid: false, expired: true, message: 'PIN Expired - Buy New PIN' });
       }
       if (pinData.type === 'SINGLE' && pinData.deviceId && pinData.deviceId !== deviceId) {
         return res.status(403).json({ ok: false, valid: false, message: 'This PIN is already used on another device.' });
@@ -782,6 +794,8 @@ export function registerJambPinRoutes(app: express.Application): void {
     pin?: string;
     order?: PaystackPinOrderRecord;
     alreadyIssued?: boolean;
+    smsDelivered?: boolean;
+    emailDelivered?: boolean;
     errorMessage?: string;
   }> {
     const { db, reference, verifiedAmountKobo, verifiedCurrency, verifiedPaidAt, verifiedChannel, metadata, customerEmail, fromWebhook } = params;
@@ -902,7 +916,7 @@ export function registerJambPinRoutes(app: express.Application): void {
           durationLabel: resolvedDurationLabel,
           maxStudents: resolvedMaxStudents,
           usedCount: 0,
-          status: 'UNUSED',
+          status: 'ACTIVE',
           deviceId: null,
           activatedByName: null,
           activatedByPhoneMasked: null,
@@ -912,9 +926,12 @@ export function registerJambPinRoutes(app: express.Application): void {
           createdByEmail: resolvedEmail || 'paystack@e-fado.com',
           source: 'PAYSTACK',
           paymentStatus: 'PAID',
+          paymentMethod: verifiedChannel || currentOrder?.paymentMethod || 'Card',
           paystackReference: reference,
           buyerName: resolvedBuyerName,
           buyerPhoneMasked: resolvedPhoneMasked,
+          buyerPhoneNormalized: resolvedPhoneRaw ? normalizeNigerianPhoneDigits(resolvedPhoneRaw) : null,
+          buyerEmail: resolvedEmail,
         };
 
         // Write order first, then PIN (matches firestore.rules getAfter atomicity check)
@@ -929,11 +946,33 @@ export function registerJambPinRoutes(app: express.Application): void {
         await indexReferenceForPhone(db, phoneForIndex, reference);
       }
 
+      let smsDelivered = false;
+      let emailDelivered = false;
+      if (!txResult.alreadyIssued) {
+        const delivery = await sendAutoPinNotifications(db, {
+          sectorLabel: 'JAMB',
+          exam: 'JAMB',
+          pin: txResult.pin,
+          packageLabel: txResult.order.durationLabel || 'Practice PIN',
+          amountNgn: Number(txResult.order.amountNgn || 0),
+          durationDays: Number(txResult.order.durationDays || 1),
+          buyerName: txResult.order.buyerName,
+          buyerPhone: phoneForIndex || txResult.order.buyerPhoneMasked,
+          buyerEmail: txResult.order.buyerEmail,
+          reference,
+          provider: 'PAYSTACK',
+        });
+        smsDelivered = delivery.smsDelivered;
+        emailDelivered = delivery.emailDelivered;
+      }
+
       return {
         ok: true,
         pin: txResult.pin,
         order: txResult.order,
         alreadyIssued: txResult.alreadyIssued,
+        smsDelivered,
+        emailDelivered,
       };
     } finally {
       releaseInFlightLock(lockKey);
@@ -1155,6 +1194,8 @@ export function registerJambPinRoutes(app: express.Application): void {
         status: 'SUCCESS',
         pin: issued.pin,
         order: issued.order,
+        smsDelivered: Boolean(issued.smsDelivered),
+        emailDelivered: Boolean(issued.emailDelivered),
       });
     } catch (err: any) {
       console.error('[JAMB PIN Verify Error]', err?.message || err);

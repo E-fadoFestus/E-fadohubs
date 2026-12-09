@@ -28,6 +28,8 @@ import {
   ChevronRight,
   Building2,
   CreditCard,
+  WifiOff,
+  Radio,
 } from 'lucide-react';
 import { db, collection, query, onSnapshot } from '../firebase';
 import { EfadoLogo } from './EfadoLogo';
@@ -602,6 +604,121 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                 <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                   Backed by physical head and branch offices plus responsive support lines.
                 </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3B. EFADO CONNECT — NORMAL MODE + OFFLINE CONNECT MODE FOR EFADO HUB */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="rounded-3xl bg-[#FFFDF7] text-[#0A1D4E] border-2 border-[#0A4D2E]/25 shadow-2xl overflow-hidden">
+          <div className="bg-gradient-to-r from-[#0A1D4E] via-[#0F2C73] to-[#0A4D2E] px-6 sm:px-8 py-5 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                <WifiOff className="w-4 h-4 text-[#FDE047]" />
+                <span>EFADO Connect · Dual-Mode Hub Communication</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                Connect Everyone Inside EFADO HUB — Online &amp; Offline
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-200 max-w-2xl">
+                Chat 1-to-1, run groups, send voice notes, stream videos, call friends, share files &amp; broadcast anywhere — nearby via Bluetooth/Wi-Fi Direct/Mesh OR far away from Lagos to Abuja to Abroad.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('CONNECT', 'normal')}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-[#0A1D4E] font-black text-xs sm:text-sm inline-flex items-center gap-2 shadow cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4 text-[#0A1D4E]" />
+                <span>Mode A: Normal Mode</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('OFFLINE_CONNECT', 'offline')}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FDE047] hover:bg-amber-300 text-[#0A1D4E] font-black text-xs sm:text-sm inline-flex items-center gap-2 shadow-lg cursor-pointer"
+              >
+                <Radio className="w-4 h-4 text-[#0A4D2E]" />
+                <span>Mode B: Offline Connect Mode</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-2 gap-6 bg-[#FAF7F0]">
+            {/* Mode A Card */}
+            <div className="rounded-2xl bg-white border border-[#0A1D4E]/15 p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-sm">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-3 py-1 rounded-lg bg-[#0A1D4E] text-white text-[11px] font-black uppercase tracking-wide">
+                    Mode A · Normal Mode
+                  </span>
+                  <span className="text-xs font-extrabold text-[#0A4D2E]">
+                    Low-Data Mode ON
+                  </span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black text-[#0A1D4E]">
+                  Lagos to Abuja to Abroad — Full Cloud Chat &amp; Calls
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  1-to-1 chats, community groups, voice notes, pictures, videos, voice &amp; video calls, file sharing, group calls, 24h status, and stories with minimal mobile data.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                <span className="text-xs font-bold text-slate-600">
+                  Switch anytime between Mode A &amp; Mode B
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('CONNECT', 'normal')}
+                  className="px-4 py-2 rounded-xl bg-[#0A1D4E] hover:bg-[#132F75] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>Open Normal Chat</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Mode B Card */}
+            <div className="rounded-2xl bg-gradient-to-br from-[#0A4D2E] to-[#083B23] text-white border border-[#0A4D2E] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-md">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-3 py-1 rounded-lg bg-[#FDE047] text-[#0A1D4E] text-[11px] font-black uppercase tracking-wide">
+                    Mode B · Offline Connect — Limitless
+                  </span>
+                  <span className="text-xs font-extrabold text-emerald-200">
+                    No Data, No Wahala
+                  </span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black text-white">
+                  Nearby Mesh + Nationwide &amp; Global Auto-Routing
+                </h3>
+                <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+                  Works nearby (Bluetooth, Wi-Fi Direct, Local Mesh) AND far away (Low-Data, SMS Fallback, GPS/Location &amp; Satellite-Ready relay). Create/join groups by code, save offline, download media once, screen share, polls, stickers &amp; auto-queued delivery.
+                </p>
+                <div className="flex flex-wrap gap-2 text-[11px] font-black text-[#FDE047]">
+                  <span className="px-2.5 py-1 rounded-lg bg-white/10">₦100 / 7d</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white/10">₦500 / 14d</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white/10">₦1,000 / 30d</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white/10">₦1,500 / 60d</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white/10">₦2,000 / 90d</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/15">
+                <span className="text-xs font-bold text-emerald-200">
+                  1 PIN unlocks BOTH Mode A &amp; Mode B on 1 Device
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('OFFLINE_CONNECT', 'offline')}
+                  className="px-4 py-2 rounded-xl bg-[#FDE047] hover:bg-amber-300 text-[#0A1D4E] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <WifiOff className="w-3.5 h-3.5" />
+                  <span>Enter Offline Mode</span>
+                </button>
               </div>
             </div>
           </div>

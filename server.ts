@@ -40,6 +40,7 @@ import { registerNecoPinRoutes } from './src/lib/neco-pin-routes';
 import { registerPostUtmePinRoutes } from './src/lib/post-utme-pin-routes';
 import { registerJobPinRoutes } from './src/lib/job-pin-routes';
 import { registerPaymentVoucherRoutes } from './src/lib/payment-voucher-routes';
+import { registerOfflineConnectRoutes } from './src/lib/offline-connect-routes';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
   try {
@@ -489,6 +490,11 @@ registerJobPinRoutes(app);
 // EFADO BANK TRANSFER & STORE VOUCHER PAYMENT ROUTES (ALL 5 CBT SECTORS)
 // ============================================================================
 registerPaymentVoucherRoutes(app);
+
+// ============================================================================
+// EFADO OFFLINE CONNECT MODE (PINs, QUERIES, MESH SYNC, STREAM & ADMIN)
+// ============================================================================
+registerOfflineConnectRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {

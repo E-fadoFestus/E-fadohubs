@@ -39,8 +39,23 @@ import {
   Volume2,
   Vote,
   Wallet,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
+import {
+  OFFLINE_CONNECT_PLANS,
+  type OfflineActivationLicense,
+  type OfflinePlanId,
+} from '../../constants/offlineConnectConfig';
+import {
+  getOfflineLicenseStatus,
+  getOrCreateOfflineDeviceId,
+  loadOfflineLicense,
+  saveOfflineLicense,
+} from '../../services/offlineConnectEngine';
+import { OfflinePinGateModal } from '../connect/OfflinePinGateModal';
+import { OfflineConnectWorkspace } from '../connect/OfflineConnectWorkspace';
 import { auth, db, collection, doc, limit, onSnapshot, query, where } from '../../firebase';
 import { UserProfile } from '../../types';
 import { efadoNexusApi, startEfadoWebRtcSession } from '../../services/efadoNexusApi';
@@ -230,6 +245,91 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [replyTo, setReplyTo] = useState<{ id: string; senderName: string; snippet: string } | null>(null);
   const [editingMsg, setEditingMsg] = useState<{ id: string; content: string; createdAtMs?: number } | null>(null);
   const [activeTab, setActiveTab] = useState<'CHATS' | 'COMMUNITIES' | 'STATUS' | 'CALLS'>('CHATS');
+
+  // EFADO CONNECT MODE A (NORMAL) vs MODE B (OFFLINE CONNECT MODE - LIMITLESS)
+  const [connectMode, setConnectMode] = useState<'NORMAL' | 'OFFLINE'>(() => {
+    try {
+      const m = new URLSearchParams(window.location.search).get('mode');
+      return m === 'offline' ? 'OFFLINE' : 'NORMAL';
+    } catch {
+      return 'NORMAL';
+    }
+  });
+  const [isOnlineNet, setIsOnlineNet] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineLicense, setOfflineLicense] = useState<OfflineActivationLicense | null>(null);
+  const [showOfflinePinModal, setShowOfflinePinModal] = useState(false);
+  const [offlineModalTab, setOfflineModalTab] = useState<'BUY' | 'ACTIVATE'>('BUY');
+  const [preselectedOfflinePlan, setPreselectedOfflinePlan] = useState<OfflinePlanId>('popular_14d');
+  const [showOneDayPopup, setShowOneDayPopup] = useState(false);
+
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(location.search || window.location.search);
+      const m = sp.get('mode');
+      if (m === 'offline') setConnectMode('OFFLINE');
+      else if (m === 'normal') setConnectMode('NORMAL');
+    } catch {
+      // ignore
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnlineNet(true);
+    const onOffline = () => setIsOnlineNet(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const saved = await loadOfflineLicense();
+      if (!active || !saved) return;
+      setOfflineLicense(saved);
+      const st = getOfflineLicenseStatus(saved);
+      if (st.showOneDayWarning && !st.expired) {
+        setShowOneDayPopup(true);
+      }
+      // Verify live server status if online (handles Admin deactivation cleanly)
+      if (navigator.onLine) {
+        try {
+          const resp = await fetch('/api/offline-connect/pins/check-expiry', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: saved.pin, deviceId: getOrCreateOfflineDeviceId() }),
+          });
+          if (resp.ok) {
+            const j = await resp.json();
+            if (!active) return;
+            if (j?.expiresAt && j.expiresAt !== saved.expiresAt) {
+              const updated = { ...saved, expiresAt: j.expiresAt };
+              setOfflineLicense(updated);
+              await saveOfflineLicense(updated);
+            }
+            if (j?.blocked) {
+              setFeedback('Your Offline Connect PIN was deactivated by Admin.');
+              setOfflineLicense({ ...saved, expiresAt: new Date(Date.now() - 1000).toISOString() });
+            } else if (j?.showOneDayWarning && !j?.expired) {
+              setShowOneDayPopup(true);
+            }
+          }
+        } catch {
+          // Offline stays trusted locally via signed license
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const offlineStatus = useMemo(() => getOfflineLicenseStatus(offlineLicense), [offlineLicense]);
 
   // Chat List Filter & Preferences
   const [chatFilter, setChatFilter] = useState<'ALL' | 'ARCHIVED' | 'STARRED'>('ALL');
@@ -715,6 +815,71 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       </header>
 
       <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 flex-1 flex flex-col gap-4">
+        {/* MODE A (NORMAL) <-> MODE B (OFFLINE CONNECT MODE) SWITCHER BAR */}
+        <section className="rounded-3xl bg-[#FFFDF7] border-2 border-[#0A1D4E]/25 p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                connectMode === 'OFFLINE'
+                  ? 'bg-[#0A4D2E] text-[#FDE047]'
+                  : 'bg-[#0A1D4E] text-white'
+              }`}
+            >
+              {connectMode === 'OFFLINE' ? <WifiOff className="w-6 h-6" /> : <Wifi className="w-6 h-6" />}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm sm:text-base font-black text-[#0A1D4E]">
+                  {connectMode === 'OFFLINE'
+                    ? 'MODE B: OFFLINE CONNECT MODE — No Data, No Wahala'
+                    : 'MODE A: NORMAL MODE (Low-Data Mode ON)'}
+                </span>
+                {offlineStatus.active ? (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-[#0A4D2E] text-[#FDE047] text-xs font-black tabular-nums">
+                    OFFLINE MODE ON - Expires in {offlineStatus.daysLeft} Day{offlineStatus.daysLeft === 1 ? '' : 's'}
+                  </span>
+                ) : offlineStatus.expired ? (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-rose-600 text-white text-xs font-black">
+                    Offline Mode Expired - Buy New PIN
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 text-[#0A1D4E] border border-amber-300 text-xs font-black">
+                    Offline PIN Required for Mode B (From ₦100)
+                  </span>
+                )}
+              </div>
+              <p className="text-xs font-semibold text-slate-600">
+                {connectMode === 'OFFLINE'
+                  ? 'Limitless Nearby (Bluetooth + Wi-Fi Direct + Mesh) & Far Away (Lagos -> Abuja -> Abroad) in one PIN.'
+                  : 'Chat globally with data — or tap SWITCH MODE anytime for zero-data Nearby + Far Away Offline Connect.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!offlineStatus.active && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOfflineModalTab('BUY');
+                  setShowOfflinePinModal(true);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-[#FDE047] text-xs sm:text-sm font-black whitespace-nowrap shadow"
+              >
+                {offlineStatus.expired ? 'BUY AGAIN' : 'Buy / Activate Offline PIN'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setConnectMode((prev) => (prev === 'NORMAL' ? 'OFFLINE' : 'NORMAL'))}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0A1D4E] hover:bg-[#07163B] text-white text-xs sm:text-sm font-black inline-flex items-center gap-1.5 whitespace-nowrap shadow"
+            >
+              <RefreshCw className="w-4 h-4 text-[#FDE047]" />
+              <span>SWITCH MODE ({connectMode === 'NORMAL' ? 'Go Offline Mode' : 'Go Normal Mode'})</span>
+            </button>
+          </div>
+        </section>
+
         {feedback && (
           <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-sm font-semibold flex items-center justify-between">
             <span>{feedback}</span>
@@ -723,6 +888,112 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             </button>
           </div>
         )}
+
+        {connectMode === 'OFFLINE' ? (
+          offlineStatus.active && offlineLicense ? (
+            <OfflineConnectWorkspace
+              user={user}
+              license={offlineLicense}
+              daysLeft={offlineStatus.daysLeft}
+              isOnline={isOnlineNet}
+              onOpenPinModal={(tab = 'BUY') => {
+                setOfflineModalTab(tab);
+                setShowOfflinePinModal(true);
+              }}
+              onSwitchToNormalMode={() => setConnectMode('NORMAL')}
+            />
+          ) : (
+            <section className="rounded-3xl bg-[#FFFDF7] border-2 border-[#0A4D2E] p-6 sm:p-8 space-y-6 shadow-xl">
+              <div className="text-center max-w-2xl mx-auto space-y-2">
+                {offlineStatus.expired ? (
+                  <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-xl bg-rose-100 text-rose-900 border border-rose-300 text-sm font-black">
+                    Offline Mode Expired - Buy New PIN
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-xl bg-emerald-100 text-[#0A4D2E] border border-emerald-300 text-xs font-black uppercase tracking-wider">
+                    MODE B · NO DATA, NO WAHALA · LIMITLESS
+                  </div>
+                )}
+                <h2 className="text-2xl sm:text-3xl font-black text-[#0A1D4E]">
+                  {offlineStatus.expired
+                    ? 'Your Offline Connect Plan Expired'
+                    : 'Unlock Limitless Offline Connect Mode for EFADO HUB'}
+                </h2>
+                <p className="text-sm text-slate-700 font-medium">
+                  One PIN gives you access to BOTH Mode A (Normal) &amp; Mode B (Offline). Connect nearby in school/church/compound via Bluetooth &amp; Wi-Fi Direct, OR connect Lagos to Abuja &amp; Abroad via Low-Data API, Mesh Relay, SMS Fallback, GPS &amp; Satellite-Ready channels.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                {OFFLINE_CONNECT_PLANS.map((plan) => (
+                  <div
+                    key={plan.id}
+                    className="rounded-2xl bg-[#FAF7F0] border-2 border-[#0A4D2E]/25 p-4 flex flex-col justify-between gap-3 hover:border-[#0A4D2E] transition-all"
+                  >
+                    <div>
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-[#0A1D4E] text-[#FDE047] text-[10px] font-black uppercase">
+                        {plan.badge}
+                      </span>
+                      <p className="text-2xl font-black text-[#0A4D2E] mt-2 tabular-nums">
+                        ₦{plan.priceNgn.toLocaleString()}
+                      </p>
+                      <p className="text-sm font-black text-[#0A1D4E]">{plan.durationLabel}</p>
+                      <p className="text-xs text-slate-600 mt-1">{plan.subtitle}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreselectedOfflinePlan(plan.id);
+                        setOfflineModalTab('BUY');
+                        setShowOfflinePinModal(true);
+                      }}
+                      className="w-full min-h-[40px] rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black"
+                    >
+                      {offlineStatus.expired ? 'BUY AGAIN' : `Select ₦${plan.priceNgn.toLocaleString()}`}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                {offlineStatus.expired ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOfflineModalTab('BUY');
+                      setShowOfflinePinModal(true);
+                    }}
+                    className="min-h-[48px] px-8 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black shadow-lg"
+                  >
+                    BUY AGAIN (Get Instant PIN)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOfflineModalTab('BUY');
+                      setShowOfflinePinModal(true);
+                    }}
+                    className="min-h-[48px] px-7 rounded-2xl bg-[#0A4D2E] hover:bg-[#083D24] text-[#FDE047] text-sm font-black shadow-lg"
+                  >
+                    Buy Offline PIN Now (Paystack / Flutterwave / Voucher)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOfflineModalTab('ACTIVATE');
+                    setShowOfflinePinModal(true);
+                  }}
+                  className="min-h-[48px] px-6 rounded-2xl bg-[#0A1D4E] hover:bg-[#071538] text-white text-sm font-black shadow"
+                >
+                  I Have a PIN — Verify &amp; Activate
+                </button>
+              </div>
+            </section>
+          )
+        ) : (
+          <>
 
         {/* Active WebRTC Call Panel */}
         {activeCall && (
@@ -1626,6 +1897,8 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             </section>
           </div>
         )}
+          </>
+        )}
       </main>
 
       {/* Group Info + Wallpaper + Chat Lock Modal */}
@@ -1802,6 +2075,57 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* 1-Day Left Renewal Warning Popup */}
+      {showOneDayPopup && offlineStatus.active && offlineStatus.showOneDayWarning && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-3xl bg-[#FFFDF7] border-2 border-[#0A4D2E] p-6 space-y-4 shadow-2xl text-center">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-[#0A1D4E] flex items-center justify-center mx-auto">
+              <Clock className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black text-[#0A1D4E]">
+              Your Offline Mode expires in 1 day. Renew Now?
+            </h3>
+            <p className="text-xs font-semibold text-slate-600">
+              Keep your limitless chats, voice/video calls, saved offline media, and worldwide EFADO HUB connection running without interruption.
+            </p>
+            <div className="flex flex-wrap gap-2 justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOneDayPopup(false);
+                  setOfflineModalTab('BUY');
+                  setShowOfflinePinModal(true);
+                }}
+                className="min-h-[44px] px-5 rounded-xl bg-[#0A4D2E] text-[#FDE047] text-xs font-black"
+              >
+                Renew Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowOneDayPopup(false)}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-200 text-[#0A1D4E] text-xs font-black"
+              >
+                Later
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Offline PIN Purchase + Single-Device Verification Modal */}
+      <OfflinePinGateModal
+        open={showOfflinePinModal}
+        onClose={() => setShowOfflinePinModal(false)}
+        user={user}
+        initialTab={offlineModalTab}
+        preselectedPlanId={preselectedOfflinePlan}
+        onActivated={(lic) => {
+          setOfflineLicense(lic);
+          setConnectMode('OFFLINE');
+          setShowOneDayPopup(false);
+        }}
+      />
     </div>
   );
 };

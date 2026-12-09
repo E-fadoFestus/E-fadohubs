@@ -9,8 +9,13 @@ import {
   verifyBearerUser,
 } from './wallet-security.js';
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
+import { sendAutoPinNotifications } from './auto-pin-delivery.js';
 import { toCanonicalCbtSector } from './cbt-sector-pin-helper.js';
-import { buildCrossSectorPinErrorMessage } from '../constants/cbtSectorPinConfig.js';
+import {
+  ADMIN_PIN_SECTORS,
+  buildCrossSectorPinErrorMessage,
+  type CanonicalAdminSectorCode,
+} from '../constants/cbtSectorPinConfig.js';
 import {
   DEFAULT_PIN_PRICING,
   JAMB_PIN_ALPHABET,
@@ -51,6 +56,7 @@ import {
   VOUCHER_CODE_REGEX,
   buildVoucherAnalytics,
   extractExamFromVoucherCode,
+  extractSectorFromVoucherCode,
   generateBatchRecordId,
   generatePendingPaymentId,
   normalizeVoucherCode,
@@ -165,6 +171,82 @@ function getExamCollectionConfig(
         alphabet: JAMB_PIN_ALPHABET,
       };
   }
+}
+
+function resolveCanonicalAdminSector(
+  rawSector: unknown,
+  rawSubSector?: unknown
+): {
+  sector: CanonicalAdminSectorCode;
+  exam: ExamPaymentType;
+  subSector?: 'POSTUTME_UNI' | 'POSTUTME_POLY';
+  sectorLabel: string;
+} | null {
+  const combined = String(rawSector || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const sub = String(rawSubSector || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+
+  if (combined === 'POSTUTME_POLY' || combined === 'POST_UTME_POLY' || combined === 'POLYTECHNIC' || (combined.startsWith('POST') && sub === 'POSTUTME_POLY')) {
+    return { sector: 'POSTUTME_POLY', exam: 'POST_UTME', subSector: 'POSTUTME_POLY', sectorLabel: 'Post-UTME Polytechnic' };
+  }
+  if (combined === 'POSTUTME_UNI' || combined === 'POST_UTME_UNI' || combined === 'POST_UTME' || combined === 'POSTUTME' || combined === 'PUTM') {
+    return { sector: 'POSTUTME_UNI', exam: 'POST_UTME', subSector: 'POSTUTME_UNI', sectorLabel: 'Post-UTME University' };
+  }
+  if (combined === 'JAMB') {
+    return { sector: 'JAMB', exam: 'JAMB', sectorLabel: 'JAMB' };
+  }
+  if (combined === 'WAEC') {
+    return { sector: 'WAEC', exam: 'WAEC', sectorLabel: 'WAEC' };
+  }
+  if (combined === 'NECO') {
+    return { sector: 'NECO', exam: 'NECO', sectorLabel: 'NECO' };
+  }
+  if (combined === 'JOB' || combined === 'JOB_INTERVIEW' || combined === 'JOB_CBT' || combined === 'EFADO_JOB_CBT_HUB') {
+    return { sector: 'JOB', exam: 'JOB', sectorLabel: 'EFADO JOB CBT HUB' };
+  }
+  const byMeta = ADMIN_PIN_SECTORS.find((s) => s.code === rawSector || s.label.toUpperCase() === String(rawSector || '').trim().toUpperCase());
+  if (byMeta) {
+    return resolveCanonicalAdminSector(byMeta.code);
+  }
+  return null;
+}
+
+function generateFlutterwaveOrderReference(): string {
+  const ts = Date.now().toString(36).toUpperCase();
+  const rnd = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `EFADO-FLW-${ts}-${rnd}`;
+}
+
+const FLUTTERWAVE_ORDER_REF_REGEX = /^EFADO-FLW-[A-Z0-9_-]{4,54}$/;
+
+async function getConfiguredFlutterwaveKeys(db: any): Promise<{ publicKey: string; secretKey: string }> {
+  let publicKey = String(
+    process.env.FLUTTERWAVE_PUBLIC_KEY ||
+      process.env.FLWPUBK_LIVE ||
+      process.env.FLWPUBK ||
+      process.env.VITE_FLUTTERWAVE_PUBLIC_KEY ||
+      ''
+  ).trim();
+  const secretKey = String(
+    process.env.FLWSECK_LIVE ||
+      process.env.FLUTTERWAVE_CLIENT_SECRET ||
+      process.env.FLUTTERWAVE_SECRET_KEY ||
+      process.env.FLW_SECRET_KEY ||
+      process.env.FLWSECK ||
+      ''
+  ).trim();
+
+  if (!publicKey) {
+    try {
+      const snap = await db.collection('jamb_cbt_settings').doc('pin_pricing').get();
+      if (docExists(snap)) {
+        const cfgKey = String(snap.data()?.flutterwavePublicKey || '').trim();
+        if (cfgKey) publicKey = cfgKey;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return { publicKey, secretKey };
 }
 
 function generateExamPinCode(
@@ -460,6 +542,356 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
   });
 
   // =========================================================================
+  // 1B. STUDENT: Auto PIN Flutterwave Config, Prepare & Live Verify
+  // =========================================================================
+  app.get('/api/exam-payments/auto-pin/config', async (_req: express.Request, res: express.Response) => {
+    try {
+      const db = getServerDb();
+      const { publicKey, secretKey } = await getConfiguredFlutterwaveKeys(db);
+      return res.json({
+        ok: true,
+        flutterwave: {
+          configured: Boolean(publicKey && secretKey),
+          publicKey,
+          mode: 'LIVE',
+        },
+      });
+    } catch {
+      return res.json({
+        ok: true,
+        flutterwave: { configured: false, publicKey: '', mode: 'LIVE' },
+      });
+    }
+  });
+
+  app.post('/api/exam-payments/auto-pin/flutterwave/prepare', async (req: express.Request, res: express.Response) => {
+    try {
+      const ip = getClientIp(req);
+      const rate = checkRateLimit(`flw_prepare_${ip}`, 25, 60_000);
+      if (!rate.allowed) {
+        return res.status(429).json({ ok: false, message: `Too many requests. Try again in ${rate.retryAfterSec}s.` });
+      }
+
+      const canonical =
+        resolveCanonicalAdminSector(req.body?.sector || req.body?.exam, req.body?.subSector) || null;
+      if (!canonical) {
+        return res.status(400).json({ ok: false, message: 'Please select a valid exam sector.' });
+      }
+
+      const packageId = String(req.body?.packageId || '').trim();
+      const buyerName = String(req.body?.name || req.body?.studentName || '').trim().slice(0, 120);
+      const phoneRaw = String(req.body?.phone || req.body?.studentPhone || '').trim().slice(0, 40);
+      const emailRaw = String(req.body?.email || req.body?.studentEmail || '').trim().toLowerCase().slice(0, 160);
+      const schoolId = String(req.body?.schoolId || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '')
+        .slice(0, 40);
+      const schoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
+
+      if (!buyerName || buyerName.length < 2) {
+        return res.status(400).json({ ok: false, message: 'Please enter your Full Name.' });
+      }
+      const cleanDigits = normalizeNigerianPhoneDigits(phoneRaw);
+      if (!cleanDigits || cleanDigits.length < 7) {
+        return res.status(400).json({ ok: false, message: 'Please enter a valid Phone Number.' });
+      }
+
+      const db = getServerDb();
+      const pkg = await resolveAuthoritativeExamPackage(db, canonical.exam, packageId);
+      if (!pkg) {
+        return res.status(400).json({ ok: false, message: 'Selected PIN plan is invalid.' });
+      }
+
+      const { publicKey, secretKey } = await getConfiguredFlutterwaveKeys(db);
+      if (!publicKey || !secretKey) {
+        return res.status(503).json({
+          ok: false,
+          message: 'Flutterwave Live checkout is being configured. Use Paystack, Bank Transfer, or Store Voucher.',
+        });
+      }
+
+      const reference = generateFlutterwaveOrderReference();
+      const nowIso = new Date().toISOString();
+      const customerEmail =
+        emailRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)
+          ? emailRaw
+          : `student.${cleanDigits}@buyer.e-fado.com`;
+
+      const pendingOrder = {
+        reference,
+        provider: 'FLUTTERWAVE' as const,
+        exam: canonical.exam,
+        sector: canonical.sector,
+        subSector: canonical.subSector || null,
+        sectorLabel: canonical.sectorLabel,
+        packageId: pkg.id,
+        packageType: pkg.type,
+        amountNgn: pkg.priceNgn,
+        durationDays: pkg.durationDays,
+        durationLabel: pkg.durationLabel,
+        maxStudents: pkg.maxStudents,
+        buyerName,
+        buyerPhone: phoneRaw,
+        buyerPhoneMasked: maskPhoneNumber(phoneRaw),
+        buyerEmail: customerEmail,
+        pin: null,
+        status: 'PENDING' as const,
+        paymentStatus: 'UNPAID' as const,
+        smsDelivered: false,
+        emailDelivered: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
+      };
+
+      await db.collection('auto_pin_orders').doc(reference).set(pendingOrder);
+
+      return res.json({
+        ok: true,
+        reference,
+        publicKey,
+        currency: 'NGN',
+        amountNgn: pkg.priceNgn,
+        email: customerEmail,
+        phone: phoneRaw,
+        name: buyerName,
+        sector: canonical.sector,
+        sectorLabel: canonical.sectorLabel,
+        package: pkg,
+        meta: {
+          purpose: 'efado_auto_pin',
+          reference,
+          sector: canonical.sector,
+          exam: canonical.exam,
+          subSector: canonical.subSector || null,
+          packageId: pkg.id,
+          expectedPriceNgn: pkg.priceNgn,
+          buyerName,
+          buyerPhone: phoneRaw,
+          buyerEmail: customerEmail,
+          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
+        },
+      });
+    } catch (err: any) {
+      console.error('[Flutterwave Auto PIN Prepare Error]', err?.message || err);
+      return res.status(500).json({ ok: false, message: 'Could not initialize Flutterwave checkout.' });
+    }
+  });
+
+  app.post('/api/exam-payments/auto-pin/flutterwave/verify', async (req: express.Request, res: express.Response) => {
+    try {
+      const ip = getClientIp(req);
+      const rate = checkRateLimit(`flw_verify_${ip}`, 30, 60_000);
+      if (!rate.allowed) {
+        return res.status(429).json({ ok: false, message: `Too many requests. Try again in ${rate.retryAfterSec}s.` });
+      }
+
+      const reference = String(req.body?.reference || req.body?.tx_ref || '').trim().toUpperCase();
+      const transactionId = String(req.body?.transactionId || req.body?.transaction_id || '').trim();
+      if (!FLUTTERWAVE_ORDER_REF_REGEX.test(reference) || !/^[0-9]{4,24}$/.test(transactionId)) {
+        return res.status(400).json({
+          ok: false,
+          message: 'Payment not confirmed. If money was deducted, contact support with reference.',
+        });
+      }
+
+      const db = getServerDb();
+      const { secretKey } = await getConfiguredFlutterwaveKeys(db);
+      if (!secretKey) {
+        return res.status(503).json({
+          ok: false,
+          message: 'Flutterwave verification key not configured.',
+        });
+      }
+
+      const orderRef = db.collection('auto_pin_orders').doc(reference);
+      const existingSnap = await orderRef.get();
+      if (!docExists(existingSnap)) {
+        return res.status(404).json({ ok: false, message: 'Order reference not found.' });
+      }
+      const existingOrder = existingSnap.data();
+      if (existingOrder?.status === 'SUCCESS' && existingOrder.pin) {
+        return res.json({
+          ok: true,
+          status: 'SUCCESS',
+          pin: existingOrder.pin,
+          sector: existingOrder.sector,
+          sectorLabel: existingOrder.sectorLabel,
+          durationLabel: existingOrder.durationLabel,
+          smsDelivered: Boolean(existingOrder.smsDelivered),
+          emailDelivered: Boolean(existingOrder.emailDelivered),
+          order: existingOrder,
+        });
+      }
+
+      const lockKey = `flw_issue_${reference}`;
+      if (!acquireInFlightLock(lockKey)) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+
+      try {
+        const flwResp = await fetch(
+          `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(transactionId)}/verify`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+        if (!flwResp.ok) {
+          return res.status(502).json({
+            ok: false,
+            networkError: true,
+            message: 'Checking payment... Please wait. Do not pay again.',
+          });
+        }
+        const flwJson: any = await flwResp.json().catch(() => null);
+        const txData = flwJson?.data;
+        if (!txData || String(txData.status || '').toLowerCase() !== 'successful') {
+          return res.status(402).json({
+            ok: false,
+            message: 'Payment not confirmed. If money was deducted, contact support with reference.',
+          });
+        }
+        if (String(txData.currency || '').toUpperCase() !== 'NGN') {
+          return res.status(402).json({ ok: false, message: 'Invalid payment currency.' });
+        }
+        if (txData.tx_ref && String(txData.tx_ref).trim().toUpperCase() !== reference) {
+          return res.status(400).json({ ok: false, message: 'Transaction reference mismatch.' });
+        }
+
+        const expectedPriceNgn = Number(existingOrder.amountNgn || 0);
+        if (!Number.isFinite(expectedPriceNgn) || Number(txData.amount || 0) < expectedPriceNgn) {
+          return res.status(402).json({ ok: false, message: 'Underpaid Flutterwave amount.' });
+        }
+
+        const canonical = resolveCanonicalAdminSector(existingOrder.sector || existingOrder.exam, existingOrder.subSector);
+        if (!canonical) {
+          return res.status(400).json({ ok: false, message: 'Invalid order exam sector.' });
+        }
+        const examCfg = getExamCollectionConfig(canonical.exam, canonical.subSector);
+        const verifiedUser = await verifyBearerUser(req).catch(() => null);
+
+        const txResult = await db.runTransaction(async (tx: any) => {
+          const snap = await tx.get(orderRef);
+          const current = docExists(snap) ? snap.data() : existingOrder;
+          if (current?.status === 'SUCCESS' && current.pin) {
+            return { pin: current.pin, order: current, alreadyIssued: true };
+          }
+
+          let generatedPin = '';
+          for (let attempt = 0; attempt < 8; attempt++) {
+            const candidate = generateExamPinCode(canonical.exam, canonical.subSector);
+            const candidateSnap = await tx.get(db.collection(examCfg.pinsCollection).doc(candidate));
+            if (!docExists(candidateSnap)) {
+              generatedPin = candidate;
+              break;
+            }
+          }
+          if (!generatedPin) {
+            throw new Error('Could not allocate unique Auto PIN.');
+          }
+
+          const nowIso = new Date().toISOString();
+          const phoneDigits = normalizeNigerianPhoneDigits(String(current.buyerPhone || ''));
+          const completedOrder = {
+            ...current,
+            pin: generatedPin,
+            transactionId,
+            status: 'SUCCESS',
+            paymentStatus: 'PAID',
+            paymentMethod: String(txData.payment_type || 'Flutterwave'),
+            paidAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+          const pinDoc = {
+            pin: generatedPin,
+            pinCode: generatedPin,
+            sector: toCanonicalCbtSector(canonical.exam),
+            ...(canonical.subSector ? { subSector: canonical.subSector } : {}),
+            isUsed: false,
+            type: current.packageType || 'SINGLE',
+            priceNgn: Number(current.amountNgn || expectedPriceNgn),
+            durationDays: Number(current.durationDays || 1),
+            durationLabel: String(current.durationLabel || '1 Day Practice'),
+            maxStudents: Number(current.maxStudents || 1),
+            usedCount: 0,
+            status: 'ACTIVE',
+            deviceId: null,
+            activatedByName: null,
+            activatedByPhoneMasked: null,
+            activatedAt: null,
+            expiresAt: null,
+            createdAt: nowIso,
+            createdByEmail: current.buyerEmail || 'flutterwave@e-fado.com',
+            source: 'FLUTTERWAVE',
+            paymentStatus: 'PAID',
+            paymentMethod: String(txData.payment_type || 'Flutterwave'),
+            flutterwaveReference: reference,
+            buyerName: String(current.buyerName || 'EFADO Student'),
+            buyerPhoneMasked: String(current.buyerPhoneMasked || maskPhoneNumber(current.buyerPhone || '')),
+            buyerPhoneNormalized: phoneDigits || null,
+            buyerEmail: String(current.buyerEmail || ''),
+            ...(current.schoolId ? { schoolId: current.schoolId, schoolName: current.schoolName } : {}),
+          };
+
+          // Write order first, then PIN (matches firestore.rules getAfter atomicity check)
+          tx.set(orderRef, completedOrder);
+          tx.set(db.collection(examCfg.pinsCollection).doc(generatedPin), pinDoc);
+          return { pin: generatedPin, order: completedOrder, alreadyIssued: false };
+        });
+
+        let smsDelivered = Boolean(txResult.order?.smsDelivered);
+        let emailDelivered = Boolean(txResult.order?.emailDelivered);
+        if (!txResult.alreadyIssued) {
+          const delivery = await sendAutoPinNotifications(db, {
+            sectorLabel: canonical.sectorLabel,
+            exam: canonical.exam,
+            pin: txResult.pin,
+            packageLabel: String(existingOrder.durationLabel || 'Practice PIN'),
+            amountNgn: expectedPriceNgn,
+            durationDays: Number(existingOrder.durationDays || 1),
+            buyerName: String(existingOrder.buyerName || 'EFADO Student'),
+            buyerPhone: String(existingOrder.buyerPhone || ''),
+            buyerEmail: String(existingOrder.buyerEmail || ''),
+            reference,
+            provider: 'FLUTTERWAVE',
+            userUid: verifiedUser?.uid || null,
+          });
+          smsDelivered = delivery.smsDelivered;
+          emailDelivered = delivery.emailDelivered;
+          await orderRef.update({ smsDelivered, emailDelivered }).catch(() => {});
+        }
+
+        return res.json({
+          ok: true,
+          status: 'SUCCESS',
+          pin: txResult.pin,
+          sector: canonical.sector,
+          sectorLabel: canonical.sectorLabel,
+          durationLabel: existingOrder.durationLabel,
+          smsDelivered,
+          emailDelivered,
+          order: txResult.order,
+        });
+      } finally {
+        releaseInFlightLock(lockKey);
+      }
+    } catch (err: any) {
+      console.error('[Flutterwave Auto PIN Verify Error]', err?.message || err);
+      return res.status(500).json({
+        ok: false,
+        networkError: true,
+        message: 'Checking payment... Please wait. Do not pay again.',
+      });
+    }
+  });
+
+  // =========================================================================
   // 2. STUDENT: Redeem Store Scratch-Card Voucher (E-FADO-<EXAM>-XXXX-XXXX)
   // =========================================================================
   app.post('/api/exam-payments/vouchers/redeem', async (req: express.Request, res: express.Response) => {
@@ -525,20 +957,25 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
     try {
       const db = getServerDb();
-      const examCfg = getExamCollectionConfig(exam);
+      const voucherSector = extractSectorFromVoucherCode(voucherCode);
+      const examCfg = getExamCollectionConfig(
+        exam,
+        voucherSector === 'POSTUTME_POLY' ? 'POSTUTME_POLY' : 'POSTUTME_UNI'
+      );
       const voucherRef = db.collection('vouchers').doc(voucherCode);
       const maskedPhone = maskPhoneNumber(phoneRaw);
+      const isSectorNativeVoucher = !voucherCode.startsWith('E-FADO-');
 
-      // Step A (Atomic Transaction 1): Validate UNUSED voucher, mark USED, and create UNUSED official exam PIN
+      // Step A (Atomic Transaction 1): Validate UNUSED voucher, mark USED, and ensure official exam PIN exists
       const stepA = await db.runTransaction(async (tx: any) => {
         const vSnap = await tx.get(voucherRef);
         if (!docExists(vSnap)) {
-          throw new VoucherRedeemError(404, 'This PIN is invalid or already used');
+          throw new VoucherRedeemError(404, 'PIN not found');
         }
 
         const vData = vSnap.data() as VoucherRecord;
         if (!vData) {
-          throw new VoucherRedeemError(403, 'This PIN is invalid or already used');
+          throw new VoucherRedeemError(403, 'PIN not found');
         }
         if (vData.exam && vData.exam !== exam) {
           throw new VoucherRedeemError(
@@ -549,22 +986,31 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
             )
           );
         }
-        if (vData.status !== 'UNUSED') {
-          throw new VoucherRedeemError(403, 'This PIN is invalid or already used');
+        if (vData.status === 'BLOCKED') {
+          throw new VoucherRedeemError(403, 'This PIN has been blocked by Admin.');
+        }
+        if (vData.status !== 'UNUSED' && vData.status !== 'ACTIVE') {
+          throw new VoucherRedeemError(403, 'PIN already used');
         }
 
-        let generatedPin = '';
-        for (let attempt = 0; attempt < 8; attempt++) {
-          const candidate = generateExamPinCode(exam);
-          const candidateSnap = await tx.get(db.collection(examCfg.pinsCollection).doc(candidate));
-          if (!docExists(candidateSnap)) {
-            generatedPin = candidate;
-            break;
+        let generatedPin = isSectorNativeVoucher ? voucherCode : '';
+        if (!generatedPin) {
+          for (let attempt = 0; attempt < 8; attempt++) {
+            const candidate = generateExamPinCode(exam);
+            const candidateSnap = await tx.get(db.collection(examCfg.pinsCollection).doc(candidate));
+            if (!docExists(candidateSnap)) {
+              generatedPin = candidate;
+              break;
+            }
           }
         }
         if (!generatedPin) {
           throw new Error('Could not allocate exam access PIN.');
         }
+
+        const existingPinSnap = isSectorNativeVoucher
+          ? await tx.get(db.collection(examCfg.pinsCollection).doc(generatedPin))
+          : null;
 
         const nowIso = new Date().toISOString();
         const durationDays = Number(vData.durationDays || 30);
@@ -572,45 +1018,54 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           String(vData.durationLabel || '').trim() ||
           (durationDays === 1 ? '1 Day Practice' : `${durationDays} Days Practice`);
         const priceNgn = Number(vData.priceNgn || 1000);
-
-        const pinDoc = {
-          pin: generatedPin,
-          pinCode: generatedPin,
-          sector: toCanonicalCbtSector(exam),
-          isUsed: false,
-          type: 'SINGLE',
-          priceNgn,
-          durationDays,
-          durationLabel,
-          maxStudents: 1,
-          usedCount: 0,
-          status: 'UNUSED',
-          deviceId: null,
-          activatedByName: null,
-          activatedByPhoneMasked: null,
-          activatedAt: null,
-          expiresAt: null,
-          createdAt: nowIso,
-          createdByEmail: 'voucher@e-fado.com',
-          source: 'VOUCHER',
-          paymentStatus: 'PAID',
-          voucherCode,
-          buyerName: studentName,
-          buyerPhoneMasked: maskedPhone,
-          ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
-        };
+        const expiresAtPreview = new Date(Date.now() + durationDays * 86_400_000).toISOString();
 
         // Mark voucher strictly single-use USED & bind issuedPin
         tx.update(voucherRef, {
           status: 'USED',
           usedAt: nowIso,
           usedByName: studentName,
+          usedByPhone: phoneRaw,
           usedByPhoneMasked: maskedPhone,
           usedDeviceId: deviceId,
           issuedPin: generatedPin,
+          expiresAt: expiresAtPreview,
         });
 
-        tx.set(db.collection(examCfg.pinsCollection).doc(generatedPin), pinDoc);
+        if (!existingPinSnap || !docExists(existingPinSnap)) {
+          const pinDoc = {
+            pin: generatedPin,
+            pinCode: generatedPin,
+            sector: toCanonicalCbtSector(exam),
+            ...(vData.subSector ? { subSector: vData.subSector } : {}),
+            isUsed: false,
+            type: 'SINGLE',
+            priceNgn,
+            durationDays,
+            durationLabel,
+            maxStudents: 1,
+            usedCount: 0,
+            status: 'ACTIVE',
+            deviceId: null,
+            activatedByName: null,
+            activatedByPhoneMasked: null,
+            activatedAt: null,
+            expiresAt: null,
+            createdAt: nowIso,
+            createdByEmail: 'voucher@e-fado.com',
+            source: 'VOUCHER',
+            voucherType: 'STORE',
+            paymentStatus: 'PAID',
+            voucherCode,
+            batchId: vData.batchId || null,
+            batchName: vData.batchName || null,
+            buyerName: studentName,
+            buyerPhoneMasked: maskedPhone,
+            buyerPhoneNormalized: normalizeNigerianPhoneDigits(phoneRaw) || null,
+            ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
+          };
+          tx.set(db.collection(examCfg.pinsCollection).doc(generatedPin), pinDoc);
+        }
 
         return {
           pin: generatedPin,
@@ -621,7 +1076,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         };
       });
 
-      // Step B (Transaction 2): Immediately bind & activate the newly created exam PIN for this device
+      // Step B (Transaction 2): Immediately bind & activate the exam PIN for this device
       const nowMs = Date.now();
       const activatedAtIso = new Date(nowMs).toISOString();
       const expiresAtIso = new Date(nowMs + stepA.durationDays * 86_400_000).toISOString();
@@ -646,6 +1101,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
             deviceId,
             activatedByName: studentName,
             activatedByPhoneMasked: maskedPhone,
+            buyerName: studentName,
+            buyerPhoneMasked: maskedPhone,
+            buyerPhoneNormalized: normalizeNigerianPhoneDigits(phoneRaw) || null,
             activatedAt: activatedAtIso,
             expiresAt: expiresAtIso,
           });
@@ -1009,7 +1467,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
   });
 
   // =========================================================================
-  // 7. BOSS ADMIN: Generate Store Scratch-Card Voucher Batch
+  // 7. BOSS ADMIN: Generate Store Scratch-Card Voucher Batch (All 6 Sectors)
   // =========================================================================
   app.post('/api/exam-payments/admin/vouchers/generate', async (req: express.Request, res: express.Response) => {
     setAdminCorsHeaders(req, res);
@@ -1019,19 +1477,42 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
     }
 
     try {
-      const exam = normalizeExamType(req.body?.exam);
-      if (!exam) {
-        return res.status(400).json({ ok: false, message: 'Select Sector (WAEC / NECO / JAMB / Post-UTME / Job Interview).' });
+      const canonical =
+        resolveCanonicalAdminSector(req.body?.sector || req.body?.exam, req.body?.subSector) || null;
+      if (!canonical) {
+        return res.status(400).json({
+          ok: false,
+          message: 'Select Sector (JAMB / Post-UTME University / Post-UTME Polytechnic / WAEC / NECO / EFADO JOB CBT HUB).',
+        });
       }
 
-      const quantity = Math.min(1000, Math.max(1, Math.floor(Number(req.body?.quantity) || 1)));
-      const priceNgn = Math.max(100, Math.min(1000000, Math.round(Number(req.body?.priceNgn) || 1000)));
-      const durationDays = Math.max(1, Math.min(3650, Math.round(Number(req.body?.durationDays) || 30)));
-      const durationLabel =
-        String(req.body?.durationLabel || '').trim().slice(0, 120) || `${durationDays} Days Access`;
+      const db = getServerDb();
+      const packageId = String(req.body?.packageId || '').trim();
+      const resolvedPkg = packageId ? await resolveAuthoritativeExamPackage(db, canonical.exam, packageId) : null;
+
+      const quantity = Math.min(1000, Math.max(1, Math.floor(Number(req.body?.quantity) || 10)));
+      const priceNgn = resolvedPkg
+        ? resolvedPkg.priceNgn
+        : Math.max(100, Math.min(1000000, Math.round(Number(req.body?.priceNgn) || 500)));
+      const durationDays = resolvedPkg
+        ? resolvedPkg.durationDays
+        : Math.max(1, Math.min(3650, Math.round(Number(req.body?.durationDays) || 1)));
+      const durationLabel = resolvedPkg
+        ? resolvedPkg.durationLabel
+        : String(req.body?.durationLabel || '').trim().slice(0, 120) ||
+          (durationDays === 1 ? '500 Naira for 1 Day' : `${durationDays} Days Access`);
+
+      const shortCodeMap: Record<CanonicalAdminSectorCode, string> = {
+        JAMB: 'JAMB',
+        POSTUTME_UNI: 'PUTME-UNI',
+        POSTUTME_POLY: 'PUTME-POLY',
+        WAEC: 'WAEC',
+        NECO: 'NECO',
+        JOB: 'JOB-HUB',
+      };
       const batchNameRaw = String(req.body?.batchName || '').trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '-');
-      const batchName = (batchNameRaw || `${EXAM_VOUCHER_SHORT_CODE[exam]}-BATCH-${Date.now().toString().slice(-4)}`).slice(0, 64);
-      const agentName = String(req.body?.agentName || '').trim().slice(0, 120) || 'Direct Store / HQ';
+      const batchName = (batchNameRaw || `${shortCodeMap[canonical.sector]}-STORE-${Date.now().toString().slice(-4)}`).slice(0, 64);
+      const agentName = String(req.body?.storeName || req.body?.agentName || '').trim().slice(0, 120) || 'Direct Store / HQ';
       const commissionPerPinNgn = Math.max(
         0,
         Math.min(priceNgn, Math.round(Number(req.body?.commissionPerPinNgn) || 0))
@@ -1039,16 +1520,22 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
       const batchId = generateBatchRecordId();
       const nowIso = new Date().toISOString();
+      const examCfg = getExamCollectionConfig(canonical.exam, canonical.subSector);
       const seen = new Set<string>();
       const preparedVouchers: VoucherRecord[] = [];
+      const preparedSectorPins: Record<string, any>[] = [];
 
       while (preparedVouchers.length < quantity) {
-        const code = generateVoucherCode(exam);
+        const code = generateExamPinCode(canonical.exam, canonical.subSector);
         if (seen.has(code)) continue;
         seen.add(code);
+
         preparedVouchers.push({
           code,
-          exam,
+          exam: canonical.exam,
+          sector: canonical.sector,
+          ...(canonical.subSector ? { subSector: canonical.subSector } : {}),
+          voucherType: 'STORE',
           priceNgn,
           durationDays,
           durationLabel,
@@ -1061,18 +1548,52 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           createdByEmail: session.email,
           usedAt: null,
           usedByName: null,
+          usedByPhone: null,
           usedByPhoneMasked: null,
           usedDeviceId: null,
-          issuedPin: null,
+          issuedPin: code,
+          expiresAt: null,
           blockedAt: null,
           blockedReason: null,
+        });
+
+        preparedSectorPins.push({
+          pin: code,
+          pinCode: code,
+          sector: toCanonicalCbtSector(canonical.exam),
+          ...(canonical.subSector ? { subSector: canonical.subSector } : {}),
+          isUsed: false,
+          type: 'SINGLE',
+          priceNgn,
+          durationDays,
+          durationLabel,
+          maxStudents: 1,
+          usedCount: 0,
+          status: 'ACTIVE',
+          deviceId: null,
+          activatedByName: null,
+          activatedByPhoneMasked: null,
+          activatedAt: null,
+          expiresAt: null,
+          createdAt: nowIso,
+          createdByEmail: session.email,
+          source: 'VOUCHER',
+          voucherType: 'STORE',
+          voucherCode: code,
+          batchId,
+          batchName,
+          paymentStatus: 'PAID',
+          buyerName: null,
+          buyerPhoneMasked: null,
+          vendorName: agentName,
         });
       }
 
       const preparedBatch: PinGenerationBatchRecord = {
         id: batchId,
         kind: 'VOUCHER_BATCH',
-        exam,
+        exam: canonical.exam,
+        sector: canonical.sector,
         batchName,
         agentName,
         quantity,
@@ -1085,16 +1606,19 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         createdByEmail: session.email,
       };
 
-      const db = getServerDb();
       try {
         await db.collection('pin_generation').doc(batchId).set(preparedBatch);
         for (const v of preparedVouchers) {
           await db.collection('vouchers').doc(v.code).set(v);
         }
+        for (const p of preparedSectorPins) {
+          await db.collection(examCfg.pinsCollection).doc(p.pin).set(p);
+        }
         return res.json({
           ok: true,
           batch: preparedBatch,
           vouchers: preparedVouchers,
+          pinsCollection: examCfg.pinsCollection,
         });
       } catch (fsErr: any) {
         if (isPermissionDeniedError(fsErr)) {
@@ -1103,6 +1627,8 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
             code: 'NEEDS_CLIENT_ADMIN_SYNC',
             preparedBatch,
             preparedVouchers,
+            preparedSectorPins,
+            pinsCollection: examCfg.pinsCollection,
             message: 'Sync Google Admin session to save generated voucher batch.',
           });
         }
@@ -1115,7 +1641,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
   });
 
   // =========================================================================
-  // 8. BOSS ADMIN: Disable / Block or Unblock a Voucher PIN (e.g. Stolen Cards)
+  // 8. BOSS ADMIN: Deactivate / Block or Reactivate a Voucher PIN (Dual-Sync)
   // =========================================================================
   app.post('/api/exam-payments/admin/vouchers/toggle-block', async (req: express.Request, res: express.Response) => {
     setAdminCorsHeaders(req, res);
@@ -1126,13 +1652,16 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
     const code = normalizeVoucherCode(String(req.body?.code || ''));
     const action = req.body?.action === 'UNBLOCK' ? 'UNBLOCK' : 'BLOCK';
-    const reason = String(req.body?.reason || 'Disabled / stolen voucher card').trim().slice(0, 240);
+    const reason = String(req.body?.reason || 'Deactivated by Admin').trim().slice(0, 240);
 
     if (!VOUCHER_CODE_REGEX.test(code)) {
       return res.status(400).json({ ok: false, message: 'Invalid voucher code format.' });
     }
 
+    const inferredExam = extractExamFromVoucherCode(code);
+    const fallbackCfg = getExamCollectionConfig(inferredExam || 'JAMB');
     const nowIso = new Date().toISOString();
+
     try {
       const db = getServerDb();
       const vRef = db.collection('vouchers').doc(code);
@@ -1141,12 +1670,9 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         return res.status(404).json({ ok: false, message: 'Voucher PIN not found.' });
       }
       const existing = snap.data() as VoucherRecord;
-      if (existing.status === 'USED') {
-        return res.status(400).json({
-          ok: false,
-          message: 'This voucher was already redeemed by a student and cannot be altered.',
-        });
-      }
+      const pinExam = normalizeExamType(existing.exam) || inferredExam || 'JAMB';
+      const examCfg = getExamCollectionConfig(pinExam);
+      const targetPinCode = String(existing.issuedPin || code).trim().toUpperCase();
 
       if (action === 'BLOCK') {
         await vRef.update({
@@ -1154,15 +1680,26 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           blockedAt: nowIso,
           blockedReason: reason,
         });
+        await db.collection(examCfg.pinsCollection).doc(targetPinCode).update({
+          status: 'BLOCKED',
+          blockedAt: nowIso,
+          blockedReason: reason,
+        }).catch(() => {});
         return res.json({ ok: true, code, status: 'BLOCKED', blockedAt: nowIso });
       }
 
+      const restoreVoucherStatus = existing.usedAt ? 'USED' : 'UNUSED';
       await vRef.update({
-        status: 'UNUSED',
+        status: restoreVoucherStatus,
         blockedAt: null,
         blockedReason: null,
       });
-      return res.json({ ok: true, code, status: 'UNUSED', blockedAt: null });
+      await db.collection(examCfg.pinsCollection).doc(targetPinCode).update({
+        status: 'ACTIVE',
+        blockedAt: null,
+        blockedReason: null,
+      }).catch(() => {});
+      return res.json({ ok: true, code, status: restoreVoucherStatus, blockedAt: null });
     } catch (fsErr: any) {
       if (isPermissionDeniedError(fsErr)) {
         return res.status(409).json({
@@ -1170,8 +1707,22 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           code: 'NEEDS_CLIENT_ADMIN_SYNC',
           preparedUpdate:
             action === 'BLOCK'
-              ? { code, status: 'BLOCKED', blockedAt: nowIso, blockedReason: reason }
-              : { code, status: 'UNUSED', blockedAt: null, blockedReason: null },
+              ? {
+                  code,
+                  status: 'BLOCKED',
+                  blockedAt: nowIso,
+                  blockedReason: reason,
+                  pinsCollection: fallbackCfg.pinsCollection,
+                  pinStatus: 'BLOCKED',
+                }
+              : {
+                  code,
+                  status: 'UNUSED',
+                  blockedAt: null,
+                  blockedReason: null,
+                  pinsCollection: fallbackCfg.pinsCollection,
+                  pinStatus: 'ACTIVE',
+                },
         });
       }
       console.error('[Voucher Toggle Block Error]', fsErr?.message || fsErr);

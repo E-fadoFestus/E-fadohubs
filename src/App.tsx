@@ -613,6 +613,7 @@ function AppContent() {
     if (clean === '/admin/transactions') return 'transactions';
     if (clean === '/admin/pending-payments') return 'pending-payments';
     if (clean === '/admin/voucher-generator') return 'voucher-generator';
+    if (clean === '/admin/offline-connect-pins') return 'offline-connect-pins';
     if (clean === '/admin/settings') return 'settings';
     if (clean === '/admin/vendors') return 'vendors';
     return null;
@@ -1110,6 +1111,15 @@ function AppContent() {
       return;
     }
 
+    if (hub === 'CONNECT' || hub === 'OFFLINE_CONNECT') {
+      const modeVal =
+        hub === 'OFFLINE_CONNECT' || subview === 'offline' || extraProps?.mode === 'offline'
+          ? 'offline'
+          : 'normal';
+      navigateToVerticalHub('nexus-hub', false, `connect?mode=${modeVal}`);
+      return;
+    }
+
     if (hub === 'GIST' || hub === 'nexus' || hub === 'nexus-hub' || hub === 'nexushub') {
       if (extraProps?.bargain && extraProps?.product) {
         setGistBargainContext(extraProps.product);
@@ -1131,12 +1141,13 @@ function AppContent() {
           sessionStorage.setItem('efado_nexus_prefill_discuss', String(extraProps.discussText));
         } catch {}
       }
-      if (extraProps?.roomId || extraProps?.questionId || extraProps?.fromSource) {
+      if (extraProps?.roomId || extraProps?.questionId || extraProps?.fromSource || extraProps?.mode) {
         const params = new URLSearchParams();
         if (extraProps?.roomId) params.set('room', String(extraProps.roomId));
         if (extraProps?.questionId) params.set('question', String(extraProps.questionId));
         if (extraProps?.fromSource) params.set('from', String(extraProps.fromSource));
         if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
+        if (extraProps?.mode) params.set('mode', String(extraProps.mode));
         if (extraProps?.discussText) {
           params.set('discuss', String(extraProps.discussText).slice(0, 600));
         }

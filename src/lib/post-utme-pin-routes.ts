@@ -9,6 +9,7 @@ import {
   verifyBearerUser,
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
+import { sendAutoPinNotifications, syncStoreVoucherOnPinActivate } from './auto-pin-delivery.js';
 import {
   checkCrossSectorPinFormat,
   doesBackendNameMatchRecord,
@@ -336,7 +337,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
             throw new PostUtmePinVerificationError(403, 'This student has been blocked by Admin.');
           }
           if (prevStudent.expiresAt && txNowMs >= new Date(prevStudent.expiresAt).getTime()) {
-            throw new PostUtmePinVerificationError(403, 'This PIN has expired. Buy new PIN.');
+            throw new PostUtmePinVerificationError(403, 'PIN Expired - Buy New PIN');
           }
           return { updatedPin: pinData, studentRecord: prevStudent };
         }
@@ -381,6 +382,17 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         tx.update(pinRef, updatedPin);
         tx.set(studentRef, studentRecord);
         return { updatedPin, studentRecord };
+      });
+
+      void syncStoreVoucherOnPinActivate(db, {
+        pin,
+        pinData: txResult.updatedPin,
+        name,
+        phoneRaw,
+        maskedPhone,
+        deviceId,
+        activatedAt: txResult.studentRecord.activatedAt,
+        expiresAt: txResult.studentRecord.expiresAt,
       });
 
       const expiresAt = txResult.studentRecord.expiresAt;
@@ -455,7 +467,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         return res.status(403).json({ ok: false, valid: false, blocked: true, message: 'This student/device has been blocked by Admin.' });
       }
       if (pinData.status === 'EXPIRED' || (pinData.expiresAt && Date.now() >= new Date(pinData.expiresAt).getTime())) {
-        return res.status(403).json({ ok: false, valid: false, expired: true, message: 'This PIN has expired. Buy new PIN.' });
+        return res.status(403).json({ ok: false, valid: false, expired: true, message: 'PIN Expired - Buy New PIN' });
       }
       if (pinData.type === 'SINGLE' && pinData.deviceId && pinData.deviceId !== deviceId) {
         return res.status(403).json({ ok: false, valid: false, message: 'This PIN is already used on another device.' });
@@ -776,6 +788,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
     pin?: string;
     order?: PostUtmePaystackPinOrderRecord;
     alreadyIssued?: boolean;
+    smsDelivered?: boolean;
+    emailDelivered?: boolean;
     errorMessage?: string;
   }> {
     const {
@@ -863,9 +877,14 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           return { pin: currentOrder.pin, order: currentOrder, alreadyIssued: true };
         }
 
+        const resolvedSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' =
+          String((currentOrder as any)?.subSector || metadata?.subSector || '').toUpperCase() === 'POSTUTME_POLY'
+            ? 'POSTUTME_POLY'
+            : 'POSTUTME_UNI';
+
         let generatedPin = '';
         for (let attempt = 0; attempt < 8; attempt++) {
-          const candidate = generateServerPostUtmePinCode();
+          const candidate = generateServerPostUtmePinCode(resolvedSubSector);
           const candidateSnap = await tx.get(db.collection('post_utme_cbt_pins').doc(candidate));
           if (!docExists(candidateSnap)) {
             generatedPin = candidate;
@@ -928,6 +947,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           pin: generatedPin,
           pinCode: generatedPin,
           sector: 'POSTUTME',
+          subSector: resolvedSubSector,
           isUsed: false,
           type: resolvedType,
           priceNgn: expectedPriceNgn,
@@ -935,7 +955,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           durationLabel: resolvedDurationLabel,
           maxStudents: resolvedMaxStudents,
           usedCount: 0,
-          status: 'UNUSED',
+          status: 'ACTIVE',
           deviceId: null,
           activatedByName: null,
           activatedByPhoneMasked: null,
@@ -945,16 +965,19 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           createdByEmail: resolvedEmail || 'paystack@e-fado.com',
           source: 'PAYSTACK',
           paymentStatus: 'PAID',
+          paymentMethod: verifiedChannel || currentOrder?.paymentMethod || 'Card',
           paystackReference: reference,
           buyerName: resolvedBuyerName,
           buyerPhoneMasked: resolvedPhoneMasked,
+          buyerPhoneNormalized: resolvedPhoneRaw ? normalizePostUtmeNigerianPhoneDigits(resolvedPhoneRaw) : null,
+          buyerEmail: resolvedEmail,
           ...(resolvedSchoolId ? { schoolId: resolvedSchoolId, schoolName: resolvedSchoolName } : {}),
         };
 
         tx.set(orderRef, completedOrder);
         tx.set(db.collection('post_utme_cbt_pins').doc(generatedPin), pinDoc);
 
-        return { pin: generatedPin, order: completedOrder, alreadyIssued: false };
+        return { pin: generatedPin, order: completedOrder, alreadyIssued: false, subSector: resolvedSubSector };
       });
 
       const phoneForIndex = String(metadata?.buyerPhone || '').trim();
@@ -962,11 +985,33 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         await indexReferenceForPhone(db, phoneForIndex, reference);
       }
 
+      let smsDelivered = false;
+      let emailDelivered = false;
+      if (!txResult.alreadyIssued) {
+        const delivery = await sendAutoPinNotifications(db, {
+          sectorLabel: txResult.subSector === 'POSTUTME_POLY' ? 'Post-UTME Polytechnic' : 'Post-UTME University',
+          exam: 'POST_UTME',
+          pin: txResult.pin,
+          packageLabel: txResult.order.durationLabel || 'Practice PIN',
+          amountNgn: Number(txResult.order.amountNgn || 0),
+          durationDays: Number(txResult.order.durationDays || 1),
+          buyerName: txResult.order.buyerName,
+          buyerPhone: phoneForIndex || txResult.order.buyerPhoneMasked,
+          buyerEmail: txResult.order.buyerEmail,
+          reference,
+          provider: 'PAYSTACK',
+        });
+        smsDelivered = delivery.smsDelivered;
+        emailDelivered = delivery.emailDelivered;
+      }
+
       return {
         ok: true,
         pin: txResult.pin,
         order: txResult.order,
         alreadyIssued: txResult.alreadyIssued,
+        smsDelivered,
+        emailDelivered,
       };
     } finally {
       releaseInFlightLock(lockKey);
@@ -1017,6 +1062,10 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         .replace(/[^a-z0-9-]/g, '')
         .slice(0, 40);
       const schoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
+      const subSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' =
+        String(req.body?.subSector || '').trim().toUpperCase() === 'POSTUTME_POLY'
+          ? 'POSTUTME_POLY'
+          : 'POSTUTME_UNI';
 
       if (!buyerName || buyerName.length < 2) {
         return res.status(400).json({ ok: false, message: 'Please enter your Name.' });
@@ -1053,7 +1102,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           ? emailRaw
           : `putme.aspirant.${cleanDigits}@buyer.e-fado.com`;
 
-      const pendingOrder: PostUtmePaystackPinOrderRecord = {
+      const pendingOrder: PostUtmePaystackPinOrderRecord & { subSector?: string } = {
         reference,
         pin: null,
         type: pkg.type,
@@ -1072,6 +1121,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         createdAt: nowIso,
         paidAt: null,
         updatedAt: nowIso,
+        subSector,
         ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
       };
 
@@ -1091,6 +1141,7 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
           purpose: 'efado_post_utme_cbt_pin',
           packageId: pkg.id,
           pinType: pkg.type,
+          subSector,
           durationLabel: pkg.durationLabel,
           durationDays: pkg.durationDays,
           maxStudents: pkg.maxStudents,
@@ -1203,6 +1254,8 @@ export function registerPostUtmePinRoutes(app: express.Application): void {
         status: 'SUCCESS',
         pin: issued.pin,
         order: issued.order,
+        smsDelivered: Boolean(issued.smsDelivered),
+        emailDelivered: Boolean(issued.emailDelivered),
       });
     } catch (err: any) {
       console.error('[Post-UTME PIN Verify Error]', err?.message || err);

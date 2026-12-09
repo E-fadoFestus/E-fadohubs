@@ -29,8 +29,10 @@ import {
   RotateCw,
   Ticket,
   Landmark,
+  WifiOff,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import { AdminOfflineConnectTab } from '../connect/AdminOfflineConnectTab';
 import {
   db,
   auth,
@@ -1508,6 +1510,7 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
     { id: 'transactions', label: 'Transactions', icon: <TrendingUp className="w-4 h-4" /> },
     { id: 'pending-payments', label: 'Pending Payments', icon: <Landmark className="w-4 h-4" /> },
     { id: 'voucher-generator', label: 'Voucher Generator', icon: <Ticket className="w-4 h-4" /> },
+    { id: 'offline-connect-pins', label: 'OFFLINE CONNECT MODE PINs', icon: <WifiOff className="w-4 h-4" /> },
     { id: 'vendors', label: 'Vendors', icon: <Store className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings', icon: <SlidersHorizontal className="w-4 h-4" /> },
   ];
@@ -1529,14 +1532,18 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
               <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-[#FDE047]" />
                 <span>
-                  {activeSection === 'pin-generator' && activeSectorMeta
+                  {activeSection === 'offline-connect-pins'
+                    ? 'EFADO — OFFLINE CONNECT MODE PINs'
+                    : activeSection === 'pin-generator' && activeSectorMeta
                     ? `EFADO — ${activeSectorMeta.portalTitle}`
                     : 'EFADO CBT — Boss Control'}
                 </span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
                 Signed in: {adminSession.adminEmail} •{' '}
-                {activeSectorMeta
+                {activeSection === 'offline-connect-pins'
+                  ? 'EFADO Connect Offline Mode (offline_connect_pins)'
+                  : activeSectorMeta
                   ? `${activeSectorMeta.label} (${activeSectorMeta.collection})`
                   : 'All 6 CBT Sectors'}
               </p>
@@ -1688,6 +1695,18 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
             onError={(m) => {
               setAdminToast(null);
               setAdminToastErr(m);
+            }}
+          />
+        )}
+
+        {/* /admin/offline-connect-pins */}
+        {activeSection === 'offline-connect-pins' && (
+          <AdminOfflineConnectTab
+            adminToken={adminSession.token}
+            adminEmail={adminSession.adminEmail}
+            onRequireGoogleSync={() => {
+              setNeedsGoogleSync(true);
+              onLogin();
             }}
           />
         )}

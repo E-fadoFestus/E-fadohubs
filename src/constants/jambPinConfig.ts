@@ -164,6 +164,7 @@ export type AdminControlSection =
   | 'login'
   | 'dashboard'
   | 'pin-generator'
+  | 'offline-connect-pins'
   | 'centres'
   | 'students'
   | 'transactions'

@@ -1029,12 +1029,18 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
-        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
         "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1179,12 +1185,18 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
-        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
         "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1348,12 +1360,18 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
-        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
         "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1518,12 +1536,18 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
-        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
         "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1690,12 +1714,18 @@
         "expiresAt": { "type": ["string", "null"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
-        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "VOUCHER", "BANK_TRANSFER"] },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
         "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
         "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
-        "voucherCode": { "type": ["string", "null"], "maxLength": 25 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
         "buyerName": { "type": ["string", "null"], "maxLength": 120 },
         "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
         "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
         "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
@@ -1819,11 +1849,14 @@
     },
     "Voucher": {
       "title": "Store Scratch Card Voucher",
-      "description": "Single-use printed/CSV store voucher PIN (E-FADO-<EXAM>-XXXX-XXXX) valid once for a specific exam.",
+      "description": "Single-use printed/PDF/CSV store voucher PIN (EFADO-<SECTOR>-XXXX-XXXX or E-FADO-<EXAM>-XXXX-XXXX) valid once for its specific CBT sector.",
       "type": "object",
       "properties": {
-        "code": { "type": "string", "maxLength": 25 },
+        "code": { "type": "string", "maxLength": 32 },
         "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
+        "sector": { "type": ["string", "null"], "enum": ["JAMB", "POSTUTME_UNI", "POSTUTME_POLY", "POSTUTME", "WAEC", "NECO", "JOB", null] },
+        "subSector": { "type": ["string", "null"], "enum": ["POSTUTME_UNI", "POSTUTME_POLY", null] },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
         "priceNgn": { "type": "number" },
         "durationDays": { "type": "number" },
         "durationLabel": { "type": "string", "maxLength": 120 },
@@ -1831,14 +1864,16 @@
         "batchName": { "type": "string", "maxLength": 80 },
         "agentName": { "type": "string", "maxLength": 120 },
         "commissionPerPinNgn": { "type": "number" },
-        "status": { "type": "string", "enum": ["UNUSED", "USED", "BLOCKED"] },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "USED", "EXPIRED", "BLOCKED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 },
         "usedAt": { "type": ["string", "null"] },
         "usedByName": { "type": ["string", "null"], "maxLength": 120 },
+        "usedByPhone": { "type": ["string", "null"], "maxLength": 40 },
         "usedByPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
         "usedDeviceId": { "type": ["string", "null"], "maxLength": 128 },
         "issuedPin": { "type": ["string", "null"], "maxLength": 32 },
+        "expiresAt": { "type": ["string", "null"] },
         "blockedAt": { "type": ["string", "null"] },
         "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
       },
@@ -1891,11 +1926,43 @@
         "commissionPerPinNgn": { "type": "number" },
         "durationDays": { "type": "number" },
         "durationLabel": { "type": "string", "maxLength": 120 },
-        "sampleCode": { "type": ["string", "null"], "maxLength": 25 },
+        "sector": { "type": ["string", "null"], "maxLength": 24 },
+        "sampleCode": { "type": ["string", "null"], "maxLength": 32 },
         "createdAt": { "type": "string", "format": "date-time" },
         "createdByEmail": { "type": "string", "maxLength": 160 }
       },
       "required": ["id", "kind", "exam", "batchName", "agentName", "quantity", "priceNgn", "commissionPerPinNgn", "durationDays", "durationLabel", "createdAt", "createdByEmail"]
+    },
+    "AutoPinOrder": {
+      "title": "Unified Auto PIN Checkout Order",
+      "description": "Tracks Paystack and Flutterwave automated checkout orders for all 6 EFADO CBT sectors.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "provider": { "type": "string", "enum": ["PAYSTACK", "FLUTTERWAVE"] },
+        "sector": { "type": "string", "enum": ["JAMB", "POSTUTME_UNI", "POSTUTME_POLY", "WAEC", "NECO", "JOB"] },
+        "collection": { "type": "string", "maxLength": 48 },
+        "packageId": { "type": "string", "maxLength": 48 },
+        "packageType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneNormalized": { "type": "string", "maxLength": 40 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "pin": { "type": ["string", "null"], "maxLength": 32 },
+        "providerTransactionId": { "type": ["string", "null"], "maxLength": 64 },
+        "smsDelivered": { "type": "boolean" },
+        "emailDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "provider", "sector", "packageId", "packageType", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
     },
     "CryptoSwap": {
       "title": "CryptoSwap",
@@ -2110,6 +2177,126 @@
         "createdAtIso": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "area", "message", "createdAtIso"]
+    },
+    "OfflineConnectPin": {
+      "title": "EFADO Offline Connect Mode PIN",
+      "description": "Dedicated single-device PIN unlocking EFADO Connect Normal Mode and Offline Connect Mode.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "pattern": "^EFADO-OFFLINE-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$", "maxLength": 24 },
+        "planId": { "type": "string", "enum": ["starter_7d", "popular_14d", "standard_30d", "group_60d", "value_90d"] },
+        "planLabel": { "type": "string", "maxLength": 64 },
+        "planBadge": { "type": "string", "maxLength": 32 },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "USED", "EXPIRED", "BLOCKED"] },
+        "source": { "type": "string", "enum": ["PAYSTACK", "FLUTTERWAVE", "VOUCHER", "ADMIN"] },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "orderReference": { "type": "string", "maxLength": 64 },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "activatedAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["pin", "planId", "planLabel", "priceNgn", "durationDays", "status", "source", "startDate", "createdAt", "createdByEmail"]
+    },
+    "OfflineConnectOrder": {
+      "title": "EFADO Offline Connect PIN Order",
+      "description": "Paystack, Flutterwave, or Voucher order creating an Offline Connect PIN.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "pattern": "^EFADO-OFF-[A-Z0-9_-]{6,50}$", "maxLength": 64 },
+        "provider": { "type": "string", "enum": ["PAYSTACK", "FLUTTERWAVE", "VOUCHER", "ADMIN"] },
+        "planId": { "type": "string", "enum": ["starter_7d", "popular_14d", "standard_30d", "group_60d", "value_90d"] },
+        "planLabel": { "type": "string", "maxLength": 64 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "pin": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["reference", "provider", "planId", "planLabel", "amountNgn", "durationDays", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "startDate", "createdAt", "updatedAt"]
+    },
+    "OfflineConnectGroup": {
+      "title": "EFADO Offline Connect Group Room",
+      "description": "Group, Community Channel, or Broadcast room with shareable join code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 320 },
+        "joinCode": { "type": "string", "maxLength": 24 },
+        "category": { "type": "string", "enum": ["GROUP", "COMMUNITY", "BROADCAST"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "memberCount": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "joinCode", "category", "ownerId", "ownerName", "memberCount", "createdAtIso"]
+    },
+    "OfflineConnectMessage": {
+      "title": "EFADO Offline Connect Message",
+      "description": "Synced Normal & Offline Connect Mode message across nearby and far channels.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "clientMsgId": { "type": "string", "maxLength": 96 },
+        "roomId": { "type": "string", "maxLength": 96 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 4000 },
+        "msgType": { "type": "string", "maxLength": 32 },
+        "transportChannel": { "type": "string", "maxLength": 32 },
+        "queueStatus": { "type": "string", "enum": ["QUEUED", "SYNCED", "DELIVERED_NEARBY"] },
+        "mode": { "type": "string", "enum": ["NORMAL", "OFFLINE"] },
+        "createdAtMs": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "clientMsgId", "roomId", "senderId", "senderName", "content", "msgType", "transportChannel", "queueStatus", "mode", "createdAtMs", "createdAtIso"]
+    },
+    "OfflineConnectPresence": {
+      "title": "EFADO Offline Connect Presence",
+      "description": "Public-safe peer discovery entry for Users Near You and EFADO HUB Friends Anywhere.",
+      "type": "object",
+      "properties": {
+        "peerId": { "type": "string", "maxLength": 96 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "hubSpot": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["NORMAL", "OFFLINE"] },
+        "pinActivated": { "type": "boolean" },
+        "online": { "type": "boolean" },
+        "lastSeenIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["peerId", "uid", "displayName", "city", "country", "mode", "pinActivated", "online", "lastSeenIso"]
+    },
+    "OfflineConnectStatus": {
+      "title": "EFADO Offline Connect Status Story",
+      "description": "Offline-cacheable 24-hour status & stories update.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "caption": { "type": "string", "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["TEXT", "PHOTO", "VIDEO", "VOICE"] },
+        "expiresAtMs": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "ownerName", "caption", "kind", "expiresAtMs", "createdAtIso"]
     }
   },
   "firestore": {
@@ -2537,6 +2724,10 @@
       "schema": "PinGenerationBatch",
       "description": "Admin audit trail of store voucher batches and manual transfer PIN issuances."
     },
+    "/auto_pin_orders/{reference}": {
+      "schema": "AutoPinOrder",
+      "description": "Unified Paystack & Flutterwave Auto PIN checkout order records across all 6 CBT sectors."
+    },
     "/crypto_swaps/{swapId}": {
       "schema": "CryptoSwap",
       "description": "Live Crypto OTC swaps and escrow confirmations tied to user Profile Wallets."
@@ -2580,6 +2771,30 @@
     "/efado_errors/{errId}": {
       "schema": "EfadoErrorLog",
       "description": "Operational error records for CEO diagnostics."
+    },
+    "/offline_connect_pins/{pinCode}": {
+      "schema": "OfflineConnectPin",
+      "description": "EFADO Offline Connect Mode PINs (EFADO-OFFLINE-XXXX-XXXX) isolated from Exam PINs."
+    },
+    "/offline_connect_orders/{reference}": {
+      "schema": "OfflineConnectOrder",
+      "description": "EFADO Offline Connect Mode purchase orders across Paystack, Flutterwave, and Vouchers."
+    },
+    "/offline_connect_groups/{groupId}": {
+      "schema": "OfflineConnectGroup",
+      "description": "Joinable by-code groups, community channels, and broadcast lists for EFADO Connect."
+    },
+    "/offline_connect_messages/{msgId}": {
+      "schema": "OfflineConnectMessage",
+      "description": "Synced messages across Nearby Mesh and Far-Away channels in EFADO Connect."
+    },
+    "/offline_connect_presence/{peerId}": {
+      "schema": "OfflineConnectPresence",
+      "description": "Opt-in peer discovery presence for Users Near You and EFADO HUB Friends Anywhere."
+    },
+    "/offline_connect_statuses/{statusId}": {
+      "schema": "OfflineConnectStatus",
+      "description": "24-hour status & stories synced for Normal and Offline Connect Mode."
     }
   }
 }
