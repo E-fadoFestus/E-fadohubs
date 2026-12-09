@@ -6,6 +6,7 @@ import {
   type OfflinePeerPresence,
   type OfflineTransportChannel,
 } from '../constants/offlineConnectConfig';
+import { getBackendUrl } from '../config/backend';
 
 const DB_NAME = 'efado_offline_connect_db';
 const DB_VERSION = 2;
@@ -197,9 +198,9 @@ export async function verifyActivationOnlineOnce(params: {
   const timer = setTimeout(() => controller.abort(), 10_000); // Strict 10 sec timeout per spec
 
   try {
-    const resp = await fetch('/api/offline-connect/pins/activate', {
+    const resp = await fetch(getBackendUrl('/api/offline-connect/pins/activate'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       signal: controller.signal,
       body: JSON.stringify({
         pin: params.pin,
@@ -209,9 +210,18 @@ export async function verifyActivationOnlineOnce(params: {
         email: params.email,
       }),
     });
-    const json = await resp.json();
+    const rawText = await resp.text();
+    let json: any = null;
+    try {
+      json = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      return {
+        ok: false,
+        message: `Offline PIN activation service returned non-JSON response (HTTP ${resp.status}).`,
+      };
+    }
     if (!resp.ok || !json?.ok || !json?.license) {
-      return { ok: false, message: json?.message || 'Could not activate Offline PIN.' };
+      return { ok: false, message: json?.error || json?.message || 'Could not activate Offline PIN.' };
     }
     const license = json.license as OfflineActivationLicense;
     await saveOfflineLicense(license);
@@ -325,15 +335,21 @@ export async function flushOfflineMessageQueue(): Promise<{
 
   try {
     const batch = pending.slice(0, 50);
-    const resp = await fetch('/api/offline-connect/messages/sync', {
+    const resp = await fetch(getBackendUrl('/api/offline-connect/messages/sync'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ messages: batch }),
     });
     if (!resp.ok) {
       return { syncedCount: 0, remainingCount: pending.length, syncedMessages: [] };
     }
-    const json = await resp.json();
+    const rawSyncText = await resp.text();
+    let json: any = {};
+    try {
+      json = rawSyncText ? JSON.parse(rawSyncText) : {};
+    } catch {
+      return { syncedCount: 0, remainingCount: pending.length, syncedMessages: [] };
+    }
     const syncedIds: string[] = Array.isArray(json?.syncedIds) ? json.syncedIds : [];
     const syncedMessages: OfflineConnectMessage[] = Array.isArray(json?.messages) ? json.messages : [];
 

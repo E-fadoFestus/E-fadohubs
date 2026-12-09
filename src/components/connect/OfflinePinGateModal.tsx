@@ -25,7 +25,35 @@ import {
   type OfflinePlanId,
 } from '../../constants/offlineConnectConfig';
 import { verifyActivationOnlineOnce } from '../../services/offlineConnectEngine';
+import { getBackendUrl } from '../../config/backend';
 import type { UserProfile } from '../../types';
+
+async function postOfflineApiJson(endpoint: string, body: Record<string, any>, extraHeaders?: Record<string, string>) {
+  const res = await fetch(getBackendUrl(endpoint), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(extraHeaders || {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const rawText = await res.text();
+  let parsed: any = null;
+  try {
+    parsed = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    throw new Error(
+      res.status === 404
+        ? 'Offline Connect backend endpoint is not deployed on this server yet. Please contact support or retry shortly.'
+        : `Server returned non-JSON response (HTTP ${res.status}).`
+    );
+  }
+  if (!res.ok || !parsed?.ok) {
+    throw new Error(parsed?.error || parsed?.message || `Request failed (HTTP ${res.status}).`);
+  }
+  return parsed;
+}
 
 interface OfflinePinGateModalProps {
   open: boolean;
@@ -165,19 +193,14 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
 
     try {
       if (payMethod === 'VOUCHER') {
-        const res = await fetch('/api/offline-connect/voucher/redeem', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            voucherCode: voucherInput,
-            name: buyerName.trim(),
-            phone: buyerPhone.trim(),
-            email: buyerEmail.trim(),
-          }),
+        const data = await postOfflineApiJson('/api/offline-connect/voucher/redeem', {
+          voucherCode: voucherInput,
+          name: buyerName.trim(),
+          phone: buyerPhone.trim(),
+          email: buyerEmail.trim(),
         });
-        const data = await res.json();
-        if (!res.ok || !data?.ok || !data?.pin) {
-          throw new Error(data?.message || 'Could not redeem Offline Voucher.');
+        if (!data?.pin) {
+          throw new Error(data?.error || data?.message || 'Could not redeem Offline Voucher.');
         }
         setIssuedResult({
           pin: data.pin,
@@ -197,22 +220,18 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
         if (!idToken) {
           throw new Error('Please sign in to your EFADO account first to pay from EFADO Wallet.');
         }
-        const res = await fetch('/api/offline-connect/wallet/pay', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
+        const data = await postOfflineApiJson(
+          '/api/offline-connect/wallet/pay',
+          {
             planId: selectedPlan.id,
             name: buyerName.trim(),
             phone: buyerPhone.trim(),
             email: buyerEmail.trim(),
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.ok || !data?.pin) {
-          throw new Error(data?.message || 'Wallet checkout failed.');
+          },
+          { Authorization: `Bearer ${idToken}` }
+        );
+        if (!data?.pin) {
+          throw new Error(data?.error || data?.message || 'Wallet checkout failed.');
         }
         setIssuedResult({
           pin: data.pin,
@@ -228,20 +247,12 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
       }
 
       if (payMethod === 'PAYSTACK') {
-        const prepRes = await fetch('/api/offline-connect/paystack/prepare', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            planId: selectedPlan.id,
-            name: buyerName.trim(),
-            phone: buyerPhone.trim(),
-            email: buyerEmail.trim(),
-          }),
+        const prep = await postOfflineApiJson('/api/offline-connect/paystack/prepare', {
+          planId: selectedPlan.id,
+          name: buyerName.trim(),
+          phone: buyerPhone.trim(),
+          email: buyerEmail.trim(),
         });
-        const prep = await prepRes.json();
-        if (!prepRes.ok || !prep?.ok) {
-          throw new Error(prep?.message || 'Paystack preparation failed.');
-        }
 
         const loaded = await ensurePaystackScript();
         if (!loaded || !(window as any).PaystackPop?.setup) {
@@ -258,14 +269,11 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
             callback: async () => {
               try {
                 setStatusNote('Payment received! Generating your unique Offline PIN...');
-                const vRes = await fetch('/api/offline-connect/paystack/verify', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ reference: prep.reference }),
+                const vData = await postOfflineApiJson('/api/offline-connect/paystack/verify', {
+                  reference: prep.reference,
                 });
-                const vData = await vRes.json();
-                if (!vRes.ok || !vData?.ok || !vData?.pin) {
-                  reject(new Error(vData?.message || 'Paystack verification failed.'));
+                if (!vData?.pin) {
+                  reject(new Error(vData?.error || vData?.message || 'Paystack verification failed.'));
                   return;
                 }
                 setIssuedResult({
@@ -293,20 +301,12 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
       }
 
       if (payMethod === 'FLUTTERWAVE') {
-        const prepRes = await fetch('/api/offline-connect/flutterwave/prepare', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            planId: selectedPlan.id,
-            name: buyerName.trim(),
-            phone: buyerPhone.trim(),
-            email: buyerEmail.trim(),
-          }),
+        const prep = await postOfflineApiJson('/api/offline-connect/flutterwave/prepare', {
+          planId: selectedPlan.id,
+          name: buyerName.trim(),
+          phone: buyerPhone.trim(),
+          email: buyerEmail.trim(),
         });
-        const prep = await prepRes.json();
-        if (!prepRes.ok || !prep?.ok) {
-          throw new Error(prep?.message || 'Flutterwave preparation failed.');
-        }
 
         const loaded = await ensureFlutterwaveScript();
         if (!loaded) {
@@ -332,14 +332,12 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
             callback: async (response: any) => {
               try {
                 const txId = response?.transaction_id || response?.id;
-                const vRes = await fetch('/api/offline-connect/flutterwave/verify', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ reference: prep.reference, transaction_id: txId }),
+                const vData = await postOfflineApiJson('/api/offline-connect/flutterwave/verify', {
+                  reference: prep.reference,
+                  transaction_id: txId,
                 });
-                const vData = await vRes.json();
-                if (!vRes.ok || !vData?.ok || !vData?.pin) {
-                  reject(new Error(vData?.message || 'Flutterwave verification failed.'));
+                if (!vData?.pin) {
+                  reject(new Error(vData?.error || vData?.message || 'Flutterwave verification failed.'));
                   return;
                 }
                 setIssuedResult({

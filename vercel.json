@@ -149,6 +149,10 @@
       "destination": "/api/exam-payments-router?__route=/api/exam-payments/:path*"
     },
     {
+      "source": "/api/offline-connect/:path*",
+      "destination": "/api/offline-connect-router?__route=/api/offline-connect/:path*"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

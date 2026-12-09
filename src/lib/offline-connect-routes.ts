@@ -153,16 +153,30 @@ function generateGroupJoinCode(): string {
   return `EFD-${code}`;
 }
 
+function cleanGatewayKey(raw?: unknown): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/[;\s]/g, '');
+}
+
 async function getPaystackOfflineConfig(db: any): Promise<{ publicKey: string; secretKey: string }> {
-  let publicKey = String(
-    process.env.PAYSTACK_PUBLIC_KEY || process.env.VITE_PAYSTACK_PUBLIC_KEY || ''
-  ).trim();
-  const secretKey = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
+  let publicKey = cleanGatewayKey(
+    process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY ||
+      process.env.VITE_PAYSTACK_PUBLIC_KEY ||
+      process.env.PAYSTACK_PUBLIC_KEY
+  );
+  const secretKey = cleanGatewayKey(
+    process.env.PAYSTACK_SECRET_KEY ||
+      process.env.PAYSTACK_LIVE ||
+      process.env.PAYSTACK_LIVE_SECRET_KEY ||
+      process.env.PAYSTACK_SECRET
+  );
   if (!publicKey) {
     try {
       const snap = await db.collection('jamb_cbt_settings').doc('paystack_config').get();
       if (docExists(snap)) {
-        const cfgKey = String(snap.data()?.paystackPublicKey || '').trim();
+        const cfgKey = cleanGatewayKey(snap.data()?.publicKey || snap.data()?.paystackPublicKey);
         if (cfgKey) publicKey = cfgKey;
       }
     } catch {
@@ -173,26 +187,25 @@ async function getPaystackOfflineConfig(db: any): Promise<{ publicKey: string; s
 }
 
 async function getFlutterwaveOfflineConfig(db: any): Promise<{ publicKey: string; secretKey: string }> {
-  let publicKey = String(
+  let publicKey = cleanGatewayKey(
     process.env.FLUTTERWAVE_PUBLIC_KEY ||
+      process.env.NEXT_PUBLIC_FLUTTERWAVE_PUBLIC_KEY ||
       process.env.FLWPUBK_LIVE ||
       process.env.FLWPUBK ||
-      process.env.VITE_FLUTTERWAVE_PUBLIC_KEY ||
-      ''
-  ).trim();
-  const secretKey = String(
+      process.env.VITE_FLUTTERWAVE_PUBLIC_KEY
+  );
+  const secretKey = cleanGatewayKey(
     process.env.FLWSECK_LIVE ||
       process.env.FLUTTERWAVE_CLIENT_SECRET ||
       process.env.FLUTTERWAVE_SECRET_KEY ||
       process.env.FLW_SECRET_KEY ||
-      process.env.FLWSECK ||
-      ''
-  ).trim();
+      process.env.FLWSECK
+  );
   if (!publicKey) {
     try {
       const snap = await db.collection('jamb_cbt_settings').doc('pin_pricing').get();
       if (docExists(snap)) {
-        const cfgKey = String(snap.data()?.flutterwavePublicKey || '').trim();
+        const cfgKey = cleanGatewayKey(snap.data()?.flutterwavePublicKey);
         if (cfgKey) publicKey = cfgKey;
       }
     } catch {
@@ -307,6 +320,9 @@ async function sendOfflineSmsNotification(phone: string, textBody: string): Prom
 }
 
 export function registerOfflineConnectRoutes(app: express.Application): void {
+  const sendJsonErr = (res: express.Response, status: number, message: string) =>
+    res.status(status).json({ ok: false, error: message, message });
+
   // =========================================================================
   // 1. Public Config & Plans (5 Plans + Paystack/Flutterwave Status)
   // =========================================================================
@@ -351,7 +367,7 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
         ],
       });
     } catch (err: any) {
-      return res.status(500).json({ ok: false, message: err?.message || 'Config unavailable.' });
+      return sendJsonErr(res, 500, err?.message || 'Config unavailable.');
     }
   });
 
@@ -363,7 +379,7 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       const ip = getClientIp(req);
       const rate = checkRateLimit(`offline_ps_prep_${ip}`, 25, 60_000);
       if (!rate.allowed) {
-        return res.status(429).json({ ok: false, message: `Too many requests. Wait ${rate.retryAfterSec}s.` });
+        return sendJsonErr(res, 429, `Too many requests. Wait ${rate.retryAfterSec}s.`);
       }
 
       const plan = findOfflinePlanById(String(req.body?.planId || ''));
@@ -372,31 +388,29 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       const buyerEmail = String(req.body?.email || req.body?.buyerEmail || '').trim().toLowerCase().slice(0, 160);
 
       if (!plan) {
-        return res.status(400).json({ ok: false, message: 'Select a valid Offline Connect plan.' });
+        return sendJsonErr(res, 400, 'Select a valid Offline Connect plan.');
       }
       if (!buyerName || buyerName.length < 2) {
-        return res.status(400).json({ ok: false, message: 'Please enter your full name.' });
+        return sendJsonErr(res, 400, 'Please enter your full name.');
       }
       if (!buyerPhone || buyerPhone.replace(/\D/g, '').length < 7) {
-        return res.status(400).json({ ok: false, message: 'Please enter a valid phone number.' });
+        return sendJsonErr(res, 400, 'Please enter a valid phone number.');
       }
       if (!buyerEmail || !buyerEmail.includes('@')) {
-        return res.status(400).json({ ok: false, message: 'Please enter a valid email address.' });
+        return sendJsonErr(res, 400, 'Please enter a valid email address.');
       }
 
       const db = getServerDb();
       const psCfg = await getPaystackOfflineConfig(db);
       if (!psCfg.publicKey || !psCfg.secretKey) {
-        return res.status(503).json({
-          ok: false,
-          message: 'Live Paystack gateway keys are not configured yet. Use Voucher, Flutterwave, or EFADO Wallet.',
-        });
+        return sendJsonErr(
+          res,
+          503,
+          'Live Paystack gateway keys are not configured yet. Use Voucher, Flutterwave, or EFADO Wallet.'
+        );
       }
       if (psCfg.publicKey.startsWith('pk_test_') || psCfg.secretKey.startsWith('sk_test_')) {
-        return res.status(403).json({
-          ok: false,
-          message: 'Paystack TEST keys are blocked. Live Paystack keys are required.',
-        });
+        return sendJsonErr(res, 403, 'Paystack TEST keys are blocked. Live Paystack keys are required.');
       }
 
       const reference = generateOfflineOrderReference();
@@ -437,19 +451,19 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       });
     } catch (err: any) {
       console.error('[Offline Paystack Prepare Error]', err?.message || err);
-      return res.status(500).json({ ok: false, message: err?.message || 'Could not initialize Paystack payment.' });
+      return sendJsonErr(res, 500, err?.message || 'Could not initialize Paystack payment.');
     }
   });
 
   app.post('/api/offline-connect/paystack/verify', async (req: express.Request, res: express.Response) => {
     const reference = String(req.body?.reference || '').trim();
     if (!OFFLINE_ORDER_REF_REGEX.test(reference)) {
-      return res.status(400).json({ ok: false, message: 'Invalid payment reference.' });
+      return sendJsonErr(res, 400, 'Invalid payment reference.');
     }
 
     const lockKey = `offline_ps_verify_${reference}`;
     if (!acquireInFlightLock(lockKey)) {
-      return res.status(409).json({ ok: false, message: 'Verification in progress. Please wait.' });
+      return sendJsonErr(res, 409, 'Verification in progress. Please wait.');
     }
 
     try {
@@ -458,7 +472,7 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       const orderRef = db.collection('offline_connect_orders').doc(reference);
       const orderSnap = await orderRef.get();
       if (!docExists(orderSnap)) {
-        return res.status(404).json({ ok: false, message: 'Order reference not found.' });
+        return sendJsonErr(res, 404, 'Order reference not found.');
       }
       const order = orderSnap.data() as OfflineOrderRecord;
       if (order.status === 'SUCCESS' && order.pin) {
@@ -467,7 +481,7 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
 
       const psCfg = await getPaystackOfflineConfig(db);
       if (!psCfg.secretKey || psCfg.secretKey.startsWith('sk_test_')) {
-        return res.status(503).json({ ok: false, message: 'Live Paystack secret key missing.' });
+        return sendJsonErr(res, 503, 'Live Paystack secret key missing.');
       }
 
       const psResp = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
@@ -475,19 +489,13 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       });
       const psJson: any = await psResp.json();
       if (!psResp.ok || !psJson?.status || psJson?.data?.status !== 'success') {
-        return res.status(400).json({
-          ok: false,
-          message: psJson?.message || 'Paystack transaction could not be verified as paid.',
-        });
+        return sendJsonErr(res, 400, psJson?.message || 'Paystack transaction could not be verified as paid.');
       }
 
       const paidKobo = Number(psJson.data.amount || 0);
       const expectedKobo = Math.round(Number(order.amountNgn) * 100);
       if (paidKobo < expectedKobo || String(psJson.data.currency || 'NGN').toUpperCase() !== 'NGN') {
-        return res.status(400).json({
-          ok: false,
-          message: 'Payment amount/currency mismatch detected.',
-        });
+        return sendJsonErr(res, 400, 'Payment amount/currency mismatch detected.');
       }
 
       const nowMs = Date.now();
@@ -581,10 +589,10 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       });
     } catch (err: any) {
       if (err instanceof OfflinePinError) {
-        return res.status(err.statusCode).json({ ok: false, message: err.message });
+        return sendJsonErr(res, err.statusCode, err.message);
       }
       console.error('[Offline Paystack Verify Error]', err?.message || err);
-      return res.status(500).json({ ok: false, message: err?.message || 'Verification failed.' });
+      return sendJsonErr(res, 500, err?.message || 'Verification failed.');
     } finally {
       releaseInFlightLock(lockKey);
     }
@@ -600,18 +608,19 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       const buyerPhone = String(req.body?.phone || req.body?.buyerPhone || '').trim().slice(0, 40);
       const buyerEmail = String(req.body?.email || req.body?.buyerEmail || '').trim().toLowerCase().slice(0, 160);
 
-      if (!plan) return res.status(400).json({ ok: false, message: 'Select a valid Offline Connect plan.' });
-      if (!buyerName || buyerName.length < 2) return res.status(400).json({ ok: false, message: 'Enter your full name.' });
-      if (!buyerPhone || buyerPhone.replace(/\D/g, '').length < 7) return res.status(400).json({ ok: false, message: 'Enter valid phone.' });
-      if (!buyerEmail || !buyerEmail.includes('@')) return res.status(400).json({ ok: false, message: 'Enter valid email.' });
+      if (!plan) return sendJsonErr(res, 400, 'Select a valid Offline Connect plan.');
+      if (!buyerName || buyerName.length < 2) return sendJsonErr(res, 400, 'Enter your full name.');
+      if (!buyerPhone || buyerPhone.replace(/\D/g, '').length < 7) return sendJsonErr(res, 400, 'Enter valid phone.');
+      if (!buyerEmail || !buyerEmail.includes('@')) return sendJsonErr(res, 400, 'Enter valid email.');
 
       const db = getServerDb();
       const flwCfg = await getFlutterwaveOfflineConfig(db);
       if (!flwCfg.publicKey || !flwCfg.secretKey) {
-        return res.status(503).json({
-          ok: false,
-          message: 'Flutterwave keys not configured on this server. Try Paystack, Voucher, or EFADO Wallet.',
-        });
+        return sendJsonErr(
+          res,
+          503,
+          'Flutterwave keys not configured on this server. Try Paystack, Voucher, or EFADO Wallet.'
+        );
       }
 
       const reference = generateOfflineOrderReference();
@@ -648,7 +657,7 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
         plan,
       });
     } catch (err: any) {
-      return res.status(500).json({ ok: false, message: err?.message || 'Could not initialize Flutterwave.' });
+      return sendJsonErr(res, 500, err?.message || 'Could not initialize Flutterwave.');
     }
   });
 
@@ -793,9 +802,9 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       });
     } catch (err: any) {
       if (err instanceof OfflinePinError) {
-        return res.status(err.statusCode).json({ ok: false, message: err.message });
+        return sendJsonErr(res, err.statusCode, err.message);
       }
-      return res.status(500).json({ ok: false, message: err?.message || 'Verification failed.' });
+      return sendJsonErr(res, 500, err?.message || 'Verification failed.');
     } finally {
       releaseInFlightLock(lockKey);
     }
@@ -809,7 +818,7 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       const ip = getClientIp(req);
       const rate = checkRateLimit(`offline_voucher_${ip}`, 20, 60_000);
       if (!rate.allowed) {
-        return res.status(429).json({ ok: false, message: `Too many voucher attempts. Wait ${rate.retryAfterSec}s.` });
+        return sendJsonErr(res, 429, `Too many voucher attempts. Wait ${rate.retryAfterSec}s.`);
       }
 
       const rawCode = String(req.body?.voucherCode || req.body?.code || req.body?.pin || '').trim().toUpperCase();
@@ -819,13 +828,13 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       const buyerEmail = String(req.body?.email || req.body?.buyerEmail || '').trim().toLowerCase().slice(0, 160);
 
       if (!OFFLINE_PIN_REGEX.test(normalizedPin) && !OFFLINE_VOUCHER_REGEX.test(rawCode)) {
-        return res.status(400).json({ ok: false, message: 'Invalid Offline Voucher or PIN format (Expected EFADO-OFFLINE-XXXX-XXXX).' });
+        return sendJsonErr(res, 400, 'Invalid Offline Voucher or PIN format (Expected EFADO-OFFLINE-XXXX-XXXX).');
       }
       if (!buyerName || buyerName.length < 2) {
-        return res.status(400).json({ ok: false, message: 'Please enter your full name.' });
+        return sendJsonErr(res, 400, 'Please enter your full name.');
       }
       if (!buyerPhone || buyerPhone.replace(/\D/g, '').length < 7) {
-        return res.status(400).json({ ok: false, message: 'Please enter your phone number.' });
+        return sendJsonErr(res, 400, 'Please enter your phone number.');
       }
 
       const db = getServerDb();
@@ -998,10 +1007,10 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       }
     } catch (err: any) {
       if (err instanceof OfflinePinError) {
-        return res.status(err.statusCode).json({ ok: false, message: err.message });
+        return sendJsonErr(res, err.statusCode, err.message);
       }
       console.error('[Offline Voucher Redeem Error]', err?.message || err);
-      return res.status(500).json({ ok: false, message: err?.message || 'Voucher redemption failed.' });
+      return sendJsonErr(res, 500, err?.message || 'Voucher redemption failed.');
     }
   });
 
@@ -1009,10 +1018,10 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
     try {
       const caller = await verifyBearerUser(req);
       if (!caller) {
-        return res.status(401).json({ ok: false, message: 'Sign in with your EFADO account to pay from Wallet.' });
+        return sendJsonErr(res, 401, 'Sign in with your EFADO account to pay from Wallet.');
       }
       const plan = findOfflinePlanById(String(req.body?.planId || ''));
-      if (!plan) return res.status(400).json({ ok: false, message: 'Select a valid Offline Connect plan.' });
+      if (!plan) return sendJsonErr(res, 400, 'Select a valid Offline Connect plan.');
 
       const buyerName = String(req.body?.name || caller.name || 'EFADO Member').trim().slice(0, 120);
       const buyerPhone = String(req.body?.phone || '').trim().slice(0, 40) || '08000000000';
@@ -1167,9 +1176,9 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
       }
     } catch (err: any) {
       if (err instanceof OfflinePinError) {
-        return res.status(err.statusCode).json({ ok: false, message: err.message });
+        return sendJsonErr(res, err.statusCode, err.message);
       }
-      return res.status(500).json({ ok: false, message: err?.message || 'Wallet checkout failed.' });
+      return sendJsonErr(res, 500, err?.message || 'Wallet checkout failed.');
     }
   });
 
