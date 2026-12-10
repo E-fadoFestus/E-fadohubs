@@ -66,6 +66,7 @@ import {
   type NecoCentrePackageId,
 } from '../../../constants/necoPinConfig';
 import type { UserProfile } from '../../../types';
+import { getBackendUrl } from '../../../config/backend';
 import { necoAdminApiFetch } from './necoAdminApi';
 import { NecoAdminLoginView } from './NecoAdminLoginView';
 import {
@@ -707,6 +708,25 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
     setAdminToastErr(null);
     setRecheckingRef(reference);
     try {
+      const fbToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+      const centralResp = await fetch(getBackendUrl('/api/payments/verify-and-fulfill'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
+        },
+        body: JSON.stringify({ reference, productType: 'EXAM_PIN', sector: 'NECO' }),
+      }).catch(() => null);
+      const centralData = centralResp ? await centralResp.json().catch(() => null) : null;
+
+      if (centralResp?.ok && centralData?.ok) {
+        setAdminToast(
+          `${centralData.alreadyVerified ? 'Already Verified' : 'Payment Verified'}: ${reference}${centralData.pin ? ` • PIN: ${centralData.pin}` : ''}`
+        );
+        await loadBossData();
+        return;
+      }
+
       const res = await necoAdminApiFetch<{
         ok?: boolean;
         status?: string;
@@ -726,7 +746,9 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
         setAdminToast(res.data.message || `Checked ${reference}: ${res.data.status}`);
         await loadBossData();
       } else {
-        setAdminToastErr(res.data?.message || 'Could not re-check payment with Paystack.');
+        setAdminToastErr(
+          centralData?.message || res.data?.message || 'Payment Not Confirmed Yet, try again in 5 mins or contact support'
+        );
       }
     } finally {
       setRecheckingRef(null);
@@ -1535,7 +1557,7 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
                                       recheckingRef === ord.reference ? 'animate-spin' : ''
                                     }`}
                                   />
-                                  <span>RE-CHECK PAYMENT</span>
+                                  <span>Verify &amp; Fulfill</span>
                                 </button>
                               )}
                             </div>

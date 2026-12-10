@@ -10,6 +10,7 @@ import {
 } from './wallet-security.js';
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import { sendAutoPinNotifications, syncStoreVoucherOnPinActivate } from './auto-pin-delivery.js';
+import { centralPaymentAndAccessEngine, lookupUserAccess } from './central-payment-engine.js';
 import {
   checkCrossSectorPinFormat,
   doesBackendNameMatchRecord,
@@ -1243,29 +1244,23 @@ export function registerJobPinRoutes(app: express.Application): void {
       const data = payload?.data || {};
       const reference = String(data?.reference || '').trim().toUpperCase();
 
-      if (event !== 'charge.success' || !PAYSTACK_JOB_PIN_REF_REGEX.test(reference)) {
+      if (event !== 'charge.success' || !reference) {
         return res.status(200).json({ ok: true, ignored: true });
       }
 
-      const db = getServerDb();
-      const verifyRes = await verifyTransactionWithPaystackApi(reference);
-      if (!verifyRes.ok || verifyRes.apiStatus !== 'success') {
-        return res.status(200).json({ ok: true, pendingVerification: true });
-      }
-
-      await issueIdempotentJobPinFromPaystack({
-        db,
+      const result = await centralPaymentAndAccessEngine({
         reference,
-        verifiedAmountKobo: Number(verifyRes.amountKobo || 0),
-        verifiedCurrency: String(verifyRes.currency || 'NGN'),
-        verifiedPaidAt: verifyRes.paidAt || null,
-        verifiedChannel: verifyRes.channel || formatPaystackChannel(data?.channel),
-        metadata: verifyRes.metadata || data?.metadata,
-        customerEmail: verifyRes.customerEmail || data?.customer?.email,
+        gateway: 'paystack',
         fromWebhook: true,
+        webhookPayload: data,
       });
 
-      return res.status(200).json({ ok: true, processed: true });
+      return res.status(200).json({
+        ok: true,
+        processed: result.ok,
+        productType: result.productType,
+        alreadyVerified: result.alreadyVerified,
+      });
     } catch (err: any) {
       console.error('[JOB Paystack Webhook Error]', err?.message || err);
       return res.status(500).json({ ok: false, message: 'Webhook processing error' });
@@ -1285,12 +1280,17 @@ export function registerJobPinRoutes(app: express.Application): void {
       }
 
       const phoneRaw = String(req.body?.phone || '').trim().slice(0, 40);
+      const emailRaw = String(req.body?.email || '').trim().toLowerCase().slice(0, 160);
+      const singleRef = String(req.body?.reference || '').trim().toUpperCase();
       const extraRefs: string[] = Array.isArray(req.body?.references)
         ? req.body.references
             .map((r: unknown) => String(r || '').trim().toUpperCase())
             .filter((r: string) => PAYSTACK_JOB_PIN_REF_REGEX.test(r))
             .slice(0, 20)
         : [];
+      if (singleRef && PAYSTACK_JOB_PIN_REF_REGEX.test(singleRef) && !extraRefs.includes(singleRef)) {
+        extraRefs.unshift(singleRef);
+      }
 
       const db = getServerDb();
       const refSet = new Set<string>(extraRefs);
@@ -1311,6 +1311,7 @@ export function registerJobPinRoutes(app: express.Application): void {
 
       const refs = Array.from(refSet).slice(0, 40);
       const items: JobMyPinListItem[] = [];
+      const seenPins = new Set<string>();
       let hasReadyWebhookPin = false;
 
       for (const ref of refs) {
@@ -1337,7 +1338,8 @@ export function registerJobPinRoutes(app: express.Application): void {
           }
         }
 
-        if (order.status !== 'SUCCESS' || !order.pin) continue;
+        if (order.status !== 'SUCCESS' || !order.pin || seenPins.has(order.pin)) continue;
+        seenPins.add(order.pin);
 
         let pinStatus: JobPinStatus = 'UNUSED';
         let expiresAt: string | null = null;
@@ -1381,6 +1383,39 @@ export function registerJobPinRoutes(app: express.Application): void {
           createdAt: order.paidAt || order.createdAt,
           webhookDelivered: Boolean(order.webhookDelivered),
         });
+      }
+
+      if (phoneRaw || emailRaw || singleRef) {
+        const central = await lookupUserAccess({
+          phone: phoneRaw,
+          email: emailRaw,
+          reference: singleRef,
+          sector: 'JOB',
+        }).catch(() => null);
+        if (central?.pins?.length) {
+          for (const p of central.pins) {
+            const code = String(p.pin || '').trim();
+            if (!code || seenPins.has(code)) continue;
+            seenPins.add(code);
+            items.push({
+              pin: code,
+              type: p.type === 'CENTRE' ? 'CENTRE' : 'SINGLE',
+              priceNgn: Number(p.priceNgn || 0),
+              durationDays: Number(p.durationDays || 30),
+              durationLabel: String(p.durationLabel || '30 Days Practice'),
+              maxStudents: Number(p.maxStudents || 1),
+              usedCount: Number(p.usedCount || 0),
+              status: (p.status || 'UNUSED') as JobPinStatus,
+              buyerName: String(p.buyerName || 'EFADO Student'),
+              buyerPhoneMasked: String(p.buyerPhoneMasked || ''),
+              paystackReference: String(p.paystackReference || p.orderReference || ''),
+              expiresAt: p.expiresAt || null,
+              activatedAt: p.activatedAt || null,
+              createdAt: String(p.createdAt || new Date().toISOString()),
+              webhookDelivered: true,
+            });
+          }
+        }
       }
 
       items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());

@@ -59,8 +59,11 @@ export async function POST(req: Request) {
       try {
         const txDoc = db.doc(`transactions/${reference}`);
         const userTxDoc = db.doc(`wallets/${userId}/transactions/${reference}`);
+        const pendingDoc = db.doc(`pendingPayments/${reference}`);
+        const nowIso = new Date().toISOString();
         const txData = {
           type: 'deposit',
+          productType: 'WALLET_TOPUP',
           status: 'pending',
           credited: false,
           amount: numAmount,
@@ -71,6 +74,7 @@ export async function POST(req: Request) {
           gateway: 'paystack',
           method: 'Paystack Gateway',
           purpose: 'Wallet Top-up',
+          createdAtIso: nowIso,
           timestamp: serverTime,
           createdAt: serverTime,
           updatedAt: serverTime
@@ -81,7 +85,8 @@ export async function POST(req: Request) {
           await Promise.race([
             Promise.all([
               txDoc.set(txData, { merge: true }),
-              userTxDoc.set(txData, { merge: true })
+              userTxDoc.set(txData, { merge: true }),
+              pendingDoc.set(txData, { merge: true })
             ]),
             new Promise<never>((_, reject) => {
               dbTimer = setTimeout(() => {

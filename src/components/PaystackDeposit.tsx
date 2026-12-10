@@ -22,6 +22,8 @@ import {
   normalizeCurrencyCode
 } from '../constants/walletCurrencies';
 import { extractErrorMessage, readResponseSafely } from '../utils/errorFormat';
+import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../hooks/useAutoRetryPendingPayments';
+import { ManualVerifyPaymentBar } from './payments/ManualVerifyPaymentBar';
 
 interface PaystackDepositProps {
   user: UserProfile;
@@ -139,6 +141,7 @@ export const PaystackDeposit: React.FC<PaystackDepositProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [lastReference, setLastReference] = useState<string>('');
   const [toast, setToast] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
 
   useEffect(() => {
@@ -244,6 +247,7 @@ export const PaystackDeposit: React.FC<PaystackDepositProps> = ({
 
       const verifiedAmount = Number(verifyData.amount || paidAmount);
       const verifiedCurrency = normalizeCurrencyCode(verifyData.currency || paidCurrency);
+      clearTrackedPaymentReference(paidRef);
 
       if (onSuccess) {
         await onSuccess({
@@ -363,6 +367,13 @@ export const PaystackDeposit: React.FC<PaystackDepositProps> = ({
         if (!activeRef) {
           activeRef = `EFADO-FUND-${(user?.uid || 'USR').substring(0, 8)}-${Date.now()}`;
         }
+        setLastReference(activeRef);
+        trackPendingPaymentReference(activeRef, {
+          gateway: 'paystack',
+          productType: 'WALLET_TOPUP',
+          buyerEmail: customerEmail,
+          buyerPhone: user?.phoneNumber,
+        });
 
         try {
           await loadPaystackInlineScript();
@@ -449,6 +460,16 @@ export const PaystackDeposit: React.FC<PaystackDepositProps> = ({
         return;
       }
 
+      const initRef = data?.reference || data?.data?.reference || '';
+      if (initRef) {
+        setLastReference(initRef);
+        trackPendingPaymentReference(initRef, {
+          gateway: 'paystack',
+          productType: 'WALLET_TOPUP',
+          buyerEmail: customerEmail,
+          buyerPhone: user?.phoneNumber,
+        });
+      }
       setCheckoutUrl(authUrl);
       setStatusMessage('Redirecting to Paystack secure checkout...');
       window.location.assign(authUrl);
@@ -660,6 +681,27 @@ export const PaystackDeposit: React.FC<PaystackDepositProps> = ({
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{extractErrorMessage(errorMessage, 'Payment failed, please try again.')}</span>
         </div>
+      )}
+
+      {(errorMessage || checkoutUrl || lastReference) && !successMessage && (
+        <ManualVerifyPaymentBar
+          variant="checkout"
+          productType="WALLET_TOPUP"
+          defaultReference={lastReference}
+          email={user?.email}
+          phone={user?.phoneNumber}
+          compact
+          onVerified={(res) => {
+            if (res?.ok && onSuccess) {
+              void onSuccess({
+                reference: res.reference || lastReference,
+                amount: Number(res.amount || parsedAmount || 0),
+                currency: String(res.currency || currency),
+                alreadyCreditedByServer: true,
+              });
+            }
+          }}
+        />
       )}
 
       {/* Sticky Bottom FUND CTA */}

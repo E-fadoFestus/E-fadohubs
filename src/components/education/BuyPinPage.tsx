@@ -30,6 +30,8 @@ import { getBackendUrl } from '../../config/backend';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { ExamPaymentMethodsModule } from './payments/ExamPaymentMethodsModule';
 import { getOrCreateDeviceId, saveLocalPinActivation } from '../../utils/jambPinActivation';
+import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
+import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../hooks/useAutoRetryPendingPayments';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE
 
@@ -244,6 +246,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
           setIssuedPin(String(data.pin));
           setViewState('success');
           setPendingRecovery(null);
+          clearTrackedPaymentReference(reference);
           saveLocalBuyerTracking(fallbackPhone || buyerPhone, reference, null);
           return;
         }
@@ -334,6 +337,13 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
       };
       setPendingRecovery(pending);
       saveLocalBuyerTracking(cleanPhone, ref, pending);
+      trackPendingPaymentReference(ref, {
+        gateway: 'paystack',
+        productType: 'EXAM_PIN',
+        sector: 'JAMB',
+        buyerPhone: cleanPhone,
+        buyerEmail: cleanEmail,
+      });
 
       // 2. Load Paystack Live Inline Popup inside app
       const scriptLoaded = await loadPaystackInlineScript();
@@ -578,6 +588,27 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                 Back to Plans
               </button>
             </div>
+            <div className="pt-3 text-left">
+              <ManualVerifyPaymentBar
+                variant="checkout"
+                productType="EXAM_PIN"
+                sector="JAMB"
+                defaultReference={activeReference || pendingRecovery?.reference || ''}
+                phone={buyerPhone.trim() || undefined}
+                email={buyerEmail.trim() || undefined}
+                compact
+                onVerified={(res) => {
+                  if (res?.pin) {
+                    const verifiedRef = String(res.reference || activeReference || '');
+                    setIssuedPin(String(res.pin));
+                    if (verifiedRef) setActiveReference(verifiedRef);
+                    setPendingRecovery(null);
+                    saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
+                    setViewState('success');
+                  }
+                }}
+              />
+            </div>
           </section>
         ) : (
           /* TAB A / TAB B PACKAGE SELECTOR & FORM */
@@ -617,6 +648,28 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                   </button>
                 )}
               </div>
+            )}
+
+            {(viewState === 'cancelled' || viewState === 'failed' || errorMsg || pendingRecovery) && (
+              <ManualVerifyPaymentBar
+                variant="checkout"
+                productType="EXAM_PIN"
+                sector="JAMB"
+                defaultReference={activeReference || pendingRecovery?.reference || ''}
+                phone={buyerPhone.trim() || undefined}
+                email={buyerEmail.trim() || undefined}
+                compact
+                onVerified={(res) => {
+                  if (res?.pin) {
+                    const verifiedRef = String(res.reference || activeReference || pendingRecovery?.reference || '');
+                    setIssuedPin(String(res.pin));
+                    if (verifiedRef) setActiveReference(verifiedRef);
+                    setPendingRecovery(null);
+                    saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
+                    setViewState('success');
+                  }
+                }}
+              />
             )}
 
             {/* Tab Selector: SINGLE PIN vs CENTRE PIN */}

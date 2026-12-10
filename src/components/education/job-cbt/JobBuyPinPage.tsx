@@ -33,6 +33,8 @@ import {
   getOrCreateJobDeviceId,
   saveLocalJobPinActivation,
 } from '../../../utils/jobPinActivation';
+import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
+import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../../hooks/useAutoRetryPendingPayments';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live configuration)
 
@@ -258,6 +260,7 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
           setIssuedPin(String(data.pin));
           setViewState('success');
           setPendingRecovery(null);
+          clearTrackedPaymentReference(reference);
           saveLocalBuyerTracking(fallbackPhone || buyerPhone, reference, null);
           return;
         }
@@ -346,6 +349,13 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
       };
       setPendingRecovery(pending);
       saveLocalBuyerTracking(cleanPhone, ref, pending);
+      trackPendingPaymentReference(ref, {
+        gateway: 'paystack',
+        productType: 'EXAM_PIN',
+        sector: 'JOB',
+        buyerPhone: cleanPhone,
+        buyerEmail: cleanEmail,
+      });
 
       const scriptLoaded = await loadPaystackInlineScript();
       if (!scriptLoaded || !(window as any).PaystackPop?.setup) {
@@ -584,6 +594,27 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
                 Back to Plans
               </button>
             </div>
+            <div className="pt-3 text-left">
+              <ManualVerifyPaymentBar
+                variant="checkout"
+                productType="EXAM_PIN"
+                sector="JOB"
+                defaultReference={activeReference || pendingRecovery?.reference || ''}
+                phone={buyerPhone.trim() || undefined}
+                email={buyerEmail.trim() || undefined}
+                compact
+                onVerified={(res) => {
+                  if (res?.pin) {
+                    const verifiedRef = String(res.reference || activeReference || '');
+                    setIssuedPin(String(res.pin));
+                    if (verifiedRef) setActiveReference(verifiedRef);
+                    setPendingRecovery(null);
+                    saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
+                    setViewState('success');
+                  }
+                }}
+              />
+            </div>
           </section>
         ) : (
           <section className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-7 shadow-sm space-y-6">
@@ -621,6 +652,28 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
                   </button>
                 )}
               </div>
+            )}
+
+            {(viewState === 'cancelled' || viewState === 'failed' || errorMsg || pendingRecovery) && (
+              <ManualVerifyPaymentBar
+                variant="checkout"
+                productType="EXAM_PIN"
+                sector="JOB"
+                defaultReference={activeReference || pendingRecovery?.reference || ''}
+                phone={buyerPhone.trim() || undefined}
+                email={buyerEmail.trim() || undefined}
+                compact
+                onVerified={(res) => {
+                  if (res?.pin) {
+                    const verifiedRef = String(res.reference || activeReference || pendingRecovery?.reference || '');
+                    setIssuedPin(String(res.pin));
+                    if (verifiedRef) setActiveReference(verifiedRef);
+                    setPendingRecovery(null);
+                    saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
+                    setViewState('success');
+                  }
+                }}
+              />
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

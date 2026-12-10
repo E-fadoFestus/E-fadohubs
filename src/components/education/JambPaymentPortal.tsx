@@ -61,6 +61,8 @@ import {
   generateClassCode,
   type ClassTimeValue,
 } from '../../constants/classGrouping';
+import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
+import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../hooks/useAutoRetryPendingPayments';
 
 export interface JambPaymentSuccessDetails {
   code: string;
@@ -609,6 +611,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       );
     }
 
+    clearTrackedPaymentReference(reference);
     await finalizeJambPaymentSuccess({
       reference,
       code: enrollData.code,
@@ -782,6 +785,12 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
             })
           );
         } catch {}
+        trackPendingPaymentReference(initRef, {
+          gateway: 'paystack',
+          productType: 'SEMINAR',
+          buyerEmail: customerEmail,
+          buyerPhone: studentPhone.trim(),
+        });
         setHostedCheckout({
           gateway: 'paystack',
           reference: initRef,
@@ -841,6 +850,12 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
             setPayError('Payment window was closed before finishing.');
           }
         });
+        trackPendingPaymentReference(paymentRef, {
+          gateway: 'paystack',
+          productType: 'SEMINAR',
+          buyerEmail: customerEmail,
+          buyerPhone: studentPhone.trim(),
+        });
         handler.openIframe();
       } catch {
         await startHostedPaystackCheckout();
@@ -877,9 +892,18 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
         if (!res.ok || !data?.success || !data?.link) {
           throw new Error(extractErrorMessage(data ?? rawText, 'Could not start Flutterwave checkout.'));
         }
+        const flwRef = data.tx_ref || data.reference;
+        if (flwRef) {
+          trackPendingPaymentReference(flwRef, {
+            gateway: 'flutterwave',
+            productType: 'SEMINAR',
+            buyerEmail: user?.email || auth.currentUser.email || '',
+            buyerPhone: studentPhone.trim(),
+          });
+        }
         setHostedCheckout({
           gateway: 'flutterwave',
-          reference: data.tx_ref || data.reference,
+          reference: flwRef,
           url: data.link
         });
         setPayStep('form');
@@ -1008,8 +1032,16 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                 <p className="text-2xl sm:text-3xl font-black text-[#0A1D4E] tracking-wide">
                   {issuedCode}
                 </p>
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DCEBFF] text-[#0066F5] text-xs font-black">
-                  <span>Group ID: {issuedGroupId}</span>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DCEBFF] text-[#0066F5] text-xs font-black">
+                    <span>Group ID: {issuedGroupId}</span>
+                  </div>
+                  {timeSlotLabel && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#0A4D2E] text-xs font-black">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Class Time: {timeSlotLabel}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1468,6 +1500,28 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                       ? 'VERIFY PAYMENT & GET CLASS CODE'
                       : `PAY ${formattedDisplayAmount} NOW`}
             </button>
+
+            <ManualVerifyPaymentBar
+              variant="checkout"
+              productType="SEMINAR"
+              defaultReference={hostedCheckout?.reference || ''}
+              email={user?.email}
+              phone={studentPhone.trim() || undefined}
+              compact
+              onVerified={(res) => {
+                if (res?.ok && (res?.classCode || res?.pin)) {
+                  const code = String(res.classCode || res.pin);
+                  const grp = String(res.groupId || selectedGroupMeta?.groupId || 'CLASS');
+                  const lbl = String(res.classLabel || selectedGroupMeta?.classLabel || 'EFADO Class');
+                  setIssuedCode(code);
+                  setIssuedGroupId(grp);
+                  setIssuedClassLabel(lbl);
+                  setHostedCheckout(null);
+                  setPayError(null);
+                  setPayStep('success');
+                }
+              }}
+            />
           </div>
         </main>
       </div>

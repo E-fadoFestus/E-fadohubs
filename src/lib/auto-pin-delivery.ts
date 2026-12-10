@@ -13,7 +13,7 @@ export interface AutoPinDeliveryParams {
   buyerPhone: string;
   buyerEmail: string;
   reference: string;
-  provider: 'PAYSTACK' | 'FLUTTERWAVE';
+  provider: 'PAYSTACK' | 'FLUTTERWAVE' | 'SQUAD';
   userUid?: string | null;
 }
 

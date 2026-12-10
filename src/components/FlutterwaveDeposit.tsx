@@ -23,6 +23,8 @@ import {
   normalizeCurrencyCode
 } from '../constants/walletCurrencies';
 import { extractErrorMessage } from '../utils/errorFormat';
+import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../hooks/useAutoRetryPendingPayments';
+import { ManualVerifyPaymentBar } from './payments/ManualVerifyPaymentBar';
 
 interface FlutterwaveDepositProps {
   user: UserProfile;
@@ -157,6 +159,7 @@ export const FlutterwaveDeposit: React.FC<FlutterwaveDepositProps> = ({
         setStatusMessage(
           `Deposit successful! ${formatCurrencyAmount(creditedAmt, creditedCur)} added to your ${creditedCur} Pocket.`
         );
+        clearTrackedPaymentReference(txRef);
         setActiveHostedPay(null);
 
         if (typeof verifyData.newBalance === 'number') {
@@ -247,6 +250,12 @@ export const FlutterwaveDeposit: React.FC<FlutterwaveDepositProps> = ({
       }
 
       setStatusMessage('Redirecting to Flutterwave checkout...');
+      trackPendingPaymentReference(initData.tx_ref, {
+        gateway: 'flutterwave',
+        productType: 'WALLET_TOPUP',
+        buyerEmail: user.email,
+        buyerPhone: user.phoneNumber,
+      });
       setActiveHostedPay({
         url: initData.link,
         tx_ref: initData.tx_ref,
@@ -455,6 +464,28 @@ export const FlutterwaveDeposit: React.FC<FlutterwaveDepositProps> = ({
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMessage}</span>
         </div>
+      )}
+
+      {(activeHostedPay || errorMessage) && (
+        <ManualVerifyPaymentBar
+          variant="checkout"
+          productType="WALLET_TOPUP"
+          defaultReference={activeHostedPay?.tx_ref || ''}
+          email={user?.email}
+          phone={user?.phoneNumber}
+          compact
+          onVerified={(res) => {
+            if (res?.ok) {
+              setActiveHostedPay(null);
+              void onSuccess({
+                reference: res.reference || activeHostedPay?.tx_ref || '',
+                amount: Number(res.amount || parsedAmount || 0),
+                currency: String(res.currency || currency),
+                alreadyCreditedByServer: true,
+              });
+            }
+          }}
+        />
       )}
 
       <div className="sticky bottom-16 sm:bottom-2 z-20 pt-2 bg-white/95 backdrop-blur-sm pb-1">

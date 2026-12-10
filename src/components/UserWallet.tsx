@@ -50,6 +50,7 @@ import { OpayDeposit } from './OpayDeposit';
 import { DirectBankDeposit } from './DirectBankDeposit';
 import { PayPalHostedButton } from './PayPalHostedButton';
 import { StudentClassScheduleView } from './education/StudentClassScheduleView';
+import { ManualVerifyPaymentBar } from './payments/ManualVerifyPaymentBar';
 import { db, auth, doc, collection, query, where, onSnapshot } from '../firebase';
 import { FLUTTERWAVE_BANKS } from '../data/flutterwaveBanks';
 import {
@@ -433,10 +434,16 @@ export const UserWallet: React.FC<UserWalletProps> = ({
     );
   }, []);
 
-  // Initial loads
+  // Initial loads + live auto-retry fulfillment sync
   useEffect(() => {
     fetchWalletSnapshot();
     fetchHistoryAndSecurityData();
+    const onFulfilled = () => {
+      void fetchWalletSnapshot();
+      void fetchHistoryAndSecurityData();
+    };
+    window.addEventListener('efado:payment-fulfilled', onFulfilled);
+    return () => window.removeEventListener('efado:payment-fulfilled', onFulfilled);
   }, [fetchWalletSnapshot, fetchHistoryAndSecurityData]);
 
   useEffect(() => {
@@ -1644,6 +1651,17 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Plan B: Manual Payment Verification Bar */}
+            <ManualVerifyPaymentBar
+              variant="wallet"
+              email={user?.email}
+              phone={user?.phoneNumber}
+              onVerified={() => {
+                void fetchWalletSnapshot();
+                void fetchHistoryAndSecurityData();
+              }}
+            />
           </div>
         )}
 

@@ -22,6 +22,7 @@ import {
   type OfflinePinRecord,
   type OfflinePlanId,
 } from '../../constants/offlineConnectConfig';
+import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
 
 interface AdminOfflineConnectTabProps {
   adminToken: string;
@@ -395,6 +396,15 @@ export const AdminOfflineConnectTab: React.FC<AdminOfflineConnectTabProps> = ({
           </button>
         </div>
       )}
+
+      <div className="print:hidden">
+        <ManualVerifyPaymentBar
+          variant="pins"
+          productType="OFFLINE_CONNECT"
+          compact
+          onVerified={() => void loadOfflinePins()}
+        />
+      </div>
 
       {/* Bulk Generator Form */}
       <form

@@ -12,6 +12,7 @@ import {
   Check,
   Sparkles,
   Mail,
+  Search,
 } from 'lucide-react';
 import { auth, db, collection, query, orderBy, limit, onSnapshot } from '../../firebase';
 import { getBackendUrl } from '../../config/backend';
@@ -22,6 +23,7 @@ import type {
   ClassGroupMemberRecord,
   ClassGroupScheduleRecord,
 } from '../../lib/class-grouping-routes';
+import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
 
 interface StudentClassScheduleViewProps {
   user: UserProfile;
@@ -43,6 +45,9 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
   const [sendingChat, setSendingChat] = useState(false);
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [lookupInput, setLookupInput] = useState<string>('');
+  const [lookupBusy, setLookupBusy] = useState<boolean>(false);
+  const [lookupMsg, setLookupMsg] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission>(() => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
       return Notification.permission;
@@ -51,7 +56,7 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
   });
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  const loadScheduleData = async () => {
+  const loadScheduleData = async (overrideLookup?: string) => {
     try {
       const headers: Record<string, string> = {};
       if (auth.currentUser) {
@@ -61,12 +66,25 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
       const qs = new URLSearchParams();
       if (user?.uid) qs.set('userId', user.uid);
       if (user?.email) qs.set('email', user.email);
+      if (user?.phoneNumber) qs.set('phone', user.phoneNumber);
+
+      const qVal = (overrideLookup ?? lookupInput).trim();
+      if (qVal) {
+        if (qVal.includes('@')) qs.set('email', qVal.toLowerCase());
+        else if (/^EFADO-/i.test(qVal) && qVal.split('-').length === 4 && !/PAY|FUND|JAMB|WAEC|NECO|PUTME|JOB/i.test(qVal)) {
+          qs.set('code', qVal.toUpperCase());
+        } else if (/[A-Za-z_-]/.test(qVal) && qVal.length >= 8) {
+          qs.set('reference', qVal);
+        } else {
+          qs.set('phone', qVal);
+        }
+      }
 
       // Attach any local pass code if present
       try {
         const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
         const list = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(list) && list[0]?.code) {
+        if (Array.isArray(list) && list[0]?.code && !qs.has('code')) {
           qs.set('code', list[0].code);
         }
       } catch {}
@@ -75,13 +93,59 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
         headers,
       });
       const json = await res.json().catch(() => null);
+      let nextEnrollments: ClassGroupMemberRecord[] = json?.success && Array.isArray(json.enrollments) ? json.enrollments : [];
       if (json?.success) {
-        setEnrollments(json.enrollments || []);
         setSchedules(json.schedules || []);
         setGroupChats(json.groupChats || {});
-        if (!selectedGroupId && Array.isArray(json.groupIds) && json.groupIds.length > 0) {
-          setSelectedGroupId(json.groupIds[0]);
+      }
+
+      // Also merge from central lookup API (phone AND email AND payment reference)
+      try {
+        const lookupBody: Record<string, string> = {};
+        if (user?.uid) lookupBody.userId = user.uid;
+        if (qs.get('email')) lookupBody.email = qs.get('email')!;
+        if (qs.get('phone')) lookupBody.phone = qs.get('phone')!;
+        if (qs.get('reference')) lookupBody.reference = qs.get('reference')!;
+        if (Object.keys(lookupBody).length > 0) {
+          const lRes = await fetch(getBackendUrl('/api/payments/lookup'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify(lookupBody),
+          });
+          const lData = await lRes.json().catch(() => null);
+          if (lRes.ok && lData?.ok && Array.isArray(lData.classes) && lData.classes.length > 0) {
+            const seenCodes = new Set(nextEnrollments.map((e) => e.code));
+            for (const c of lData.classes) {
+              const code = String(c.code || c.classCode || '').trim();
+              if (code && !seenCodes.has(code)) {
+                seenCodes.add(code);
+                nextEnrollments.push({
+                  code,
+                  groupId: c.groupId || 'CLASS',
+                  classLabel: c.classLabel || c.seminarTopic || 'EFADO Class',
+                  classTime: c.classTime || '',
+                  studentName: c.studentName || c.name || user?.displayName || 'Student',
+                  email: c.email || user?.email || '',
+                  phone: c.phone || '',
+                  minutesPerDay: Number(c.minutesPerDay || 60),
+                  days: Number(c.days || 1),
+                  joinLink: c.joinLink || '',
+                  reference: c.reference || '',
+                } as any);
+              }
+            }
+          }
         }
+      } catch {}
+
+      setEnrollments(nextEnrollments);
+      if (!selectedGroupId && nextEnrollments.length > 0) {
+        setSelectedGroupId(nextEnrollments[0].groupId);
+      }
+      if (qVal && nextEnrollments.length === 0) {
+        setLookupMsg('No classes found for that Phone, Email, or Reference yet. Try Plan B verification below if you just paid.');
+      } else if (qVal) {
+        setLookupMsg(null);
       }
     } catch {
       // Safe fallback
@@ -91,8 +155,13 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
   };
 
   useEffect(() => {
-    loadScheduleData();
-  }, [user?.uid, user?.email]);
+    void loadScheduleData();
+    const onFulfilled = () => {
+      void loadScheduleData();
+    };
+    window.addEventListener('efado:payment-fulfilled', onFulfilled);
+    return () => window.removeEventListener('efado:payment-fulfilled', onFulfilled);
+  }, [user?.uid, user?.email, user?.phoneNumber]);
 
   // Listen to real-time SSE for enrolled group updates
   useEffect(() => {
@@ -302,6 +371,47 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
         </button>
       </div>
 
+      {/* Multi-Key Access Lookup (Phone, Email, or Reference) & Plan B Verify */}
+      <div className="space-y-2.5">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setLookupBusy(true);
+            setLookupMsg(null);
+            await loadScheduleData(lookupInput);
+            setLookupBusy(false);
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={lookupInput}
+              onChange={(e) => setLookupInput(e.target.value)}
+              placeholder="Find class by Phone, Email, or Payment Reference..."
+              className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-[#0A1D4E] focus:outline-none focus:border-[#0066F5]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={lookupBusy}
+            className="px-4 py-2 rounded-xl bg-[#0A1D4E] hover:bg-[#142D6F] text-white text-xs font-black cursor-pointer shrink-0"
+          >
+            {lookupBusy ? 'Searching...' : 'Find My Classes'}
+          </button>
+        </form>
+        {lookupMsg && <p className="text-[11px] font-bold text-amber-800">{lookupMsg}</p>}
+        <ManualVerifyPaymentBar
+          variant="classes"
+          productType="SEMINAR"
+          email={user?.email}
+          phone={user?.phoneNumber}
+          compact
+          onVerified={() => void loadScheduleData()}
+        />
+      </div>
+
       {loading ? (
         <div className="py-8 text-center text-xs font-bold text-slate-500">Loading your class groups...</div>
       ) : enrollments.length === 0 ? (
@@ -314,15 +424,16 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
         </div>
       ) : (
         <>
-          {/* Enrolled Group & Unique Code Badges */}
+          {/* Enrolled Group, Class Time & Unique Code Badges */}
           <div className="flex flex-wrap gap-2">
             {enrollments.map((enr) => {
               const active = selectedGroupId === enr.groupId;
+              const displayTime = (enr as any).classTime || enr.classLabel || enr.groupId;
               return (
                 <div
                   key={enr.code}
                   onClick={() => setSelectedGroupId(enr.groupId)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                  className={`flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
                     active
                       ? 'bg-[#DCEBFF] border-[#0066F5] text-[#0A1D4E]'
                       : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-sky-300'
@@ -332,6 +443,12 @@ export const StudentClassScheduleView: React.FC<StudentClassScheduleViewProps> =
                     {enr.groupId}
                   </span>
                   <span className="font-mono font-extrabold">{enr.code}</span>
+                  {displayTime && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-black">
+                      <Clock className="w-3 h-3" />
+                      Class Time: {displayTime}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {

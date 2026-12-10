@@ -22,6 +22,7 @@ import {
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
 import { sendAutoPinNotifications } from './auto-pin-delivery.js';
 import { isJambPinAdmin, normalizeNigerianPhoneDigits } from '../constants/jambPinConfig.js';
+import { centralPaymentAndAccessEngine, lookupUserAccess } from './central-payment-engine.js';
 import {
   OFFLINE_CONNECT_PLANS,
   OFFLINE_ORDER_REF_REGEX,
@@ -457,144 +458,40 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
 
   app.post('/api/offline-connect/paystack/verify', async (req: express.Request, res: express.Response) => {
     const reference = String(req.body?.reference || '').trim();
-    if (!OFFLINE_ORDER_REF_REGEX.test(reference)) {
+    if (!reference) {
       return sendJsonErr(res, 400, 'Invalid payment reference.');
     }
-
-    const lockKey = `offline_ps_verify_${reference}`;
-    if (!acquireInFlightLock(lockKey)) {
-      return sendJsonErr(res, 409, 'Verification in progress. Please wait.');
-    }
-
     try {
       const caller = await verifyBearerUser(req).catch(() => null);
-      const db = getServerDb();
-      const orderRef = db.collection('offline_connect_orders').doc(reference);
-      const orderSnap = await orderRef.get();
-      if (!docExists(orderSnap)) {
-        return sendJsonErr(res, 404, 'Order reference not found.');
-      }
-      const order = orderSnap.data() as OfflineOrderRecord;
-      if (order.status === 'SUCCESS' && order.pin) {
-        return res.json({ ok: true, pin: order.pin, order, alreadyProcessed: true });
-      }
-
-      const psCfg = await getPaystackOfflineConfig(db);
-      if (!psCfg.secretKey || psCfg.secretKey.startsWith('sk_test_')) {
-        return sendJsonErr(res, 503, 'Live Paystack secret key missing.');
-      }
-
-      const psResp = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-        headers: { Authorization: `Bearer ${psCfg.secretKey}` },
-      });
-      const psJson: any = await psResp.json();
-      if (!psResp.ok || !psJson?.status || psJson?.data?.status !== 'success') {
-        return sendJsonErr(res, 400, psJson?.message || 'Paystack transaction could not be verified as paid.');
-      }
-
-      const paidKobo = Number(psJson.data.amount || 0);
-      const expectedKobo = Math.round(Number(order.amountNgn) * 100);
-      if (paidKobo < expectedKobo || String(psJson.data.currency || 'NGN').toUpperCase() !== 'NGN') {
-        return sendJsonErr(res, 400, 'Payment amount/currency mismatch detected.');
-      }
-
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const projectedExpiresIso = new Date(nowMs + order.durationDays * 86_400_000).toISOString();
-
-      const txResult = await db.runTransaction(async (tx: any) => {
-        const freshOrderSnap = await tx.get(orderRef);
-        const freshOrder = freshOrderSnap.data() as OfflineOrderRecord;
-        if (freshOrder.status === 'SUCCESS' && freshOrder.pin) {
-          return { pin: freshOrder.pin, order: freshOrder };
-        }
-
-        let issuedPin = '';
-        for (let i = 0; i < 10; i++) {
-          const candidate = generateSecureOfflinePin();
-          const cSnap = await tx.get(db.collection('offline_connect_pins').doc(candidate));
-          if (!docExists(cSnap)) {
-            issuedPin = candidate;
-            break;
-          }
-        }
-        if (!issuedPin) {
-          throw new OfflinePinError(500, 'Could not allocate unique Offline PIN.');
-        }
-
-        const pinDoc: OfflinePinRecord = {
-          pin: issuedPin,
-          planId: freshOrder.planId,
-          planLabel: freshOrder.planLabel,
-          planBadge: freshOrder.planBadge,
-          priceNgn: freshOrder.amountNgn,
-          durationDays: freshOrder.durationDays,
-          status: 'UNUSED',
-          source: 'PAYSTACK',
-          buyerName: freshOrder.buyerName,
-          buyerPhone: freshOrder.buyerPhone,
-          buyerPhoneMasked: freshOrder.buyerPhoneMasked,
-          buyerEmail: freshOrder.buyerEmail,
-          activatedByName: null,
-          activatedByPhone: null,
-          activatedByPhoneMasked: null,
-          activatedByEmail: null,
-          deviceId: null,
-          orderReference: reference,
-          startDate: nowIso,
-          activatedAt: null,
-          expiresAt: projectedExpiresIso,
-          createdAt: nowIso,
-          createdByEmail: 'paystack@e-fado.com',
-        };
-
-        const updatedOrder: OfflineOrderRecord = {
-          ...freshOrder,
-          pin: issuedPin,
-          status: 'SUCCESS',
-          paymentStatus: 'PAID',
-          paymentMethod: String(psJson.data.channel || 'PAYSTACK').toUpperCase(),
-          startDate: nowIso,
-          expiresAt: projectedExpiresIso,
-          paidAt: nowIso,
-          updatedAt: nowIso,
-        };
-
-        tx.set(orderRef, updatedOrder);
-        tx.set(db.collection('offline_connect_pins').doc(issuedPin), pinDoc);
-        return { pin: issuedPin, order: updatedOrder };
-      });
-
-      const notify = await sendAutoPinNotifications(db, {
-        sectorLabel: 'EFADO Offline Connect Mode',
-        exam: 'JAMB', // Notification transport carrier only (PIN remains isolated in offline_connect_pins)
-        pin: txResult.pin,
-        packageLabel: `${txResult.order.planBadge} (${txResult.order.planLabel})`,
-        amountNgn: txResult.order.amountNgn,
-        durationDays: txResult.order.durationDays,
-        buyerName: txResult.order.buyerName,
-        buyerPhone: txResult.order.buyerPhone,
-        buyerEmail: txResult.order.buyerEmail,
+      const result = await centralPaymentAndAccessEngine({
         reference,
-        provider: 'PAYSTACK',
-        userUid: caller?.uid || null,
-      }).catch(() => ({ smsDelivered: false, emailDelivered: false }));
-
+        gateway: 'paystack',
+        userId: caller?.uid || undefined,
+      });
+      if (!result.ok || !result.pin) {
+        return sendJsonErr(res, result.transientError ? 502 : 400, result.message);
+      }
+      const db = getServerDb();
+      const orderSnap = await db.collection('offline_connect_orders').doc(reference).get().catch(() => null);
+      const order = orderSnap && docExists(orderSnap) ? orderSnap.data() : {
+        reference,
+        pin: result.pin,
+        status: 'SUCCESS',
+        paymentStatus: 'PAID',
+        amountNgn: result.amount,
+      };
       return res.json({
         ok: true,
-        pin: txResult.pin,
-        order: { ...txResult.order, smsDelivered: notify.smsDelivered, emailDelivered: notify.emailDelivered },
-        smsDelivered: notify.smsDelivered,
-        emailDelivered: notify.emailDelivered,
+        pin: result.pin,
+        order,
+        alreadyProcessed: result.alreadyVerified,
+        smsDelivered: Boolean(result.smsDelivered),
+        emailDelivered: Boolean(result.emailDelivered),
+        message: result.message,
       });
     } catch (err: any) {
-      if (err instanceof OfflinePinError) {
-        return sendJsonErr(res, err.statusCode, err.message);
-      }
       console.error('[Offline Paystack Verify Error]', err?.message || err);
       return sendJsonErr(res, 500, err?.message || 'Verification failed.');
-    } finally {
-      releaseInFlightLock(lockKey);
     }
   });
 
@@ -664,149 +561,64 @@ export function registerOfflineConnectRoutes(app: express.Application): void {
   app.post('/api/offline-connect/flutterwave/verify', async (req: express.Request, res: express.Response) => {
     const reference = String(req.body?.reference || req.body?.tx_ref || '').trim();
     const transactionId = String(req.body?.transaction_id || req.body?.transactionId || '').trim();
-    if (!OFFLINE_ORDER_REF_REGEX.test(reference) || !transactionId) {
+    if (!reference && !transactionId) {
       return res.status(400).json({ ok: false, message: 'Missing Flutterwave reference or transaction ID.' });
     }
-
-    const lockKey = `offline_flw_verify_${reference}`;
-    if (!acquireInFlightLock(lockKey)) {
-      return res.status(409).json({ ok: false, message: 'Flutterwave verification in progress.' });
-    }
-
     try {
       const caller = await verifyBearerUser(req).catch(() => null);
-      const db = getServerDb();
-      const orderRef = db.collection('offline_connect_orders').doc(reference);
-      const orderSnap = await orderRef.get();
-      if (!docExists(orderSnap)) {
-        return res.status(404).json({ ok: false, message: 'Order reference not found.' });
-      }
-      const order = orderSnap.data() as OfflineOrderRecord;
-      if (order.status === 'SUCCESS' && order.pin) {
-        return res.json({ ok: true, pin: order.pin, order, alreadyProcessed: true });
-      }
-
-      const flwCfg = await getFlutterwaveOfflineConfig(db);
-      if (!flwCfg.secretKey) {
-        return res.status(503).json({ ok: false, message: 'Flutterwave secret key missing.' });
-      }
-
-      const verifyRes = await fetch(
-        `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(transactionId)}/verify`,
-        { headers: { Authorization: `Bearer ${flwCfg.secretKey}` } }
-      );
-      const verifyJson: any = await verifyRes.json();
-      const d = verifyJson?.data;
-      if (
-        !verifyRes.ok ||
-        verifyJson?.status !== 'success' ||
-        d?.status !== 'successful' ||
-        String(d?.tx_ref || '') !== reference ||
-        String(d?.currency || 'NGN').toUpperCase() !== 'NGN' ||
-        Number(d?.charged_amount || d?.amount || 0) < Number(order.amountNgn)
-      ) {
-        return res.status(400).json({
+      const result = await centralPaymentAndAccessEngine({
+        reference: reference || `FLW_TX_${transactionId}`,
+        transactionId: transactionId || undefined,
+        gateway: 'flutterwave',
+        userId: caller?.uid || undefined,
+      });
+      if (!result.ok || !result.pin) {
+        return res.status(result.transientError ? 502 : 400).json({
           ok: false,
-          message: verifyJson?.message || 'Flutterwave payment could not be verified.',
+          message: result.message,
         });
       }
-
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const projectedExpiresIso = new Date(nowMs + order.durationDays * 86_400_000).toISOString();
-
-      const txResult = await db.runTransaction(async (tx: any) => {
-        const freshSnap = await tx.get(orderRef);
-        const freshOrder = freshSnap.data() as OfflineOrderRecord;
-        if (freshOrder.status === 'SUCCESS' && freshOrder.pin) {
-          return { pin: freshOrder.pin, order: freshOrder };
-        }
-
-        let issuedPin = '';
-        for (let i = 0; i < 10; i++) {
-          const candidate = generateSecureOfflinePin();
-          const cSnap = await tx.get(db.collection('offline_connect_pins').doc(candidate));
-          if (!docExists(cSnap)) {
-            issuedPin = candidate;
-            break;
-          }
-        }
-        if (!issuedPin) {
-          throw new OfflinePinError(500, 'Could not generate Offline PIN.');
-        }
-
-        const pinDoc: OfflinePinRecord = {
-          pin: issuedPin,
-          planId: freshOrder.planId,
-          planLabel: freshOrder.planLabel,
-          planBadge: freshOrder.planBadge,
-          priceNgn: freshOrder.amountNgn,
-          durationDays: freshOrder.durationDays,
-          status: 'UNUSED',
-          source: 'FLUTTERWAVE',
-          buyerName: freshOrder.buyerName,
-          buyerPhone: freshOrder.buyerPhone,
-          buyerPhoneMasked: freshOrder.buyerPhoneMasked,
-          buyerEmail: freshOrder.buyerEmail,
-          activatedByName: null,
-          activatedByPhone: null,
-          activatedByPhoneMasked: null,
-          activatedByEmail: null,
-          deviceId: null,
-          orderReference: reference,
-          startDate: nowIso,
-          activatedAt: null,
-          expiresAt: projectedExpiresIso,
-          createdAt: nowIso,
-          createdByEmail: 'flutterwave@e-fado.com',
-        };
-
-        const updatedOrder: OfflineOrderRecord = {
-          ...freshOrder,
-          pin: issuedPin,
-          status: 'SUCCESS',
-          paymentStatus: 'PAID',
-          paymentMethod: String(d?.payment_type || 'FLUTTERWAVE').toUpperCase(),
-          startDate: nowIso,
-          expiresAt: projectedExpiresIso,
-          paidAt: nowIso,
-          updatedAt: nowIso,
-        };
-
-        tx.set(orderRef, updatedOrder);
-        tx.set(db.collection('offline_connect_pins').doc(issuedPin), pinDoc);
-        return { pin: issuedPin, order: updatedOrder };
-      });
-
-      const notify = await sendAutoPinNotifications(db, {
-        sectorLabel: 'EFADO Offline Connect Mode',
-        exam: 'JAMB',
-        pin: txResult.pin,
-        packageLabel: `${txResult.order.planBadge} (${txResult.order.planLabel})`,
-        amountNgn: txResult.order.amountNgn,
-        durationDays: txResult.order.durationDays,
-        buyerName: txResult.order.buyerName,
-        buyerPhone: txResult.order.buyerPhone,
-        buyerEmail: txResult.order.buyerEmail,
-        reference,
-        provider: 'FLUTTERWAVE',
-        userUid: caller?.uid || null,
-      }).catch(() => ({ smsDelivered: false, emailDelivered: false }));
-
+      const db = getServerDb();
+      const orderSnap = await db.collection('offline_connect_orders').doc(result.reference).get().catch(() => null);
+      const order = orderSnap && docExists(orderSnap) ? orderSnap.data() : {
+        reference: result.reference,
+        pin: result.pin,
+        status: 'SUCCESS',
+        paymentStatus: 'PAID',
+        amountNgn: result.amount,
+      };
       return res.json({
         ok: true,
-        pin: txResult.pin,
-        order: { ...txResult.order, smsDelivered: notify.smsDelivered, emailDelivered: notify.emailDelivered },
-        smsDelivered: notify.smsDelivered,
-        emailDelivered: notify.emailDelivered,
+        pin: result.pin,
+        order,
+        alreadyProcessed: result.alreadyVerified,
+        smsDelivered: Boolean(result.smsDelivered),
+        emailDelivered: Boolean(result.emailDelivered),
+        message: result.message,
       });
     } catch (err: any) {
-      if (err instanceof OfflinePinError) {
-        return sendJsonErr(res, err.statusCode, err.message);
-      }
       return sendJsonErr(res, 500, err?.message || 'Verification failed.');
-    } finally {
-      releaseInFlightLock(lockKey);
+    }
+  });
+
+  app.post('/api/offline-connect/my-pins', async (req: express.Request, res: express.Response) => {
+    try {
+      const phone = String(req.body?.phone || '').trim().slice(0, 40);
+      const email = String(req.body?.email || '').trim().toLowerCase().slice(0, 160);
+      const reference = String(req.body?.reference || '').trim().slice(0, 80);
+      const bearer = await verifyBearerUser(req).catch(() => null);
+      const lookup = await lookupUserAccess({
+        phone,
+        email: email || bearer?.email || undefined,
+        reference,
+        userId: bearer?.uid || undefined,
+      });
+      return res.json({
+        ok: true,
+        pins: lookup.offlinePins,
+      });
+    } catch (err: any) {
+      return sendJsonErr(res, 500, err?.message || 'Could not load Offline Connect PINs.');
     }
   });
 

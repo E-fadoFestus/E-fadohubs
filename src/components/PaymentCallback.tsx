@@ -3,6 +3,8 @@ import { CheckCircle2, XCircle, Loader2, ArrowRight, Wallet, RefreshCw, Check, C
 import { auth, db, doc, setDoc } from '../firebase';
 import { formatCurrencyAmount } from '../constants/walletCurrencies';
 import { extractErrorMessage, readResponseSafely } from '../utils/errorFormat';
+import { ManualVerifyPaymentBar } from './payments/ManualVerifyPaymentBar';
+import { clearTrackedPaymentReference } from '../hooks/useAutoRetryPendingPayments';
 
 interface PaymentCallbackProps {
   onGoToWallet?: () => void;
@@ -11,6 +13,8 @@ interface PaymentCallbackProps {
 interface JambCallbackResult {
   mode: 'seminar' | 'master';
   code: string;
+  classTime?: string;
+  classLabel?: string;
   minutesPerDay: number;
   days: number;
 }
@@ -54,7 +58,7 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
           }
         });
 
@@ -63,6 +67,7 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
         if (!isMounted) return;
 
         if (res.ok && data?.success && data?.credited !== false) {
+          clearTrackedPaymentReference(ref);
           setSuccess(true);
           setAmount(data.amount || null);
           setCurrency(data.currency || 'NGN');
@@ -75,12 +80,12 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
               const mode: 'seminar' | 'master' = pending?.mode === 'master' ? 'master' : 'seminar';
               const daysCount = Number(pending?.days) || 5;
               const minsCount = Number(pending?.minutesPerDay) || 60;
-              const classTime = pending?.classTime || '8AM';
-              let code = `EFADO-1HR-8AM-${Math.floor(1000 + Math.random() * 9000)}`;
-              let groupId = pending?.groupId || 'CLASS-1HR-8AM';
-              let classLabel = `Class ${groupId.replace('CLASS-', '')}`;
+              const classTime = pending?.classTime || data?.classTime || '8AM';
+              let code = data?.classCode || `EFADO-1HR-8AM-${Math.floor(1000 + Math.random() * 9000)}`;
+              let groupId = data?.groupId || pending?.groupId || 'CLASS-1HR-8AM';
+              let classLabel = data?.classLabel || `Class ${groupId.replace('CLASS-', '')}`;
 
-              if (token && pending?.classTime) {
+              if (token && pending?.classTime && !data?.classCode) {
                 try {
                   const enrollRes = await fetch('/api/class-groups/enroll', {
                     method: 'POST',
@@ -148,16 +153,51 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
 
               localStorage.removeItem('efado_pending_jamb_payment');
               if (isMounted) {
-                setJambResult({ mode, code, minutesPerDay: minsCount, days: daysCount });
+                setJambResult({ mode, code, classTime, classLabel, minutesPerDay: minsCount, days: daysCount });
               }
             }
           } catch {}
         } else {
-          console.error('Paystack verify error:', res.status, data ?? rawText);
-          setSuccess(false);
-          setErrorMessage(
-            extractErrorMessage(data ?? rawText, 'Payment verification could not be confirmed.')
-          );
+          // Universal Plan B central engine fallback (works for Paystack/Flutterwave/Squad & all products)
+          try {
+            const engRes = await fetch('/api/payments/verify-and-fulfill', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({ reference: ref }),
+            });
+            const engJson = await engRes.json().catch(() => null);
+            if (!isMounted) return;
+            if (engRes.ok && engJson?.ok) {
+              clearTrackedPaymentReference(ref);
+              setSuccess(true);
+              setAmount(engJson.amount || null);
+              setCurrency(engJson.currency || 'NGN');
+              if (engJson.classCode || engJson.classTime) {
+                setJambResult({
+                  mode: 'seminar',
+                  code: engJson.classCode || '',
+                  classTime: engJson.classTime,
+                  classLabel: engJson.classLabel,
+                  minutesPerDay: 60,
+                  days: 5,
+                });
+              }
+              return;
+            }
+            setSuccess(false);
+            setErrorMessage(
+              engJson?.message || extractErrorMessage(data ?? rawText, 'Payment verification could not be confirmed.')
+            );
+          } catch {
+            console.error('Paystack verify error:', res.status, data ?? rawText);
+            setSuccess(false);
+            setErrorMessage(
+              extractErrorMessage(data ?? rawText, 'Payment verification could not be confirmed.')
+            );
+          }
         }
       } catch (err: any) {
         if (!isMounted) return;
@@ -214,7 +254,8 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
                 </p>
               </div>
               <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                Save this code to enter class ({jambResult.minutesPerDay} Mins · {jambResult.days} {jambResult.days === 1 ? 'Day' : 'Days'})
+                Save this code to enter class ({jambResult.minutesPerDay} Mins · {jambResult.days} {jambResult.days === 1 ? 'Day' : 'Days'}
+                {jambResult.classTime ? ` · Class Time: ${jambResult.classTime}` : ''})
               </p>
               <button
                 type="button"
@@ -236,6 +277,10 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
               </p>
             </div>
           )}
+
+          <div className="text-left">
+            <ManualVerifyPaymentBar variant="checkout" defaultReference={reference} compact />
+          </div>
 
           <button
             type="button"
@@ -285,7 +330,11 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
               </p>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 space-y-3">
+              <div className="text-left">
+                <ManualVerifyPaymentBar variant="checkout" defaultReference={reference} compact />
+              </div>
+
               <button
                 type="button"
                 onClick={handleWalletNav}
@@ -312,6 +361,21 @@ export const PaymentCallback: React.FC<PaymentCallbackProps> = ({ onGoToWallet }
               <p className="text-xs text-rose-200">
                 {errorMessage || 'The payment could not be completed.'}
               </p>
+            </div>
+
+            <div className="text-left">
+              <ManualVerifyPaymentBar
+                variant="checkout"
+                defaultReference={reference}
+                compact
+                onVerified={(res) => {
+                  if (res?.ok) {
+                    setSuccess(true);
+                    setAmount(res.amount ?? null);
+                    setCurrency(res.currency || 'NGN');
+                  }
+                }}
+              />
             </div>
 
             <div className="flex flex-col gap-2.5 pt-2">

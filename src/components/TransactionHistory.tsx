@@ -22,6 +22,7 @@ import { auth, db, collection, query, where, orderBy, onSnapshot } from '../fire
 import { Transaction, UserProfile } from '../types';
 import { StrategicReceipt } from './StrategicReceipt';
 import { ACTIVE_WALLET_CURRENCIES, formatCurrencyAmount } from '../constants/walletCurrencies';
+import { ManualVerifyPaymentBar } from './payments/ManualVerifyPaymentBar';
 
 interface TransactionHistoryProps {
   user: UserProfile;
@@ -118,13 +119,87 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
       }
     );
 
-    void fetchReconciliation();
+      const onPaymentFulfilled = () => {
+        void fetchReconciliation();
+      };
+      window.addEventListener('efado:payment-fulfilled', onPaymentFulfilled);
 
+      void fetchReconciliation();
+
+      return () => {
+        active = false;
+        unsubscribe();
+        window.removeEventListener('efado:payment-fulfilled', onPaymentFulfilled);
+      };
+    }, [user?.uid]);
+
+  const [lookupHits, setLookupHits] = useState<any[]>([]);
+  const [lookupBusy, setLookupBusy] = useState(false);
+
+  const refreshHistory = async () => {
+    try {
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      if (!token) return;
+      const r = await fetch('/api/wallet/history', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await r.json().catch(() => ({}));
+      if (data?.success) {
+        if (data.reconciliation) setReconciliation(data.reconciliation);
+        if (Array.isArray(data.transactions)) {
+          setTransactions(data.transactions);
+        }
+      }
+    } catch {
+      // Ignore refresh failure
+    }
+  };
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 5) {
+      setLookupHits([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLookupBusy(true);
+      try {
+        const token = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+        const resp = await fetch('/api/payments/lookup', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            reference: !q.includes('@') && !/^\+?\d{7,15}$/.test(q) ? q : undefined,
+            email: q.includes('@') ? q : user?.email,
+            phone: /^\+?\d{7,15}$/.test(q) ? q : user?.phoneNumber,
+          }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (!cancelled && data?.ok) {
+          const merged = [
+            ...(Array.isArray(data.fulfillments) ? data.fulfillments : []),
+            ...(Array.isArray(data.transactions) ? data.transactions : []),
+          ].filter((item: any) => {
+            const hay = `${item.reference || ''} ${item.email || ''} ${item.phone || ''} ${item.purpose || ''}`.toLowerCase();
+            return hay.includes(q.toLowerCase());
+          });
+          setLookupHits(merged.slice(0, 10));
+        }
+      } catch {
+        // Silent
+      } finally {
+        if (!cancelled) setLookupBusy(false);
+      }
+    }, 350);
     return () => {
-      active = false;
-      unsubscribe();
+      cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [user?.uid]);
+  }, [searchQuery, user?.email, user?.phoneNumber]);
 
   const applyDatePreset = (preset: 'ALL' | 'TODAY' | 'WEEK' | 'MONTH') => {
     setDatePreset(preset);
@@ -265,6 +340,14 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
           <span>{downloadingPdf ? 'Generating PDF...' : 'Download Statement (PDF)'}</span>
         </button>
       </div>
+
+      {/* Plan B Manual Verification Bar */}
+      <ManualVerifyPaymentBar
+        variant="wallet"
+        email={user?.email}
+        phone={user?.phoneNumber}
+        onVerified={() => void refreshHistory()}
+      />
 
       {/* History & Balance Verification Summary */}
       {reconciliation?.byCurrency?.NGN && (
@@ -452,14 +535,18 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
           <Loader2 className="w-8 h-8 text-[#7C3AED] animate-spin mx-auto mb-2" />
           <p className="text-xs font-bold text-slate-500 mb-0 max-w-none">Loading activity...</p>
         </div>
-      ) : filteredTxs.length === 0 ? (
+      ) : filteredTxs.length === 0 && lookupHits.length === 0 ? (
         <div className="p-10 text-center bg-white rounded-2xl border border-purple-100 shadow-sm space-y-3">
           <div className="w-14 h-14 bg-purple-50 text-[#7C3AED] rounded-2xl flex items-center justify-center mx-auto">
             <FileText className="w-7 h-7" />
           </div>
-          <h4 className="text-base font-bold text-slate-900 m-0">No transactions yet</h4>
+          <h4 className="text-base font-bold text-slate-900 m-0">
+            {lookupBusy ? 'Searching EFADO Records...' : 'No transactions yet'}
+          </h4>
           <p className="text-xs text-slate-500 font-medium mb-0 max-w-sm mx-auto">
-            Your deposits, withdrawals, and currency swaps will appear here once you make your first transfer.
+            {searchQuery.trim()
+              ? 'No local record matched. If you paid at your bank, paste the Payment Reference in the Verify bar above.'
+              : 'Your deposits, withdrawals, and currency swaps will appear here once you make your first transfer.'}
           </p>
           {onFundAccount && (
             <button
@@ -471,6 +558,20 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
               <ArrowRight className="w-4 h-4" />
             </button>
           )}
+        </div>
+      ) : filteredTxs.length === 0 && lookupHits.length > 0 ? (
+        <div className="space-y-3">
+          {lookupHits.map((hit: any, idx: number) => (
+            <div key={hit.reference || hit.id || idx} className="bg-white rounded-2xl border border-purple-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+              <div>
+                <p className="text-sm font-bold text-slate-900 m-0">{hit.purpose || hit.productType || 'Payment Record'}</p>
+                <p className="text-xs font-mono text-slate-500 m-0">{hit.reference} · {hit.status || 'VERIFIED'}</p>
+              </div>
+              <span className="text-sm font-extrabold text-[#16A34A] tabular-nums">
+                {formatCurrencyAmount(Number(hit.amount || hit.amountNgn || 0), hit.currency || 'NGN')}
+              </span>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="space-y-3">

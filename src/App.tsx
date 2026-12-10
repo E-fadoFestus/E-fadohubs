@@ -103,6 +103,7 @@ import { IosInstallGuideModal } from './components/IosInstallGuideModal';
 import { PaymentCallback } from './components/PaymentCallback';
 import { getBackendUrl } from './config/backend';
 import { AdSenseBanner } from './components/AdSenseBanner';
+import { useAutoRetryPendingPayments } from './hooks/useAutoRetryPendingPayments';
 import { 
   Info,  Wallet, Lock,
   LogOut, 
@@ -474,6 +475,8 @@ function AppContent() {
     const checkIsIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
     setIsIOS(checkIsIOS);
   }, []);
+
+  useAutoRetryPendingPayments();
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: Event) => {

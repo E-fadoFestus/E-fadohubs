@@ -229,6 +229,8 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
   const [showPasswordInput, setShowPasswordInput] = useState(false);
   const [passwordSaveStatus, setPasswordSaveStatus] = useState<string | null>(null);
   const [announcementStatus, setAnnouncementStatus] = useState<string | null>(null);
+  const [verifyingRef, setVerifyingRef] = useState<string | null>(null);
+  const [verifyFulfillFeedback, setVerifyFulfillFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [loginForm, setLoginForm] = useState({
     username: '',
     email: '',
@@ -1842,6 +1844,58 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
       console.error("Error approving manual deposit:", e);
     } finally {
       setIsProcessing(false);
+    }
+  };
+
+  const handleVerifyAndFulfillTx = async (
+    reference: string,
+    extra?: { email?: string; userId?: string; productType?: string }
+  ) => {
+    const cleanRef = String(reference || '').trim();
+    if (!cleanRef) return;
+    setVerifyingRef(cleanRef);
+    setVerifyFulfillFeedback(null);
+    try {
+      const token = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+      const res = await fetch(getBackendUrl('/api/payments/verify-and-fulfill'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          reference: cleanRef,
+          email: extra?.email,
+          userId: extra?.userId,
+          productType: extra?.productType,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        const extraNote = data.pin
+          ? ` (PIN: ${data.pin})`
+          : data.newBalance !== undefined
+            ? ` (Wallet: ${data.currency || 'NGN'} ${Number(data.newBalance).toLocaleString()})`
+            : data.classCode
+              ? ` (Class: ${data.classCode})`
+              : '';
+        setVerifyFulfillFeedback({
+          ok: true,
+          text: `${data.alreadyVerified ? 'Already Verified' : 'Payment Verified'} — ${cleanRef}${extraNote}`,
+        });
+      } else {
+        setVerifyFulfillFeedback({
+          ok: false,
+          text: `${cleanRef}: ${data?.message || 'Payment Not Confirmed Yet, try again in 5 mins or contact support'}`,
+        });
+      }
+    } catch (err: any) {
+      setVerifyFulfillFeedback({
+        ok: false,
+        text: err?.message || 'Network error verifying payment reference.',
+      });
+    } finally {
+      setVerifyingRef(null);
     }
   };
 
@@ -3661,15 +3715,31 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                                       <CheckCircle2 className="w-5 h-5 text-emerald-200" />
                                       ACCEPT DEPOSIT & CREDIT USER (MARK AS DONE ✓)
                                     </button>
-                                    <button
-                                      onClick={() => handleProcessDepositDoc(dep, 'failed')}
-                                      disabled={isProcessing}
-                                      className="w-full sm:w-auto px-6 py-4 bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 rounded-2xl font-black text-xs uppercase tracking-wider transition-all active:scale-95 flex items-center justify-center gap-2"
-                                    >
-                                      <XCircle className="w-5 h-5 text-rose-400" />
-                                      REJECT & MARK DECLINED ✕
-                                    </button>
-                                  </div>
+                                      <button
+                                        onClick={() => handleProcessDepositDoc(dep, 'failed')}
+                                        disabled={isProcessing}
+                                        className="w-full sm:w-auto px-6 py-4 bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 rounded-2xl font-black text-xs uppercase tracking-wider transition-all active:scale-95 flex items-center justify-center gap-2"
+                                      >
+                                        <XCircle className="w-5 h-5 text-rose-400" />
+                                        REJECT & MARK DECLINED ✕
+                                      </button>
+                                      {(dep.reference || dep.id) && (
+                                        <button
+                                          onClick={() =>
+                                            void handleVerifyAndFulfillTx(String(dep.reference || dep.id), {
+                                              email: dep.userEmail || userObj?.email,
+                                              userId: dep.userId,
+                                              productType: 'WALLET_TOPUP',
+                                            })
+                                          }
+                                          disabled={verifyingRef === String(dep.reference || dep.id)}
+                                          className="w-full sm:w-auto px-5 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
+                                        >
+                                          <RefreshCw className={`w-4 h-4 ${verifyingRef === String(dep.reference || dep.id) ? 'animate-spin' : ''}`} />
+                                          {verifyingRef === String(dep.reference || dep.id) ? 'VERIFYING...' : 'VERIFY & FULFILL'}
+                                        </button>
+                                      )}
+                                    </div>
                                 </div>
                               );
                             })}
@@ -4127,6 +4197,25 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                   </div>
                 </div>
 
+                {verifyFulfillFeedback && (
+                  <div
+                    className={`mb-4 px-4 py-3 rounded-2xl border text-xs font-bold flex items-center justify-between gap-3 ${
+                      verifyFulfillFeedback.ok
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                        : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                    }`}
+                  >
+                    <span>{verifyFulfillFeedback.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setVerifyFulfillFeedback(null)}
+                      className="text-white/70 hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 <div className="bg-slate-800/30 rounded-3xl border border-white/5 overflow-x-auto shadow-2xl">
                   <table className="w-full text-left min-w-[800px]">
                     <thead className="bg-slate-800/50 border-b border-white/5">
@@ -4236,9 +4325,25 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                                   )}
                                 </div>
 
-                                {/* CEO Approve / Reject Buttons for Pending Items */}
+                                {/* CEO Approve / Reject / Verify & Fulfill Buttons for Pending Items */}
                                 {isPending && (
-                                  <div className="flex items-center gap-2 mt-1">
+                                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                                    {(tx.reference || tx.id) && (
+                                      <button
+                                        onClick={() =>
+                                          void handleVerifyAndFulfillTx(String(tx.reference || tx.id), {
+                                            email: tx.userEmail,
+                                            userId: tx.userId,
+                                            productType: (tx as any).productType,
+                                          })
+                                        }
+                                        disabled={verifyingRef === String(tx.reference || tx.id)}
+                                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-lg active:scale-95 disabled:opacity-50 flex items-center gap-1"
+                                      >
+                                        <RefreshCw className={`w-3 h-3 ${verifyingRef === String(tx.reference || tx.id) ? 'animate-spin' : ''}`} />
+                                        {verifyingRef === String(tx.reference || tx.id) ? 'VERIFYING...' : 'VERIFY & FULFILL'}
+                                      </button>
+                                    )}
                                     <button
                                       onClick={() => {
                                         if (tx.source === 'manual_game_pin') {

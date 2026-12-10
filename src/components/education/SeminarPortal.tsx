@@ -39,6 +39,7 @@ import {
 } from '../../constants/classGrouping';
 import { getBackendUrl } from '../../config/backend';
 import { db, doc, getDoc, updateDoc } from '../../firebase';
+import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
 
 interface SeminarMaterial {
   id: string;
@@ -588,6 +589,21 @@ export const SeminarPortal: React.FC<{
                   </button>
                 </div>
               )}
+
+              <ManualVerifyPaymentBar
+                variant="classes"
+                productType="SEMINAR"
+                email={user?.email}
+                phone={user?.phoneNumber}
+                compact
+                onVerified={(res) => {
+                  const code = String(res?.classCode || res?.pin || '').trim();
+                  if (code) {
+                    setSeminarCodeInput(code);
+                    setCodeMessage(null);
+                  }
+                }}
+              />
             </section>
 
             {/* Upcoming Seminars */}

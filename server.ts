@@ -41,6 +41,8 @@ import { registerPostUtmePinRoutes } from './src/lib/post-utme-pin-routes';
 import { registerJobPinRoutes } from './src/lib/job-pin-routes';
 import { registerPaymentVoucherRoutes } from './src/lib/payment-voucher-routes';
 import { registerOfflineConnectRoutes } from './src/lib/offline-connect-routes';
+import { registerPaymentEngineRoutes } from './src/lib/payments-engine-routes';
+import { retryPendingPayments } from './src/lib/central-payment-engine';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
   try {
@@ -495,6 +497,11 @@ registerPaymentVoucherRoutes(app);
 // EFADO OFFLINE CONNECT MODE (PINs, QUERIES, MESH SYNC, STREAM & ADMIN)
 // ============================================================================
 registerOfflineConnectRoutes(app);
+
+// ============================================================================
+// EFADO CENTRAL PAYMENT & ACCESS ENGINE (AUTO-VERIFY, PLAN B, MULTI-KEY LOOKUP & SQUAD WEBHOOK)
+// ============================================================================
+registerPaymentEngineRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {
@@ -2494,6 +2501,16 @@ async function startServer() {
 
     const server = app.listen(PORT, "0.0.0.0", () => {
       console.log(`[EFADO Fullstack Server] Running on http://localhost:${PORT}`);
+      if (!process.env.VERCEL) {
+        // Automatic retry every 5 minutes for 1 hour to catch dropped/delayed gateway webhooks
+        setInterval(() => {
+          void retryPendingPayments({
+            maxAgeMinutes: 65,
+            limit: 35,
+            minRetryIntervalMs: 4 * 60_000,
+          }).catch((e) => console.warn('[Auto-Retry Sweeper Warning]:', e?.message || e));
+        }, 5 * 60_000);
+      }
     });
 
     server.on('error', (err: any) => {

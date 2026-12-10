@@ -1,7 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getServerDb, getServerTimestamp } from '../../src/lib/server-firestore.js';
-
-const ACTIVE_CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'AUD', 'GHS', 'ZAR', 'XOF'];
+import { centralPaymentAndAccessEngine } from '../../src/lib/central-payment-engine.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -27,86 +25,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const event = String(payload.event || '').toLowerCase();
     const txStatus = String(data.status || '').toLowerCase();
     const txRef = String(data.tx_ref || payload.tx_ref || '').trim();
-    const amount = Number(data.amount || payload.amount || 0);
-    const txCurrency = String(data.currency || payload.currency || 'NGN').trim().toUpperCase();
+    const transactionId = data.id ? String(data.id) : undefined;
 
     if (
-      txRef &&
-      amount > 0 &&
-      ACTIVE_CURRENCIES.includes(txCurrency) &&
+      (txRef || transactionId) &&
       (txStatus === 'successful' || txStatus === 'completed' || event === 'charge.completed')
     ) {
-      const db = getServerDb();
-      if (db) {
-        const pendingRef = db.doc(`pendingPayments/${txRef}`);
-        const pendingSnap = await pendingRef.get();
-        const targetUserId = String(
-          data.meta?.userId ||
-            payload.meta?.userId ||
-            (pendingSnap.exists ? pendingSnap.data()?.userId : '') ||
-            ''
-        ).trim();
-
-        if (targetUserId) {
-          const serverTime = getServerTimestamp();
-          const walletRef = db.doc(`wallets/${targetUserId}/${txCurrency}/depositWallet`);
-          const globalTxRef = db.doc(`transactions/${txRef}`);
-          const userTxRef = db.doc(`wallets/${targetUserId}/transactions/${txRef}`);
-
-          await db.runTransaction(async (t: any) => {
-            const existingTx = await t.get(globalTxRef);
-            if (existingTx.exists && existingTx.data()?.credited === true) {
-              return;
-            }
-
-            const walletSnap = await t.get(walletRef);
-            const oldBal = walletSnap.exists
-              ? Number(walletSnap.data()?.balance ?? walletSnap.data()?.depositWallet ?? 0)
-              : 0;
-            const newBal = oldBal + amount;
-
-            t.set(
-              walletRef,
-              {
-                balance: newBal,
-                depositWallet: newBal,
-                currency: txCurrency,
-                userId: targetUserId,
-                lastFundedRef: txRef,
-                createdAt: walletSnap.exists ? (walletSnap.data()?.createdAt || serverTime) : serverTime,
-                updatedAt: serverTime
-              },
-              { merge: true }
-            );
-
-            const txRecord = {
-              type: 'deposit',
-              tx_ref: txRef,
-              reference: txRef,
-              userId: targetUserId,
-              amount,
-              currency: txCurrency,
-              gateway: 'flutterwave',
-              method: 'Flutterwave Gateway',
-              purpose: 'Wallet Top-up',
-              description: `Verified Flutterwave Deposit (${txCurrency}) [Ref: ${txRef}]`,
-              creditedPocket: `wallets/${targetUserId}/${txCurrency}/depositWallet`,
-              status: 'completed',
-              credited: true,
-              timestamp: serverTime,
-              createdAt: existingTx.exists ? (existingTx.data()?.createdAt || serverTime) : serverTime,
-              updatedAt: serverTime
-            };
-
-            t.set(globalTxRef, txRecord, { merge: true });
-            t.set(userTxRef, txRecord, { merge: true });
-            t.set(pendingRef, { status: 'completed', credited: true, currency: txCurrency, updatedAt: serverTime }, { merge: true });
-          });
-        }
-      }
+      const result = await centralPaymentAndAccessEngine({
+        reference: txRef || `FLW_TX_${transactionId}`,
+        transactionId,
+        gateway: 'flutterwave',
+        fromWebhook: true,
+        webhookPayload: data,
+      });
+      return res.status(200).json({
+        success: true,
+        status: result.status,
+        productType: result.productType,
+        alreadyVerified: result.alreadyVerified,
+        message: result.message,
+      });
     }
 
-    return res.status(200).json({ success: true, status: 'received', message: 'Webhook processed' });
+    return res.status(200).json({ success: true, status: 'received', message: 'Webhook acknowledged' });
   } catch (e: any) {
     console.error('[Vercel Flutterwave Webhook Error]:', e);
     return res.status(200).json({ success: true, message: 'Webhook acked' });

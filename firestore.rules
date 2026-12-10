@@ -357,18 +357,27 @@ service cloud.firestore {
       }
     }
 
+    function isFulfilledPaymentRef(ref) {
+      return ref is string
+        && ref.size() >= 6
+        && ref.size() <= 96
+        && getAfter(/databases/$(database)/documents/payment_fulfillments/$(ref)).data.fulfilled == true;
+    }
+
     match /class_groups/{groupId} {
       allow read: if true;
-      allow create, update: if isAuthenticated() && isValidLiveClassId(groupId);
+      allow create, update: if (isAuthenticated() || isFulfilledPaymentRef(request.resource.data.get('reference', ''))) && isValidLiveClassId(groupId);
       allow delete: if isAdmin();
 
       match /members/{memberId} {
         allow read: if isAuthenticated();
-        allow create, update: if isAuthenticated()
-          && isValidLiveClassId(groupId)
+        allow create, update: if isValidLiveClassId(groupId)
           && isValidLiveClassId(memberId)
           && request.resource.data.groupId == groupId
-          && (request.resource.data.userId == request.auth.uid || isAdmin());
+          && (
+            (isAuthenticated() && (request.resource.data.userId == request.auth.uid || isAdmin())) ||
+            isFulfilledPaymentRef(request.resource.data.get('reference', ''))
+          );
         allow delete: if isAdmin();
       }
 
@@ -398,13 +407,13 @@ service cloud.firestore {
 
     match /student_schedules/{userId}/items/{scheduleId} {
       allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-      allow create, update: if isAdmin() && isValidLiveClassId(scheduleId);
+      allow create, update: if (isAdmin() || isFulfilledPaymentRef(request.resource.data.get('reference', ''))) && isValidLiveClassId(scheduleId);
       allow delete: if isAdmin();
     }
 
     match /jamb_seminar_passes/{code} {
       allow read: if true;
-      allow create, update: if isAuthenticated() && isValidLiveClassId(code);
+      allow create, update: if (isAuthenticated() || isFulfilledPaymentRef(request.resource.data.get('reference', ''))) && isValidLiveClassId(code);
       allow delete: if isAdmin();
     }
 
@@ -483,13 +492,13 @@ service cloud.firestore {
       return reference is string
         && reference.size() >= 12
         && reference.size() <= 64
-        && reference.matches('^EFADO-FLW-[A-Z0-9_-]{4,54}$');
+        && reference.matches('^EFADO-(FLW|SQD)-[A-Z0-9_-]{4,54}$');
     }
 
     function isValidAutoPinOrder(data) {
       return data.keys().hasAll(['reference', 'provider', 'sector', 'packageId', 'amountNgn', 'durationDays', 'buyerName', 'status', 'createdAt', 'updatedAt'])
         && isValidAutoPinOrderId(data.reference)
-        && data.provider == 'FLUTTERWAVE'
+        && data.provider in ['FLUTTERWAVE', 'SQUAD', 'PAYSTACK']
         && data.sector is string && data.sector.size() <= 32
         && data.packageId is string && data.packageId.size() >= 3 && data.packageId.size() <= 48
         && data.amountNgn is number && data.amountNgn >= 100 && data.amountNgn <= 1000000
@@ -512,6 +521,17 @@ service cloud.firestore {
         && data.get('sector', expectedSectorCanonical) == expectedSectorCanonical;
     }
 
+    function isValidCentralFulfillmentPinCreate(data) {
+      return data.source in ['PAYSTACK', 'FLUTTERWAVE', 'SQUAD']
+        && data.paymentStatus == 'PAID'
+        && ('orderReference' in data)
+        && data.orderReference is string
+        && data.orderReference.size() >= 6
+        && data.orderReference.size() <= 96
+        && getAfter(/databases/$(database)/documents/payment_fulfillments/$(data.orderReference)).data.fulfilled == true
+        && getAfter(/databases/$(database)/documents/payment_fulfillments/$(data.orderReference)).data.pin == data.pin;
+    }
+
     function isValidJambPin(data) {
       return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
         && isValidPinId(data.pin)
@@ -532,7 +552,7 @@ service cloud.firestore {
         && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
         && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
-        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'BANK_TRANSFER'])
+        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
         && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
         && (!('paystackReference' in data) || data.paystackReference == null || isValidPaystackOrderId(data.paystackReference))
@@ -700,7 +720,7 @@ service cloud.firestore {
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
-        && (isAdmin() || isValidPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JAMB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JAMB'));
+        && (isAdmin() || isValidPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JAMB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JAMB') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidPinId(pinCode)
         && isValidJambPin(request.resource.data)
         && (isAdmin() || isValidStudentPinClaim(resource.data, request.resource.data));
@@ -822,7 +842,7 @@ service cloud.firestore {
         && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
         && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
-        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'BANK_TRANSFER'])
+        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
         && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
         && (!('paystackReference' in data) || data.paystackReference == null || isValidWaecPaystackOrderId(data.paystackReference))
@@ -988,7 +1008,7 @@ service cloud.firestore {
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
-        && (isAdmin() || isValidWaecPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'WAEC') || isValidVoucherIssuedPinCreate(request.resource.data, 'WAEC'));
+        && (isAdmin() || isValidWaecPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'WAEC') || isValidVoucherIssuedPinCreate(request.resource.data, 'WAEC') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidWaecPinId(pinCode)
         && isValidWaecCbtPin(request.resource.data)
         && (isAdmin() || isValidWaecStudentPinClaim(resource.data, request.resource.data));
@@ -1119,7 +1139,7 @@ service cloud.firestore {
         && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
         && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
-        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'BANK_TRANSFER'])
+        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
         && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
         && (!('paystackReference' in data) || data.paystackReference == null || isValidNecoPaystackOrderId(data.paystackReference))
@@ -1285,7 +1305,7 @@ service cloud.firestore {
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
-        && (isAdmin() || isValidNecoPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'NECO') || isValidVoucherIssuedPinCreate(request.resource.data, 'NECO'));
+        && (isAdmin() || isValidNecoPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'NECO') || isValidVoucherIssuedPinCreate(request.resource.data, 'NECO') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidNecoPinId(pinCode)
         && isValidNecoCbtPin(request.resource.data)
         && (isAdmin() || isValidNecoStudentPinClaim(resource.data, request.resource.data));
@@ -1421,7 +1441,7 @@ service cloud.firestore {
         && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
         && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
-        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'BANK_TRANSFER'])
+        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
         && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
         && (!('paystackReference' in data) || data.paystackReference == null || isValidPostUtmePaystackOrderId(data.paystackReference))
@@ -1592,7 +1612,7 @@ service cloud.firestore {
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
-        && (isAdmin() || isValidPostUtmePaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'POSTUTME') || isValidVoucherIssuedPinCreate(request.resource.data, 'POST_UTME'));
+        && (isAdmin() || isValidPostUtmePaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'POSTUTME') || isValidVoucherIssuedPinCreate(request.resource.data, 'POST_UTME') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidPostUtmePinId(pinCode)
         && isValidPostUtmeCbtPin(request.resource.data)
         && (isAdmin() || isValidPostUtmeStudentPinClaim(resource.data, request.resource.data));
@@ -1725,7 +1745,7 @@ service cloud.firestore {
         && (data.activatedByPhoneMasked == null || (data.activatedByPhoneMasked is string && data.activatedByPhoneMasked.size() <= 40))
         && (data.activatedAt == null || (data.activatedAt is string && data.activatedAt.size() <= 64))
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
-        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'BANK_TRANSFER'])
+        && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
         && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
         && (!('paystackReference' in data) || data.paystackReference == null || isValidJobPaystackOrderId(data.paystackReference))
@@ -1878,7 +1898,7 @@ service cloud.firestore {
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
-        && (isAdmin() || isValidJobPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JOB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JOB'));
+        && (isAdmin() || isValidJobPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JOB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JOB') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidJobPinId(pinCode)
         && isValidJobCbtPin(request.resource.data)
         && (isAdmin() || isValidJobStudentPinClaim(resource.data, request.resource.data));
@@ -2441,12 +2461,12 @@ service cloud.firestore {
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
         && data.status in ['UNUSED', 'ACTIVE', 'USED', 'EXPIRED', 'BLOCKED']
-        && data.source in ['PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'ADMIN']
+        && data.source in ['PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'ADMIN']
         && data.startDate is string && data.startDate.size() <= 64
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && (!('deviceId' in data) || data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
-        && (!('orderReference' in data) || data.orderReference == null || isValidOfflineOrderRef(data.orderReference));
+        && (!('orderReference' in data) || data.orderReference == null || (data.orderReference is string && data.orderReference.size() >= 6 && data.orderReference.size() <= 96));
     }
 
     function isValidOfflinePinOrderIssuedCreate(data) {
@@ -2478,7 +2498,7 @@ service cloud.firestore {
     function isValidOfflineOrder(data) {
       return data.keys().hasAll(['reference', 'provider', 'planId', 'planLabel', 'amountNgn', 'durationDays', 'buyerName', 'buyerPhoneMasked', 'status', 'paymentStatus', 'startDate', 'createdAt', 'updatedAt'])
         && isValidOfflineOrderRef(data.reference)
-        && data.provider in ['PAYSTACK', 'FLUTTERWAVE', 'VOUCHER', 'ADMIN']
+        && data.provider in ['PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'ADMIN']
         && data.planId in ['starter_7d', 'popular_14d', 'standard_30d', 'group_60d', 'value_90d']
         && data.amountNgn is number && data.amountNgn >= 100 && data.amountNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
@@ -2500,7 +2520,7 @@ service cloud.firestore {
         && request.resource.data.pin == pinCode
         && request.resource.data.status in ['UNUSED', 'ACTIVE']
         && request.resource.data.get('deviceId', null) == null
-        && (isAdmin() || isValidOfflinePinOrderIssuedCreate(request.resource.data));
+        && (isAdmin() || isValidOfflinePinOrderIssuedCreate(request.resource.data) || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidOfflinePinId(pinCode)
         && isValidOfflineConnectPin(request.resource.data)
         && (isAdmin() || isValidOfflinePinSingleDeviceActivation(resource.data, request.resource.data));
@@ -2571,6 +2591,40 @@ service cloud.firestore {
       allow create, update: if isValidOfflineDocId(statusId)
         && request.resource.data.keys().hasAll(['id', 'userId', 'ownerName', 'caption', 'kind', 'expiresAtMs']);
       allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+    }
+
+    match /payment_fulfillments/{reference} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['reference', 'fulfilled'])
+        && request.resource.data.reference == reference
+        && request.resource.data.fulfilled == true;
+      allow delete: if isAdmin();
+    }
+
+    match /efado_email_access_index/{emailHash} {
+      allow list: if false;
+      allow get: if isValidPhoneHashId(emailHash);
+      allow create, update: if isValidPhoneHashId(emailHash)
+        && request.resource.data.keys().hasAll(['emailHash', 'references', 'updatedAt'])
+        && request.resource.data.emailHash == emailHash
+        && request.resource.data.references is list
+        && request.resource.data.references.size() <= 100
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 64;
+      allow delete: if isAdmin();
+    }
+
+    match /offline_connect_phone_pins/{phoneHash} {
+      allow list: if false;
+      allow get: if isValidPhoneHashId(phoneHash);
+      allow create, update: if isValidPhoneHashId(phoneHash)
+        && request.resource.data.keys().hasAll(['phoneHash', 'references', 'updatedAt'])
+        && request.resource.data.phoneHash == phoneHash
+        && request.resource.data.references is list
+        && request.resource.data.references.size() <= 100
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 64;
+      allow delete: if isAdmin();
     }
 
     // Fallback safe catch-all

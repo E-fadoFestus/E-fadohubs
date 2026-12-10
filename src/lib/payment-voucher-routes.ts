@@ -11,6 +11,7 @@ import {
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
 import { sendAutoPinNotifications } from './auto-pin-delivery.js';
 import { toCanonicalCbtSector } from './cbt-sector-pin-helper.js';
+import { centralPaymentAndAccessEngine } from './central-payment-engine.js';
 import {
   ADMIN_PIN_SECTORS,
   buildCrossSectorPinErrorMessage,
@@ -203,9 +204,9 @@ function resolveCanonicalAdminSector(
   if (combined === 'JOB' || combined === 'JOB_INTERVIEW' || combined === 'JOB_CBT' || combined === 'EFADO_JOB_CBT_HUB') {
     return { sector: 'JOB', exam: 'JOB', sectorLabel: 'EFADO JOB CBT HUB' };
   }
-  const byMeta = ADMIN_PIN_SECTORS.find((s) => s.code === rawSector || s.label.toUpperCase() === String(rawSector || '').trim().toUpperCase());
+  const byMeta = ADMIN_PIN_SECTORS.find((s) => s.id === rawSector || s.label.toUpperCase() === String(rawSector || '').trim().toUpperCase());
   if (byMeta) {
-    return resolveCanonicalAdminSector(byMeta.code);
+    return resolveCanonicalAdminSector(byMeta.id);
   }
   return null;
 }
@@ -689,198 +690,53 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
       const reference = String(req.body?.reference || req.body?.tx_ref || '').trim().toUpperCase();
       const transactionId = String(req.body?.transactionId || req.body?.transaction_id || '').trim();
-      if (!FLUTTERWAVE_ORDER_REF_REGEX.test(reference) || !/^[0-9]{4,24}$/.test(transactionId)) {
+      if (!reference && !transactionId) {
         return res.status(400).json({
           ok: false,
           message: 'Payment not confirmed. If money was deducted, contact support with reference.',
         });
       }
 
-      const db = getServerDb();
-      const { secretKey } = await getConfiguredFlutterwaveKeys(db);
-      if (!secretKey) {
-        return res.status(503).json({
+      const verifiedUser = await verifyBearerUser(req).catch(() => null);
+      const result = await centralPaymentAndAccessEngine({
+        reference: reference || `FLW_TX_${transactionId}`,
+        transactionId: transactionId || undefined,
+        gateway: 'flutterwave',
+        userId: verifiedUser?.uid || undefined,
+      });
+
+      if (!result.ok || !result.pin) {
+        return res.status(result.transientError ? 502 : 402).json({
           ok: false,
-          message: 'Flutterwave verification key not configured.',
+          networkError: Boolean(result.transientError),
+          message: result.message || 'Payment not confirmed. If money was deducted, contact support with reference.',
         });
       }
 
-      const orderRef = db.collection('auto_pin_orders').doc(reference);
-      const existingSnap = await orderRef.get();
-      if (!docExists(existingSnap)) {
-        return res.status(404).json({ ok: false, message: 'Order reference not found.' });
-      }
-      const existingOrder = existingSnap.data();
-      if (existingOrder?.status === 'SUCCESS' && existingOrder.pin) {
-        return res.json({
-          ok: true,
-          status: 'SUCCESS',
-          pin: existingOrder.pin,
-          sector: existingOrder.sector,
-          sectorLabel: existingOrder.sectorLabel,
-          durationLabel: existingOrder.durationLabel,
-          smsDelivered: Boolean(existingOrder.smsDelivered),
-          emailDelivered: Boolean(existingOrder.emailDelivered),
-          order: existingOrder,
-        });
-      }
+      const db = getServerDb();
+      const orderSnap = await db.collection('auto_pin_orders').doc(result.reference).get().catch(() => null);
+      const orderData = orderSnap && docExists(orderSnap) ? orderSnap.data() : {
+        reference: result.reference,
+        pin: result.pin,
+        sector: result.sector || result.exam || 'JAMB',
+        sectorLabel: result.exam || 'JAMB',
+        status: 'SUCCESS',
+        paymentStatus: 'PAID',
+        amountNgn: result.amount,
+      };
 
-      const lockKey = `flw_issue_${reference}`;
-      if (!acquireInFlightLock(lockKey)) {
-        await new Promise((r) => setTimeout(r, 400));
-      }
-
-      try {
-        const flwResp = await fetch(
-          `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(transactionId)}/verify`,
-          {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${secretKey}`,
-              'Content-Type': 'application/json',
-            },
-          }
-        );
-        if (!flwResp.ok) {
-          return res.status(502).json({
-            ok: false,
-            networkError: true,
-            message: 'Checking payment... Please wait. Do not pay again.',
-          });
-        }
-        const flwJson: any = await flwResp.json().catch(() => null);
-        const txData = flwJson?.data;
-        if (!txData || String(txData.status || '').toLowerCase() !== 'successful') {
-          return res.status(402).json({
-            ok: false,
-            message: 'Payment not confirmed. If money was deducted, contact support with reference.',
-          });
-        }
-        if (String(txData.currency || '').toUpperCase() !== 'NGN') {
-          return res.status(402).json({ ok: false, message: 'Invalid payment currency.' });
-        }
-        if (txData.tx_ref && String(txData.tx_ref).trim().toUpperCase() !== reference) {
-          return res.status(400).json({ ok: false, message: 'Transaction reference mismatch.' });
-        }
-
-        const expectedPriceNgn = Number(existingOrder.amountNgn || 0);
-        if (!Number.isFinite(expectedPriceNgn) || Number(txData.amount || 0) < expectedPriceNgn) {
-          return res.status(402).json({ ok: false, message: 'Underpaid Flutterwave amount.' });
-        }
-
-        const canonical = resolveCanonicalAdminSector(existingOrder.sector || existingOrder.exam, existingOrder.subSector);
-        if (!canonical) {
-          return res.status(400).json({ ok: false, message: 'Invalid order exam sector.' });
-        }
-        const examCfg = getExamCollectionConfig(canonical.exam, canonical.subSector);
-        const verifiedUser = await verifyBearerUser(req).catch(() => null);
-
-        const txResult = await db.runTransaction(async (tx: any) => {
-          const snap = await tx.get(orderRef);
-          const current = docExists(snap) ? snap.data() : existingOrder;
-          if (current?.status === 'SUCCESS' && current.pin) {
-            return { pin: current.pin, order: current, alreadyIssued: true };
-          }
-
-          let generatedPin = '';
-          for (let attempt = 0; attempt < 8; attempt++) {
-            const candidate = generateExamPinCode(canonical.exam, canonical.subSector);
-            const candidateSnap = await tx.get(db.collection(examCfg.pinsCollection).doc(candidate));
-            if (!docExists(candidateSnap)) {
-              generatedPin = candidate;
-              break;
-            }
-          }
-          if (!generatedPin) {
-            throw new Error('Could not allocate unique Auto PIN.');
-          }
-
-          const nowIso = new Date().toISOString();
-          const phoneDigits = normalizeNigerianPhoneDigits(String(current.buyerPhone || ''));
-          const completedOrder = {
-            ...current,
-            pin: generatedPin,
-            transactionId,
-            status: 'SUCCESS',
-            paymentStatus: 'PAID',
-            paymentMethod: String(txData.payment_type || 'Flutterwave'),
-            paidAt: nowIso,
-            updatedAt: nowIso,
-          };
-
-          const pinDoc = {
-            pin: generatedPin,
-            pinCode: generatedPin,
-            sector: toCanonicalCbtSector(canonical.exam),
-            ...(canonical.subSector ? { subSector: canonical.subSector } : {}),
-            isUsed: false,
-            type: current.packageType || 'SINGLE',
-            priceNgn: Number(current.amountNgn || expectedPriceNgn),
-            durationDays: Number(current.durationDays || 1),
-            durationLabel: String(current.durationLabel || '1 Day Practice'),
-            maxStudents: Number(current.maxStudents || 1),
-            usedCount: 0,
-            status: 'ACTIVE',
-            deviceId: null,
-            activatedByName: null,
-            activatedByPhoneMasked: null,
-            activatedAt: null,
-            expiresAt: null,
-            createdAt: nowIso,
-            createdByEmail: current.buyerEmail || 'flutterwave@e-fado.com',
-            source: 'FLUTTERWAVE',
-            paymentStatus: 'PAID',
-            paymentMethod: String(txData.payment_type || 'Flutterwave'),
-            flutterwaveReference: reference,
-            buyerName: String(current.buyerName || 'EFADO Student'),
-            buyerPhoneMasked: String(current.buyerPhoneMasked || maskPhoneNumber(current.buyerPhone || '')),
-            buyerPhoneNormalized: phoneDigits || null,
-            buyerEmail: String(current.buyerEmail || ''),
-            ...(current.schoolId ? { schoolId: current.schoolId, schoolName: current.schoolName } : {}),
-          };
-
-          // Write order first, then PIN (matches firestore.rules getAfter atomicity check)
-          tx.set(orderRef, completedOrder);
-          tx.set(db.collection(examCfg.pinsCollection).doc(generatedPin), pinDoc);
-          return { pin: generatedPin, order: completedOrder, alreadyIssued: false };
-        });
-
-        let smsDelivered = Boolean(txResult.order?.smsDelivered);
-        let emailDelivered = Boolean(txResult.order?.emailDelivered);
-        if (!txResult.alreadyIssued) {
-          const delivery = await sendAutoPinNotifications(db, {
-            sectorLabel: canonical.sectorLabel,
-            exam: canonical.exam,
-            pin: txResult.pin,
-            packageLabel: String(existingOrder.durationLabel || 'Practice PIN'),
-            amountNgn: expectedPriceNgn,
-            durationDays: Number(existingOrder.durationDays || 1),
-            buyerName: String(existingOrder.buyerName || 'EFADO Student'),
-            buyerPhone: String(existingOrder.buyerPhone || ''),
-            buyerEmail: String(existingOrder.buyerEmail || ''),
-            reference,
-            provider: 'FLUTTERWAVE',
-            userUid: verifiedUser?.uid || null,
-          });
-          smsDelivered = delivery.smsDelivered;
-          emailDelivered = delivery.emailDelivered;
-          await orderRef.update({ smsDelivered, emailDelivered }).catch(() => {});
-        }
-
-        return res.json({
-          ok: true,
-          status: 'SUCCESS',
-          pin: txResult.pin,
-          sector: canonical.sector,
-          sectorLabel: canonical.sectorLabel,
-          durationLabel: existingOrder.durationLabel,
-          smsDelivered,
-          emailDelivered,
-          order: txResult.order,
-        });
-      } finally {
-        releaseInFlightLock(lockKey);
-      }
+      return res.json({
+        ok: true,
+        status: 'SUCCESS',
+        pin: result.pin,
+        sector: orderData?.sector || result.sector || result.exam || 'JAMB',
+        sectorLabel: orderData?.sectorLabel || result.exam || 'JAMB',
+        durationLabel: orderData?.durationLabel || 'Practice PIN',
+        smsDelivered: Boolean(result.smsDelivered),
+        emailDelivered: Boolean(result.emailDelivered),
+        order: orderData,
+        message: result.message,
+      });
     } catch (err: any) {
       console.error('[Flutterwave Auto PIN Verify Error]', err?.message || err);
       return res.status(500).json({

@@ -27,6 +27,8 @@ import {
 import { verifyActivationOnlineOnce } from '../../services/offlineConnectEngine';
 import { getBackendUrl } from '../../config/backend';
 import type { UserProfile } from '../../types';
+import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
+import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../hooks/useAutoRetryPendingPayments';
 
 async function postOfflineApiJson(endpoint: string, body: Record<string, any>, extraHeaders?: Record<string, string>) {
   const res = await fetch(getBackendUrl(endpoint), {
@@ -123,6 +125,7 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
     emailDelivered?: boolean;
   } | null>(null);
   const [copiedPin, setCopiedPin] = useState(false);
+  const [lastPayRef, setLastPayRef] = useState('');
 
   useEffect(() => {
     setTab(initialTab);
@@ -253,6 +256,15 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
           phone: buyerPhone.trim(),
           email: buyerEmail.trim(),
         });
+        if (prep?.reference) {
+          setLastPayRef(String(prep.reference));
+          trackPendingPaymentReference(String(prep.reference), {
+            gateway: 'paystack',
+            productType: 'OFFLINE_CONNECT',
+            buyerPhone: buyerPhone.trim(),
+            buyerEmail: buyerEmail.trim(),
+          });
+        }
 
         const loaded = await ensurePaystackScript();
         if (!loaded || !(window as any).PaystackPop?.setup) {
@@ -276,6 +288,7 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
                   reject(new Error(vData?.error || vData?.message || 'Paystack verification failed.'));
                   return;
                 }
+                clearTrackedPaymentReference(prep.reference);
                 setIssuedResult({
                   pin: vData.pin,
                   startDate: vData.order?.startDate || new Date().toISOString(),
@@ -307,6 +320,15 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
           phone: buyerPhone.trim(),
           email: buyerEmail.trim(),
         });
+        if (prep?.reference) {
+          setLastPayRef(String(prep.reference));
+          trackPendingPaymentReference(String(prep.reference), {
+            gateway: 'flutterwave',
+            productType: 'OFFLINE_CONNECT',
+            buyerPhone: buyerPhone.trim(),
+            buyerEmail: buyerEmail.trim(),
+          });
+        }
 
         const loaded = await ensureFlutterwaveScript();
         if (!loaded) {
@@ -340,6 +362,7 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
                   reject(new Error(vData?.error || vData?.message || 'Flutterwave verification failed.'));
                   return;
                 }
+                clearTrackedPaymentReference(prep.reference);
                 setIssuedResult({
                   pin: vData.pin,
                   startDate: vData.order?.startDate || new Date().toISOString(),
@@ -642,6 +665,28 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
                     : `Pay ₦${selectedPlan.priceNgn.toLocaleString()} (${selectedPlan.badge}) & Get PIN`}
                 </span>
               </button>
+
+              <ManualVerifyPaymentBar
+                variant="pins"
+                productType="OFFLINE_CONNECT"
+                defaultReference={lastPayRef}
+                email={buyerEmail.trim() || undefined}
+                phone={buyerPhone.trim() || undefined}
+                compact
+                onVerified={(res) => {
+                  if (res?.pin) {
+                    setIssuedResult({
+                      pin: res.pin,
+                      startDate: new Date().toISOString(),
+                      expiresAt: null,
+                      planLabel: selectedPlan.durationLabel,
+                    });
+                    setPinInput(res.pin);
+                    setErrorMsg(null);
+                    setStatusNote('Payment Verified! Tap Verify Online Once & Activate This Device.');
+                  }
+                }}
+              />
             </form>
           ) : (
             <div className="space-y-4">
@@ -693,6 +738,28 @@ export const OfflinePinGateModal: React.FC<OfflinePinGateModalProps> = ({
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5 text-[#FDE047]" />}
                 <span>Verify PIN & Activate Offline Connect Mode</span>
               </button>
+
+              <ManualVerifyPaymentBar
+                variant="pins"
+                productType="OFFLINE_CONNECT"
+                defaultReference={lastPayRef}
+                email={buyerEmail.trim() || undefined}
+                phone={buyerPhone.trim() || undefined}
+                compact
+                onVerified={(res) => {
+                  if (res?.pin) {
+                    setIssuedResult({
+                      pin: res.pin,
+                      startDate: new Date().toISOString(),
+                      expiresAt: null,
+                      planLabel: selectedPlan.durationLabel,
+                    });
+                    setPinInput(res.pin);
+                    setErrorMsg(null);
+                    setStatusNote('Payment Verified! Tap Verify Online Once & Activate This Device.');
+                  }
+                }}
+              />
             </div>
           )}
         </div>

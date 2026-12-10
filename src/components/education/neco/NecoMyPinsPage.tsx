@@ -14,6 +14,7 @@ import {
 import { type NecoMyPinListItem } from '../../../constants/necoPinConfig';
 import { getBackendUrl } from '../../../config/backend';
 import { useOnlineStatus } from '../../../hooks/useOnlineStatus';
+import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
 
 const NECO_BUYER_PHONE_STORAGE_KEY = 'efado_neco_buyer_phone';
 const NECO_BOUGHT_REFS_STORAGE_KEY = 'efado_neco_bought_refs';
@@ -47,7 +48,7 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
   const [copiedPin, setCopiedPin] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState<boolean>(false);
 
-  const loadMyPins = useCallback(async (phoneValue: string) => {
+  const loadMyPins = useCallback(async (queryValue: string) => {
     let localRefs: string[] = [];
     try {
       const raw = localStorage.getItem(NECO_BOUGHT_REFS_STORAGE_KEY);
@@ -56,8 +57,8 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
       localRefs = [];
     }
 
-    const cleanPhone = phoneValue.trim();
-    if (!cleanPhone && localRefs.length === 0) {
+    const cleanQuery = queryValue.trim();
+    if (!cleanQuery && localRefs.length === 0) {
       setPins([]);
       return;
     }
@@ -67,14 +68,23 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
       return;
     }
 
+    const isEmail = cleanQuery.includes('@');
+    const isRef =
+      !isEmail &&
+      (/^(EFADO|EFD|FLW|SQD|PSK|TRX|PAY)/i.test(cleanQuery) ||
+        (cleanQuery.includes('-') && /[a-z]/i.test(cleanQuery)));
+    const phonePayload = !isEmail && !isRef ? cleanQuery : '';
+    const emailPayload = isEmail ? cleanQuery : '';
+    const refPayload = isRef ? cleanQuery : '';
+
     setLoading(true);
     setErrorMsg(null);
     setHasSearched(true);
 
     try {
-      if (cleanPhone) {
+      if (phonePayload) {
         try {
-          localStorage.setItem(NECO_BUYER_PHONE_STORAGE_KEY, cleanPhone);
+          localStorage.setItem(NECO_BUYER_PHONE_STORAGE_KEY, phonePayload);
         } catch {}
       }
 
@@ -82,7 +92,9 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          phone: cleanPhone,
+          phone: phonePayload,
+          email: emailPayload,
+          reference: refPayload,
           references: localRefs,
         }),
       });
@@ -104,6 +116,14 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
     void loadMyPins(phone);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline]);
+
+  useEffect(() => {
+    const onFulfilled = () => {
+      void loadMyPins(phone);
+    };
+    window.addEventListener('efado:payment-fulfilled', onFulfilled);
+    return () => window.removeEventListener('efado:payment-fulfilled', onFulfilled);
+  }, [loadMyPins, phone]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,10 +189,10 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
         <section className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
           <div>
             <h2 className="text-base sm:text-lg font-black text-[#2E1065]">
-              Find Your Purchased NECO PINs by Phone Number
+              Find Your Purchased NECO PINs by Phone, Email, or Reference
             </h2>
             <p className="text-xs font-medium text-slate-600">
-              Enter the phone number you used during Paystack checkout to recover your NECO PINs anytime.
+              Enter your phone number, email address, or payment reference ID used during checkout.
             </p>
           </div>
 
@@ -180,10 +200,10 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="tel"
+                type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="Enter your phone number (e.g. 08031234567)"
+                placeholder="Phone (0803...), Email, or Payment Reference"
                 className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 text-sm font-bold text-[#2E1065] focus:outline-none focus:ring-2 focus:ring-[#5B21B6]"
               />
             </div>
@@ -203,6 +223,18 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
             </div>
           )}
         </section>
+
+        <ManualVerifyPaymentBar
+          variant="pins"
+          productType="EXAM_PIN"
+          sector="NECO"
+          phone={phone.includes('@') ? undefined : phone.trim() || undefined}
+          email={phone.includes('@') ? phone.trim() : undefined}
+          onVerified={(res) => {
+            if (res?.pin) setHasReadyBanner(true);
+            void loadMyPins(res?.reference || phone);
+          }}
+        />
 
         <section className="space-y-3">
           {loading && pins.length === 0 ? (

@@ -14,6 +14,7 @@ import {
 import { type JobMyPinListItem } from '../../../constants/jobPinConfig';
 import { getBackendUrl } from '../../../config/backend';
 import { useOnlineStatus } from '../../../hooks/useOnlineStatus';
+import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
 
 const JOB_BUYER_PHONE_STORAGE_KEY = 'efado_job_buyer_phone';
 const JOB_BOUGHT_REFS_STORAGE_KEY = 'efado_job_bought_refs';
@@ -47,7 +48,7 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
   const [copiedPin, setCopiedPin] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState<boolean>(false);
 
-  const loadMyPins = useCallback(async (phoneValue: string) => {
+  const loadMyPins = useCallback(async (queryValue: string) => {
     let localRefs: string[] = [];
     try {
       const raw = localStorage.getItem(JOB_BOUGHT_REFS_STORAGE_KEY);
@@ -56,8 +57,8 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
       localRefs = [];
     }
 
-    const cleanPhone = phoneValue.trim();
-    if (!cleanPhone && localRefs.length === 0) {
+    const cleanQuery = queryValue.trim();
+    if (!cleanQuery && localRefs.length === 0) {
       setPins([]);
       return;
     }
@@ -67,14 +68,23 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
       return;
     }
 
+    const isEmail = cleanQuery.includes('@');
+    const isRef =
+      !isEmail &&
+      (/^(EFADO|EFD|FLW|SQD|PSK|TRX|PAY)/i.test(cleanQuery) ||
+        (cleanQuery.includes('-') && /[a-z]/i.test(cleanQuery)));
+    const phonePayload = !isEmail && !isRef ? cleanQuery : '';
+    const emailPayload = isEmail ? cleanQuery : '';
+    const refPayload = isRef ? cleanQuery : '';
+
     setLoading(true);
     setErrorMsg(null);
     setHasSearched(true);
 
     try {
-      if (cleanPhone) {
+      if (phonePayload) {
         try {
-          localStorage.setItem(JOB_BUYER_PHONE_STORAGE_KEY, cleanPhone);
+          localStorage.setItem(JOB_BUYER_PHONE_STORAGE_KEY, phonePayload);
         } catch {}
       }
 
@@ -82,7 +92,9 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          phone: cleanPhone,
+          phone: phonePayload,
+          email: emailPayload,
+          reference: refPayload,
           references: localRefs,
         }),
       });
@@ -104,6 +116,14 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
     void loadMyPins(phone);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline]);
+
+  useEffect(() => {
+    const onFulfilled = () => {
+      void loadMyPins(phone);
+    };
+    window.addEventListener('efado:payment-fulfilled', onFulfilled);
+    return () => window.removeEventListener('efado:payment-fulfilled', onFulfilled);
+  }, [loadMyPins, phone]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,16 +181,16 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
 
         <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
           <label className="block text-xs font-black uppercase tracking-wider text-slate-600">
-            Find PINs by Your Phone Number
+            Find PINs by Phone, Email, or Payment Reference
           </label>
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="tel"
+                type="text"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="Enter the phone number used during Paystack purchase (e.g. 08031234567)"
+                placeholder="Phone (0803...), Email, or Payment Reference"
                 className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 text-sm font-bold text-[#0A1D4E] focus:outline-none focus:ring-2 focus:ring-[#0A4D2E]"
               />
             </div>
@@ -184,6 +204,18 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
             </button>
           </div>
         </form>
+
+        <ManualVerifyPaymentBar
+          variant="pins"
+          productType="EXAM_PIN"
+          sector="JOB"
+          phone={phone.includes('@') ? undefined : phone.trim() || undefined}
+          email={phone.includes('@') ? phone.trim() : undefined}
+          onVerified={(res) => {
+            if (res?.pin) setHasReadyBanner(true);
+            void loadMyPins(res?.reference || phone);
+          }}
+        />
 
         {hasReadyBanner && (
           <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 px-4 py-3 flex items-center gap-2.5 text-emerald-950 text-xs sm:text-sm font-black">

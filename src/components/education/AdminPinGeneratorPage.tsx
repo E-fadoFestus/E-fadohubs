@@ -72,6 +72,7 @@ import {
   type CentrePackageId,
 } from '../../constants/jambPinConfig';
 import type { UserProfile } from '../../types';
+import { getBackendUrl } from '../../config/backend';
 import { adminApiFetch } from './adminApi';
 import { AdminLoginView } from './AdminLoginView';
 import {
@@ -974,13 +975,32 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
     setAdminToastErr(res.data?.message || 'Could not update student block status.');
   };
 
-  // Re-Check Pending Paystack Payment
+  // Re-Check & Fulfill Pending Payment via Central Payment Engine
   const handleRecheckTransaction = async (reference: string) => {
     if (!adminSession?.authenticated) return;
     setAdminToast(null);
     setAdminToastErr(null);
     setRecheckingRef(reference);
     try {
+      const fbToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+      const centralResp = await fetch(getBackendUrl('/api/payments/verify-and-fulfill'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
+        },
+        body: JSON.stringify({ reference, productType: 'EXAM_PIN', sector: 'JAMB' }),
+      }).catch(() => null);
+      const centralData = centralResp ? await centralResp.json().catch(() => null) : null;
+
+      if (centralResp?.ok && centralData?.ok) {
+        setAdminToast(
+          `${centralData.alreadyVerified ? 'Already Verified' : 'Payment Verified'}: ${reference}${centralData.pin ? ` • PIN: ${centralData.pin}` : ''}`
+        );
+        await loadBossData();
+        return;
+      }
+
       const res = await adminApiFetch<{
         ok?: boolean;
         status?: string;
@@ -1000,7 +1020,9 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
         setAdminToast(res.data.message || `Checked ${reference}: ${res.data.status}`);
         await loadBossData();
       } else {
-        setAdminToastErr(res.data?.message || 'Could not re-check payment with Paystack.');
+        setAdminToastErr(
+          centralData?.message || res.data?.message || 'Payment Not Confirmed Yet, try again in 5 mins or contact support'
+        );
       }
     } finally {
       setRecheckingRef(null);
@@ -1856,7 +1878,7 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                                       recheckingRef === ord.reference ? 'animate-spin' : ''
                                     }`}
                                   />
-                                  <span>RE-CHECK PAYMENT</span>
+                                  <span>Verify &amp; Fulfill</span>
                                 </button>
                               )}
                             </div>

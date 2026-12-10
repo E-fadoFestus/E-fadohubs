@@ -127,11 +127,13 @@ export interface JobPinRecord {
   createdByEmail: string;
   source?: 'ADMIN' | 'PAYSTACK' | 'VOUCHER' | 'BANK_TRANSFER';
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
+  paymentMethod?: string;
   paystackReference?: string | null;
   studentName?: string | null;
   buyerName?: string | null;
   buyerPhoneMasked?: string | null;
   buyerPhoneNormalized?: string | null;
+  buyerEmail?: string;
   blockedAt?: string | null;
   blockedReason?: string | null;
   vendorId?: string | null;

@@ -153,6 +153,30 @@
       "destination": "/api/offline-connect-router?__route=/api/offline-connect/:path*"
     },
     {
+      "source": "/api/payments/verify-and-fulfill",
+      "destination": "/api/payments-engine-router?__route=/api/payments/verify-and-fulfill"
+    },
+    {
+      "source": "/api/payments/lookup",
+      "destination": "/api/payments-engine-router?__route=/api/payments/lookup"
+    },
+    {
+      "source": "/api/payments/auto-retry",
+      "destination": "/api/payments-engine-router?__route=/api/payments/auto-retry"
+    },
+    {
+      "source": "/api/webhook/squad",
+      "destination": "/api/payments-engine-router?__route=/api/webhook/squad"
+    },
+    {
+      "source": "/api/webhooks/squad",
+      "destination": "/api/payments-engine-router?__route=/api/webhooks/squad"
+    },
+    {
+      "source": "/api/paystack-webhook",
+      "destination": "/api/payments-engine-router?__route=/api/webhook/paystack"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

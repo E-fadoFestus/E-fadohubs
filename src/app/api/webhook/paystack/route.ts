@@ -1,5 +1,6 @@
-import { verifyPaystackSignature, verifyPaystackPayment } from '../../../../lib/paystack.js';
+import { verifyPaystackSignature } from '../../../../lib/paystack.js';
 import { getServerDb, getServerTimestamp } from '../../../../lib/server-firestore.js';
+import { centralPaymentAndAccessEngine } from '../../../../lib/central-payment-engine.js';
 
 export async function POST(req: Request) {
   try {
@@ -21,7 +22,28 @@ export async function POST(req: Request) {
 
     const event = payload.event;
     const data = payload.data || {};
-    const reference = data.reference;
+    const reference = String(data.reference || '').trim();
+
+    if (event === 'charge.success') {
+      if (!reference) {
+        return Response.json({ success: true, ignored: true, reason: 'No reference' }, { status: 200 });
+      }
+      const result = await centralPaymentAndAccessEngine({
+        reference,
+        gateway: 'paystack',
+        fromWebhook: true,
+        webhookPayload: data,
+      });
+      return Response.json(
+        {
+          success: true,
+          status: result.status,
+          productType: result.productType,
+          alreadyVerified: result.alreadyVerified,
+        },
+        { status: 200 }
+      );
+    }
 
     const db = getServerDb();
     if (!db) {
@@ -29,77 +51,6 @@ export async function POST(req: Request) {
     }
 
     const serverTime = getServerTimestamp();
-
-    if (event === 'charge.success') {
-      if (!reference) {
-        return Response.json({ success: true, ignored: true, reason: 'No reference' }, { status: 200 });
-      }
-
-      let verifiedData = data;
-      try {
-        const verifyRes = await verifyPaystackPayment(reference);
-        if (verifyRes?.status && verifyRes?.data?.status === 'success') {
-          verifiedData = verifyRes.data;
-        }
-      } catch (e) {
-        console.warn('[Next.js Webhook Re-verify notice]:', e);
-      }
-
-      const paidAmount = Number(verifiedData.amount) / 100;
-      const txCurrency = String(verifiedData.currency || 'NGN').trim().toUpperCase();
-      const ALLOWED_CURRENCIES = ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'AUD', 'GHS', 'ZAR', 'XOF'];
-      const userId = verifiedData.metadata?.userId || verifiedData.customer?.email;
-
-      if (userId && paidAmount > 0 && ALLOWED_CURRENCIES.includes(txCurrency)) {
-        const txDoc = db.doc(`transactions/${reference}`);
-        const userTxDoc = db.doc(`wallets/${userId}/transactions/${reference}`);
-        const walletRef = db.doc(`wallets/${userId}/${txCurrency}/depositWallet`);
-
-        await db.runTransaction(async (transaction: any) => {
-          const txSnap = await transaction.get(txDoc);
-          const existingTx = txSnap.exists ? txSnap.data() : null;
-          if (existingTx && existingTx.credited === true) {
-            return;
-          }
-
-          const walletSnap = await transaction.get(walletRef);
-          const oldBalance = walletSnap.exists ? Number(walletSnap.data()?.balance ?? walletSnap.data()?.depositWallet ?? 0) : 0;
-          const updatedBalance = oldBalance + paidAmount;
-
-          transaction.set(walletRef, {
-            balance: updatedBalance,
-            depositWallet: updatedBalance,
-            currency: txCurrency,
-            userId,
-            lastFundedRef: reference,
-            createdAt: walletSnap.exists ? (walletSnap.data()?.createdAt || serverTime) : serverTime,
-            updatedAt: serverTime
-          }, { merge: true });
-
-          const successRecord = {
-            type: 'deposit',
-            status: 'completed',
-            credited: true,
-            amount: paidAmount,
-            currency: txCurrency,
-            reference,
-            userId,
-            gateway: 'paystack',
-            method: 'Paystack Gateway',
-            purpose: 'Wallet Top-up',
-            description: `Verified Paystack Deposit (${txCurrency}) [Ref: ${reference}]`,
-            creditedPocket: `wallets/${userId}/${txCurrency}/depositWallet`,
-            timestamp: serverTime,
-            createdAt: existingTx?.createdAt || serverTime,
-            updatedAt: serverTime
-          };
-
-          transaction.set(txDoc, successRecord, { merge: true });
-          transaction.set(userTxDoc, successRecord, { merge: true });
-        });
-      }
-      return Response.json({ success: true, status: 'processed' }, { status: 200 });
-    }
 
     if (event === 'transfer.success') {
       if (reference) {

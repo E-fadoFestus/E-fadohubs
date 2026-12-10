@@ -26,6 +26,7 @@ import {
   createTransferRecipient,
   initiateTransfer
 } from './paystack.js';
+import { centralPaymentAndAccessEngine } from './central-payment-engine.js';
 import { FLUTTERWAVE_BANKS } from '../data/flutterwaveBanks.js';
 import {
   acquireInFlightLock,
@@ -532,164 +533,53 @@ export function registerWalletRoutes(app: Express) {
     }
   });
 
-  // 3. Deposit Verification (Paystack & Flutterwave server verification + atomic credit + concurrency lock)
+  // 3. Deposit / Payment Verification (Delegates to Central Payment & Access Engine)
   app.post('/api/wallet/deposit/verify', async (req: AuthedRequest, res: Response) => {
-    let lockKey = '';
     try {
       const user = await requireAuth(req, res);
       if (!user) return;
 
-      const { reference, tx_ref, transaction_id, gateway = 'paystack', currency } = req.body || {};
+      const { reference, tx_ref, transaction_id, gateway } = req.body || {};
       const cleanRef = String(reference || tx_ref || '').trim();
-      if (!cleanRef) {
+      if (!cleanRef && !transaction_id) {
         return res.status(400).json({ success: false, message: 'Transaction reference is required.' });
       }
 
-      lockKey = `deposit-verify:${cleanRef}`;
-      if (!acquireInFlightLock(lockKey)) {
-        return res.status(409).json({
-          success: false,
-          credited: false,
-          message: 'Verification is already in progress for this payment reference.'
-        });
-      }
-
-      const db = getServerDb();
-      const serverTime = getServerTimestamp();
-      let verifiedAmount = 0;
-      let verifiedCurrency = normalizeCurrencyCode(currency || 'NGN');
-      const gw = String(gateway).toLowerCase();
-
-      if (gw === 'flutterwave') {
-        const flwSecret = getFlwSecret();
-        if (!flwSecret) {
-          return res.status(400).json({ success: false, message: 'Flutterwave server key not configured.' });
-        }
-        const verifyEndpoint = transaction_id
-          ? `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(String(transaction_id))}/verify`
-          : `https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=${encodeURIComponent(cleanRef)}`;
-        const flwRes = await fetch(verifyEndpoint, {
-          headers: { Authorization: `Bearer ${flwSecret}` }
-        });
-        const flwData: any = await flwRes.json().catch(() => ({}));
-        if (!flwRes.ok || flwData?.status !== 'success' || flwData?.data?.status !== 'successful') {
-          return res.status(400).json({
-            success: false,
-            credited: false,
-            message: flwData?.message || 'Payment not confirmed by Flutterwave yet.'
-          });
-        }
-        verifiedAmount = Number(flwData.data.amount || 0);
-        verifiedCurrency = normalizeCurrencyCode(flwData.data.currency || verifiedCurrency);
-      } else {
-        const psVerify = await verifyPaystackPayment(cleanRef);
-        if (!psVerify?.status || psVerify?.data?.status !== 'success') {
-          return res.status(400).json({
-            success: false,
-            credited: false,
-            message: psVerify?.data?.gateway_response || 'Payment not confirmed by Paystack yet.'
-          });
-        }
-        verifiedAmount = fromMinorUnits(Number(psVerify.data.amount || 0));
-        verifiedCurrency = normalizeCurrencyCode(psVerify.data.currency || verifiedCurrency);
-      }
-
-      const currencyCheck = validateBackendCurrency(verifiedCurrency);
-      if (verifiedAmount <= 0 || !currencyCheck.valid) {
-        return res.status(400).json({
-          success: false,
-          credited: false,
-          code: 'CURRENCY_LOCKED',
-          message: currencyCheck.message || 'Invalid verified deposit amount or currency.'
-        });
-      }
-
-      const walletRef = db.doc(`wallets/${user.uid}/${verifiedCurrency}/depositWallet`);
-      const globalTxRef = db.doc(`transactions/${cleanRef}`);
-      const userTxRef = db.doc(`wallets/${user.uid}/transactions/${cleanRef}`);
-      const pendingRef = db.doc(`pendingPayments/${cleanRef}`);
-      const userRef = db.doc(`users/${user.uid}`);
-
-      let finalBalance = 0;
-      let alreadyCredited = false;
-
-      await db.runTransaction(async (tx: any) => {
-        const existingTx = await tx.get(globalTxRef);
-        const walletSnap = await tx.get(walletRef);
-        const currentBal = walletSnap.exists ? Number(walletSnap.data()?.balance ?? walletSnap.data()?.depositWallet ?? 0) : 0;
-
-        if (existingTx.exists && existingTx.data()?.credited === true) {
-          alreadyCredited = true;
-          finalBalance = currentBal;
-          return;
-        }
-
-        finalBalance = fromMinorUnits(toMinorUnits(currentBal) + toMinorUnits(verifiedAmount));
-        tx.set(
-          walletRef,
-          {
-            balance: finalBalance,
-            depositWallet: finalBalance,
-            currency: verifiedCurrency,
-            userId: user.uid,
-            lastFundedRef: cleanRef,
-            updatedAt: serverTime
-          },
-          { merge: true }
-        );
-
-        if (verifiedCurrency === 'NGN') {
-          tx.set(userRef, { depositWallet: finalBalance, updatedAt: serverTime }, { merge: true });
-        }
-
-        const record = {
-          type: 'deposit',
-          status: 'completed',
-          credited: true,
-          amount: verifiedAmount,
-          currency: verifiedCurrency,
-          balanceAfter: finalBalance,
-          sourceWallet: 'depositWallet',
-          reference: cleanRef,
-          userId: user.uid,
-          gateway: gw,
-          method: gw === 'flutterwave' ? 'Flutterwave' : 'Paystack',
-          purpose: `Funded ${verifiedCurrency} Pocket`,
-          description: `Verified ${gw === 'flutterwave' ? 'Flutterwave' : 'Paystack'} deposit to ${verifiedCurrency} pocket`,
-          createdAtIso: existingTx.exists ? (existingTx.data()?.createdAtIso || new Date().toISOString()) : new Date().toISOString(),
-          timestamp: serverTime,
-          updatedAt: serverTime
-        };
-
-        tx.set(globalTxRef, record, { merge: true });
-        tx.set(userTxRef, record, { merge: true });
-        tx.set(pendingRef, { status: 'completed', credited: true, updatedAt: serverTime }, { merge: true });
+      const result = await centralPaymentAndAccessEngine({
+        reference: cleanRef || `FLW_TX_${transaction_id}`,
+        transactionId: transaction_id ? String(transaction_id) : undefined,
+        gateway: gateway ? String(gateway).toLowerCase() as any : undefined,
+        userId: user.uid,
       });
 
-      if (!alreadyCredited) {
-        await createWalletAlert(
-          user.uid,
-          'deposit',
-          'Deposit Successful',
-          `Your ${verifiedCurrency} pocket has been credited with ${verifiedAmount.toLocaleString()}.`,
-          { reference: cleanRef, amount: verifiedAmount, currency: verifiedCurrency }
-        );
+      if (!result.ok) {
+        return res.status(result.transientError ? 502 : 400).json({
+          success: false,
+          credited: false,
+          status: result.status,
+          message: result.message,
+        });
       }
 
       return res.json({
         success: true,
         credited: true,
-        alreadyCredited,
-        reference: cleanRef,
-        amount: verifiedAmount,
-        currency: verifiedCurrency,
-        newBalance: finalBalance
+        alreadyCredited: result.alreadyVerified,
+        alreadyVerified: result.alreadyVerified,
+        status: result.status,
+        productType: result.productType,
+        reference: result.reference,
+        amount: result.amount,
+        currency: result.currency || 'NGN',
+        newBalance: result.newBalance,
+        pin: result.pin,
+        classCode: result.classCode,
+        classTime: result.classTime,
+        message: result.message,
       });
     } catch (err: any) {
       console.error('[Deposit Verify Error]:', err);
       return res.status(500).json({ success: false, credited: false, message: err?.message || 'Verification failed.' });
-    } finally {
-      if (lockKey) releaseInFlightLock(lockKey);
     }
   });
 
@@ -782,41 +672,12 @@ export function registerWalletRoutes(app: Express) {
       const serverTime = getServerTimestamp();
 
       if (event === 'charge.success' && reference) {
-        const verifyRes = await verifyPaystackPayment(reference).catch(() => null);
-        const vData = verifyRes?.status && verifyRes?.data?.status === 'success' ? verifyRes.data : data;
-        const paidAmount = fromMinorUnits(Number(vData.amount || 0));
-        const txCurrency = normalizeCurrencyCode(vData.currency || 'NGN');
-        const userId = String(vData.metadata?.userId || '').trim();
-        if (userId && paidAmount > 0 && !isDisabledFutureCurrency(txCurrency)) {
-          const walletRef = db.doc(`wallets/${userId}/${txCurrency}/depositWallet`);
-          const globalTxRef = db.doc(`transactions/${reference}`);
-          const userTxRef = db.doc(`wallets/${userId}/transactions/${reference}`);
-          await db.runTransaction(async (tx: any) => {
-            const existing = await tx.get(globalTxRef);
-            if (existing.exists && existing.data()?.credited === true) return;
-            const wSnap = await tx.get(walletRef);
-            const cur = wSnap.exists ? Number(wSnap.data()?.balance ?? wSnap.data()?.depositWallet ?? 0) : 0;
-            const nextBal = fromMinorUnits(toMinorUnits(cur) + toMinorUnits(paidAmount));
-            tx.set(walletRef, { balance: nextBal, depositWallet: nextBal, currency: txCurrency, userId, updatedAt: serverTime }, { merge: true });
-            const rec = {
-              type: 'deposit',
-              status: 'completed',
-              credited: true,
-              amount: paidAmount,
-              currency: txCurrency,
-              reference,
-              userId,
-              gateway: 'paystack',
-              method: 'Paystack',
-              purpose: `Funded ${txCurrency} Pocket`,
-              createdAtIso: new Date().toISOString(),
-              timestamp: serverTime,
-              updatedAt: serverTime
-            };
-            tx.set(globalTxRef, rec, { merge: true });
-            tx.set(userTxRef, rec, { merge: true });
-          });
-        }
+        await centralPaymentAndAccessEngine({
+          reference,
+          gateway: 'paystack',
+          fromWebhook: true,
+          webhookPayload: data,
+        });
       } else if ((event === 'transfer.success' || event === 'transfer.failed' || event === 'transfer.reversed') && reference) {
         const txSnap = await db.doc(`transactions/${reference}`).get();
         if (txSnap.exists) {
@@ -866,40 +727,16 @@ export function registerWalletRoutes(app: Express) {
       const payload = req.body || {};
       const data = payload.data || payload;
       const txRef = String(data.tx_ref || payload.tx_ref || '').trim();
-      const amount = Number(data.amount || 0);
-      const cur = normalizeCurrencyCode(data.currency || 'NGN');
+      const txId = data.id ? String(data.id) : undefined;
+      const event = String(payload.event || '').toLowerCase();
       const status = String(data.status || '').toLowerCase();
-      const uid = String(data.meta?.userId || '').trim();
-      if (txRef && amount > 0 && uid && (status === 'successful' || status === 'completed')) {
-        const db = getServerDb();
-        const serverTime = getServerTimestamp();
-        const wRef = db.doc(`wallets/${uid}/${cur}/depositWallet`);
-        const gRef = db.doc(`transactions/${txRef}`);
-        const uRef = db.doc(`wallets/${uid}/transactions/${txRef}`);
-        await db.runTransaction(async (tx: any) => {
-          const existing = await tx.get(gRef);
-          if (existing.exists && existing.data()?.credited === true) return;
-          const wSnap = await tx.get(wRef);
-          const oldB = wSnap.exists ? Number(wSnap.data()?.balance ?? 0) : 0;
-          const nextB = fromMinorUnits(toMinorUnits(oldB) + toMinorUnits(amount));
-          tx.set(wRef, { balance: nextB, depositWallet: nextB, currency: cur, userId: uid, updatedAt: serverTime }, { merge: true });
-          const rec = {
-            type: 'deposit',
-            status: 'completed',
-            credited: true,
-            amount,
-            currency: cur,
-            reference: txRef,
-            userId: uid,
-            gateway: 'flutterwave',
-            method: 'Flutterwave',
-            purpose: `Funded ${cur} Pocket`,
-            createdAtIso: new Date().toISOString(),
-            timestamp: serverTime,
-            updatedAt: serverTime
-          };
-          tx.set(gRef, rec, { merge: true });
-          tx.set(uRef, rec, { merge: true });
+      if ((txRef || txId) && (status === 'successful' || status === 'completed' || event === 'charge.completed')) {
+        await centralPaymentAndAccessEngine({
+          reference: txRef || `FLW_TX_${txId}`,
+          transactionId: txId,
+          gateway: 'flutterwave',
+          fromWebhook: true,
+          webhookPayload: data,
         });
       }
       return res.json({ success: true });

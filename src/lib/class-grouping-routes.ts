@@ -19,6 +19,7 @@ import {
   parseClassCode,
   type ClassGroupMeta,
 } from '../constants/classGrouping.js';
+import { centralPaymentAndAccessEngine, lookupUserAccess } from './central-payment-engine.js';
 
 export interface ClassGroupMemberRecord {
   memberId: string;
@@ -653,13 +654,15 @@ export function registerClassGroupingRoutes(app: express.Express) {
     }
   });
 
-  // 3. Dedicated Student "My Schedule" endpoint (strictly scoped by student's enrolled groupId)
+  // 3. Dedicated Student "My Schedule" endpoint (searches userId AND email AND phone AND reference)
   app.get('/api/class-groups/my-schedule', async (req, res) => {
     try {
       await hydrateAllBuckets();
       const bearerUser = await verifyBearerUser(req);
       const userId = String(bearerUser?.uid || req.query.userId || '').trim();
       const email = String(bearerUser?.email || req.query.email || '').trim().toLowerCase();
+      const phone = String(req.query.phone || '').trim();
+      const reference = String(req.query.reference || '').trim();
       const codeParam = String(req.query.code || '').trim().toUpperCase();
 
       const enrollments = getUserEnrollments(userId, email);
@@ -667,6 +670,48 @@ export function registerClassGroupingRoutes(app: express.Express) {
         const byCode = codeToEnrollment.get(codeParam)!;
         if (!enrollments.some((e) => e.code === byCode.code)) {
           enrollments.push(byCode);
+        }
+      }
+
+      if (userId || email || phone || reference) {
+        const lookup = await lookupUserAccess({ userId, email, phone, reference }).catch(() => null);
+        if (lookup?.classes?.length) {
+          for (const cls of lookup.classes) {
+            const code = String(cls.classCode || cls.code || '').trim();
+            const groupId = String(cls.groupId || '').trim();
+            if (!code || !groupId) continue;
+            if (!enrollments.some((e) => e.code === code || (cls.reference && e.reference === cls.reference))) {
+              const parsed = parseClassCode(code);
+              const meta =
+                ALL_CLASS_GROUPS.find((g) => g.groupId === groupId) ||
+                (parsed ? buildClassGroupMeta(parsed.hoursToken === '30M' ? 30 : 60, parsed.timeToken) : null);
+              enrollments.push({
+                memberId: `${cls.userId || userId || 'student'}_${code}`,
+                groupId,
+                classLabel: cls.classLabel || meta?.classLabel || groupId,
+                hoursToken: cls.hoursToken || meta?.hoursToken || '1H',
+                hoursLabel: cls.hoursLabel || meta?.hoursLabel || '1 Hour / Day',
+                minutesPerDay: Number(cls.minutesPerDay || meta?.minutesPerDay || 60),
+                timeToken: (cls.timeToken || meta?.timeToken || '8AM') as '8AM' | '2PM' | '6PM',
+                timeLabel: cls.classTime || cls.timeLabel || meta?.timeLabel || '8:00 AM',
+                code,
+                userId: cls.userId || userId,
+                studentName: cls.buyerName || cls.name || 'Student',
+                phone: cls.buyerPhone || cls.phone || phone,
+                email: cls.buyerEmail || cls.email || email,
+                days: Number(cls.days || 5),
+                amount: Number(cls.amount || 0),
+                amountNgn: Number(cls.amountNgn || cls.amount || 0),
+                currency: cls.currency || 'NGN',
+                paymentMethod: cls.paymentMethod === 'wallet' ? 'wallet' : 'paystack',
+                gateway: cls.gateway || 'paystack',
+                reference: cls.reference || reference || '',
+                mode: cls.mode === 'master' ? 'master' : 'seminar',
+                joinedAt: cls.fulfilledAt || cls.createdAt || new Date().toISOString(),
+                expiresAt: cls.expiresAt || new Date(Date.now() + 30 * 86400000).toISOString(),
+              });
+            }
+          }
         }
       }
 
@@ -1016,6 +1061,49 @@ export function registerClassGroupingRoutes(app: express.Express) {
           success: false,
           message: psInit?.message || 'Paystack did not return a checkout URL.',
         });
+      }
+
+      // Persist pending class enrollment metadata so webhooks, 5-min auto-retry & Plan B restore exact classTime + schedule
+      try {
+        const db = getServerDb();
+        const serverTime = getServerTimestamp();
+        const nowIso = new Date().toISOString();
+        const pendingRecord = {
+          type: 'payment',
+          productType: mode === 'master' ? 'LIVE_CLASS' : 'SEMINAR',
+          purpose: 'jamb_class_enrollment',
+          hub: 'EDUCATION',
+          gateway: 'paystack',
+          status: 'pending',
+          credited: false,
+          reference: finalRef,
+          userId: authUser.uid,
+          email: customerEmail,
+          buyerEmail: customerEmail,
+          buyerName: studentName,
+          studentName,
+          buyerPhone: studentPhone,
+          studentPhone,
+          groupId: meta.groupId,
+          classLabel: meta.classLabel,
+          minutesPerDay,
+          days: daysCount,
+          classTime,
+          mode,
+          amount: chargedAmount,
+          amountNgn: pricing.amountNgn,
+          currency: chargedCurrency,
+          metadata,
+          createdAtIso: nowIso,
+          timestamp: serverTime,
+          updatedAt: serverTime,
+        };
+        await Promise.all([
+          db.doc(`transactions/${finalRef}`).set(pendingRecord, { merge: true }),
+          db.doc(`pendingPayments/${finalRef}`).set(pendingRecord, { merge: true }),
+        ]);
+      } catch (persistErr) {
+        console.warn('[ClassGrouping] Pending save notice:', persistErr);
       }
 
       return res.json({
