@@ -91,6 +91,9 @@ function getEffectiveStatus(record: NecoPinRecord): NecoPinStatus {
   if (record.expiresAt && Date.now() >= new Date(record.expiresAt).getTime()) {
     return 'EXPIRED';
   }
+  if (record.status === 'SOLD' || (record.isSold && (!record.usedCount || record.usedCount === 0))) {
+    return 'SOLD';
+  }
   return record.status || 'UNUSED';
 }
 
@@ -1009,17 +1012,19 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
 
   const pinStats = useMemo(() => {
     let unused = 0;
+    let sold = 0;
     let active = 0;
     let expired = 0;
     let blocked = 0;
     pins.forEach((p) => {
       const st = getEffectiveStatus(p);
       if (st === 'UNUSED') unused++;
+      else if (st === 'SOLD') sold++;
       else if (st === 'ACTIVE') active++;
       else if (st === 'BLOCKED') blocked++;
       else expired++;
     });
-    return { total: pins.length, unused, active, expired, blocked };
+    return { total: pins.length, unused, sold, active, expired, blocked };
   }, [pins]);
 
   const txSalesTotals = useMemo(() => {
@@ -1749,6 +1754,10 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
                 <p className="text-xs font-bold text-violet-800">UNUSED (Ready)</p>
                 <p className="text-2xl font-black text-[#5B21B6] mt-1 tabular-nums">{pinStats.unused}</p>
               </div>
+              <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 shadow-sm">
+                <p className="text-xs font-bold text-indigo-800">SOLD</p>
+                <p className="text-2xl font-black text-indigo-700 mt-1 tabular-nums">{pinStats.sold}</p>
+              </div>
               <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 shadow-sm">
                 <p className="text-xs font-bold text-sky-800">ACTIVE</p>
                 <p className="text-2xl font-black text-sky-700 mt-1 tabular-nums">{pinStats.active}</p>
@@ -2035,6 +2044,7 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="UNUSED">UNUSED Only</option>
+                  <option value="SOLD">SOLD Only</option>
                   <option value="ACTIVE">ACTIVE Only</option>
                   <option value="EXPIRED">EXPIRED Only</option>
                   <option value="BLOCKED">BLOCKED Only</option>
@@ -2143,6 +2153,8 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
                                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
                                   effectiveStatus === 'UNUSED'
                                     ? 'bg-violet-100 text-violet-900'
+                                    : effectiveStatus === 'SOLD'
+                                    ? 'bg-indigo-100 text-indigo-800'
                                     : effectiveStatus === 'ACTIVE'
                                     ? 'bg-blue-100 text-blue-800'
                                     : effectiveStatus === 'BLOCKED'
@@ -2198,7 +2210,7 @@ export const NecoAdminPinGeneratorPage: React.FC<NecoAdminPinGeneratorPageProps>
                                   )}
                                 </button>
 
-                                {effectiveStatus === 'UNUSED' && (
+                                {effectiveStatus === 'UNUSED' && !rec.isSold && (
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteUnusedPin(rec.pin)}

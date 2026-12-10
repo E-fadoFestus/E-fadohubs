@@ -11,6 +11,7 @@ import {
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import { sendAutoPinNotifications, syncStoreVoucherOnPinActivate } from './auto-pin-delivery.js';
 import { centralPaymentAndAccessEngine, lookupUserAccess } from './central-payment-engine.js';
+import { allocateSectorPinInTx, findAdminPoolCandidateIds } from './admin-pin-pool.js';
 import {
   checkCrossSectorPinFormat,
   doesBackendNameMatchRecord,
@@ -303,7 +304,10 @@ export function registerJambPinRoutes(app: express.Application): void {
             pinData.isUsed !== true &&
             Number(pinData.usedCount || 0) === 0 &&
             !pinData.deviceId;
-          const isClaimable = pinData.status === 'UNUSED' || isUnclaimedAdminActive;
+          const isClaimable =
+            pinData.status === 'UNUSED' ||
+            pinData.status === 'SOLD' ||
+            isUnclaimedAdminActive;
 
           if (pinData.isUsed === true || !isClaimable || Number(pinData.usedCount || 0) > 0 || Boolean(pinData.deviceId)) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
@@ -852,6 +856,18 @@ export function registerJambPinRoutes(app: express.Application): void {
         };
       }
 
+      const resolvedType = existingOrder?.type || pkg?.type || 'SINGLE';
+      const resolvedDurationDays = existingOrder?.durationDays || pkg?.durationDays || 30;
+      const resolvedDurationLabel = existingOrder?.durationLabel || pkg?.durationLabel || '30 Days Practice';
+      const resolvedMaxStudents = existingOrder?.maxStudents || pkg?.maxStudents || 1;
+      const poolCandidateIds = await findAdminPoolCandidateIds(db, {
+        pinsCollection: 'jamb_cbt_pins',
+        pinType: resolvedType,
+        priceNgn: expectedPriceNgn,
+        durationDays: resolvedDurationDays,
+        maxStudents: resolvedMaxStudents,
+      });
+
       const txResult = await db.runTransaction(async (tx: any) => {
         const snap = await tx.get(orderRef);
         const currentOrder = docExists(snap) ? (snap.data() as PaystackPinOrderRecord) : existingOrder;
@@ -860,39 +876,50 @@ export function registerJambPinRoutes(app: express.Application): void {
           return { pin: currentOrder.pin, order: currentOrder, alreadyIssued: true };
         }
 
-        // Generate a collision-free EFADO-JAMB-XXXX-XXXX PIN (same format as Step 2)
-        let generatedPin = '';
-        for (let attempt = 0; attempt < 8; attempt++) {
-          const candidate = generateServerPinCode();
-          const candidateSnap = await tx.get(db.collection('jamb_cbt_pins').doc(candidate));
-          if (!docExists(candidateSnap)) {
-            generatedPin = candidate;
-            break;
-          }
-        }
-        if (!generatedPin) {
-          throw new Error('Could not allocate unique PIN code.');
-        }
-
         const nowIso = new Date().toISOString();
-        const resolvedType = currentOrder?.type || pkg?.type || 'SINGLE';
-        const resolvedDurationDays = currentOrder?.durationDays || pkg?.durationDays || 30;
-        const resolvedDurationLabel = currentOrder?.durationLabel || pkg?.durationLabel || '30 Days Practice';
-        const resolvedMaxStudents = currentOrder?.maxStudents || pkg?.maxStudents || 1;
+        const txType = currentOrder?.type || pkg?.type || 'SINGLE';
+        const txDurationDays = currentOrder?.durationDays || pkg?.durationDays || 30;
+        const txDurationLabel = currentOrder?.durationLabel || pkg?.durationLabel || '30 Days Practice';
+        const txMaxStudents = currentOrder?.maxStudents || pkg?.maxStudents || 1;
         const resolvedBuyerName = String(currentOrder?.buyerName || metadata?.buyerName || 'EFADO Student').trim().slice(0, 120);
         const resolvedPhoneRaw = String(metadata?.buyerPhone || '').trim();
         const resolvedPhoneMasked = currentOrder?.buyerPhoneMasked || maskPhoneNumber(resolvedPhoneRaw || '08000000000');
         const resolvedEmail = String(currentOrder?.buyerEmail || metadata?.buyerEmail || customerEmail || 'buyer@e-fado.com').trim().slice(0, 160);
 
+        const allocated = await allocateSectorPinInTx(tx, db, poolCandidateIds, {
+          pinsCollection: 'jamb_cbt_pins',
+          pinPrefix: 'EFADO-JAMB',
+          alphabet: JAMB_PIN_ALPHABET,
+          pinType: txType,
+          priceNgn: expectedPriceNgn,
+          durationDays: txDurationDays,
+          durationLabel: txDurationLabel,
+          maxStudents: txMaxStudents,
+          sectorCanonical: 'JAMB',
+          examField: 'JAMB',
+          soldSource: 'PAYSTACK',
+          paymentMethod: verifiedChannel || currentOrder?.paymentMethod || 'Card',
+          orderReference: reference,
+          paystackReference: reference,
+          flutterwaveReference: null,
+          userId: (currentOrder as { userId?: string | null } | null)?.userId || metadata?.userId || null,
+          buyerName: resolvedBuyerName,
+          buyerPhoneMasked: resolvedPhoneMasked,
+          buyerPhoneNormalized: resolvedPhoneRaw ? normalizeNigerianPhoneDigits(resolvedPhoneRaw) : null,
+          buyerEmail: resolvedEmail,
+          nowIso,
+        });
+        const generatedPin = allocated.pin;
+
         const completedOrder: PaystackPinOrderRecord = {
           reference,
           pin: generatedPin,
-          type: resolvedType,
+          type: txType,
           packageId: pkg?.id || currentOrder?.packageId || 'single_30d',
           amountNgn: expectedPriceNgn,
-          durationDays: resolvedDurationDays,
-          durationLabel: resolvedDurationLabel,
-          maxStudents: resolvedMaxStudents,
+          durationDays: txDurationDays,
+          durationLabel: txDurationLabel,
+          maxStudents: txMaxStudents,
           buyerName: resolvedBuyerName,
           buyerPhoneMasked: resolvedPhoneMasked,
           buyerEmail: resolvedEmail,
@@ -906,38 +933,9 @@ export function registerJambPinRoutes(app: express.Application): void {
           updatedAt: nowIso,
         };
 
-        const pinDoc: JambPinRecord = {
-          pin: generatedPin,
-          pinCode: generatedPin,
-          sector: 'JAMB',
-          isUsed: false,
-          type: resolvedType,
-          priceNgn: expectedPriceNgn,
-          durationDays: resolvedDurationDays,
-          durationLabel: resolvedDurationLabel,
-          maxStudents: resolvedMaxStudents,
-          usedCount: 0,
-          status: 'ACTIVE',
-          deviceId: null,
-          activatedByName: null,
-          activatedByPhoneMasked: null,
-          activatedAt: null,
-          expiresAt: null,
-          createdAt: nowIso,
-          createdByEmail: resolvedEmail || 'paystack@e-fado.com',
-          source: 'PAYSTACK',
-          paymentStatus: 'PAID',
-          paymentMethod: verifiedChannel || currentOrder?.paymentMethod || 'Card',
-          paystackReference: reference,
-          buyerName: resolvedBuyerName,
-          buyerPhoneMasked: resolvedPhoneMasked,
-          buyerPhoneNormalized: resolvedPhoneRaw ? normalizeNigerianPhoneDigits(resolvedPhoneRaw) : null,
-          buyerEmail: resolvedEmail,
-        };
-
         // Write order first, then PIN (matches firestore.rules getAfter atomicity check)
         tx.set(orderRef, completedOrder);
-        tx.set(db.collection('jamb_cbt_pins').doc(generatedPin), pinDoc);
+        tx.set(db.collection('jamb_cbt_pins').doc(generatedPin), allocated.pinDoc);
 
         return { pin: generatedPin, order: completedOrder, alreadyIssued: false };
       });
@@ -2330,6 +2328,7 @@ export function registerJambPinRoutes(app: express.Application): void {
       const rec = snap.data() as JambPinRecord;
       const isUnclaimed =
         (rec.status === 'UNUSED' || rec.status === 'ACTIVE') &&
+        rec.isSold !== true &&
         rec.isUsed !== true &&
         Number(rec.usedCount || 0) === 0 &&
         !rec.deviceId;
@@ -2742,7 +2741,7 @@ export function registerJambPinRoutes(app: express.Application): void {
         const snap = await pinRef.get();
         if (!docExists(snap)) continue;
         const rec = snap.data() as JambPinRecord;
-        if (rec.status !== 'UNUSED') continue; // Strictly UNUSED PINs only
+        if (rec.status !== 'UNUSED' || rec.isSold === true) continue; // Strictly UNUSED & unsold PINs only
         await pinRef.update({
           vendorId: vendor.id,
           vendorName: vendor.vendorName || vendorName,
@@ -3212,6 +3211,7 @@ export function registerJambPinRoutes(app: express.Application): void {
       const rec = snap.data() as any;
       const isUnclaimed =
         (rec.status === 'UNUSED' || rec.status === 'ACTIVE') &&
+        rec.isSold !== true &&
         rec.isUsed !== true &&
         Number(rec.usedCount || 0) === 0 &&
         !rec.deviceId;

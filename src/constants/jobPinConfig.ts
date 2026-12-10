@@ -1,5 +1,5 @@
 export type JobPinType = 'SINGLE' | 'CENTRE';
-export type JobPinStatus = 'UNUSED' | 'ACTIVE' | 'EXPIRED' | 'BLOCKED';
+export type JobPinStatus = 'UNUSED' | 'ACTIVE' | 'SOLD' | 'EXPIRED' | 'BLOCKED';
 
 export interface JobSinglePinPackage {
   id: string;
@@ -125,7 +125,10 @@ export interface JobPinRecord {
   expiresAt: string | null;
   createdAt: string;
   createdByEmail: string;
-  source?: 'ADMIN' | 'PAYSTACK' | 'VOUCHER' | 'BANK_TRANSFER';
+  source?: 'ADMIN' | 'PAYSTACK' | 'FLUTTERWAVE' | 'SQUAD' | 'VOUCHER' | 'BANK_TRANSFER';
+  isSold?: boolean;
+  soldAt?: string | null;
+  soldSource?: string | null;
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paymentMethod?: string;
   paystackReference?: string | null;

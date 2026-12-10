@@ -41,6 +41,7 @@ import {
   evaluatePostUtmePinLicenseForSchool,
   hasUsedFreePostUtmeTest,
   markFreePostUtmeTestUsed,
+  type PostUtmeSubSector,
 } from '../../../utils/postUtmePinActivation';
 import {
   EfadoPostUtmeCornerMenus,
@@ -174,12 +175,15 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
   const isOnline = useOnlineStatus();
   const resultStorageKey = `efado_post_utme_results_${user?.uid || 'guest'}`;
 
+  const activeSubSector: PostUtmeSubSector =
+    selectedSchool.group === 'POLYTECHNIC' ? 'POSTUTME_POLY' : 'POSTUTME_UNI';
+
   const evaluateActivePin = useCallback(
     () =>
       schoolScopedPinId
         ? evaluatePostUtmePinLicenseForSchool(schoolScopedPinId)
-        : evaluatePostUtmePinLicense(),
-    [schoolScopedPinId]
+        : evaluatePostUtmePinLicense(activeSubSector),
+    [schoolScopedPinId, activeSubSector]
   );
 
   const resolvedDurationMinutes =
@@ -195,7 +199,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
   const [pinEval, setPinEval] = useState(() =>
     schoolScopedPinId
       ? evaluatePostUtmePinLicenseForSchool(schoolScopedPinId)
-      : evaluatePostUtmePinLicense()
+      : evaluatePostUtmePinLicense(activeSubSector)
   );
   const [trialUsed, setTrialUsed] = useState(() => hasUsedFreePostUtmeTest());
   const [notice, setNotice] = useState<string | null>(null);
@@ -204,7 +208,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
     if (initialView === 'results') return 'results';
     const currentPin = schoolScopedPinId
       ? evaluatePostUtmePinLicenseForSchool(schoolScopedPinId)
-      : evaluatePostUtmePinLicense();
+      : evaluatePostUtmePinLicense(activeSubSector);
     const used = hasUsedFreePostUtmeTest();
     return currentPin.isActive || !used ? 'exam' : 'locked';
   });
@@ -483,6 +487,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
               }
             : null
         }
+        subSector={activeSubSector}
       />
 
       <PostUtmeBuyNewPinModal
@@ -490,6 +495,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
         onClose={() => setShowBuyPlansModal(false)}
         onOpenEnterPin={() => setShowEnterPinModal(true)}
         onOpenPaystackBuyPin={() => onOpenBuyPinPage()}
+        subSector={activeSubSector}
       />
 
       <KeyboardShortcutsModal isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
@@ -560,7 +566,11 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
                 className="w-full py-3.5 px-4 rounded-xl bg-[#065F46] hover:bg-[#064E3B] text-white text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4 text-[#FDE047]" />
-                <span>BUY POST-UTME PIN (FROM ₦500)</span>
+                <span>
+                  {activeSubSector === 'POSTUTME_POLY'
+                    ? 'BUY POST UTME POLYTECHNIC PIN'
+                    : 'BUY POST UTME UNIVERSITY PIN'}
+                </span>
               </button>
 
               <button

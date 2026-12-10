@@ -11,6 +11,7 @@ import {
 import { registerBossAdminSessionVerifier } from './boss-admin-session-registry.js';
 import { sendAutoPinNotifications, syncStoreVoucherOnPinActivate } from './auto-pin-delivery.js';
 import { centralPaymentAndAccessEngine, lookupUserAccess } from './central-payment-engine.js';
+import { allocateSectorPinInTx, findAdminPoolCandidateIds } from './admin-pin-pool.js';
 import {
   checkCrossSectorPinFormat,
   doesBackendNameMatchRecord,
@@ -257,7 +258,10 @@ export function registerJobPinRoutes(app: express.Application): void {
             pinData.isUsed !== true &&
             Number(pinData.usedCount || 0) === 0 &&
             !pinData.deviceId;
-          const isClaimable = pinData.status === 'UNUSED' || isUnclaimedAdminActive;
+          const isClaimable =
+            pinData.status === 'UNUSED' ||
+            pinData.status === 'SOLD' ||
+            isUnclaimedAdminActive;
 
           if (pinData.isUsed === true || !isClaimable || Number(pinData.usedCount || 0) > 0 || Boolean(pinData.deviceId)) {
             if (pinData.deviceId && pinData.deviceId !== deviceId) {
@@ -836,6 +840,19 @@ export function registerJobPinRoutes(app: express.Application): void {
         };
       }
 
+      const resolvedType = existingOrder?.type || pkg?.type || 'SINGLE';
+      const resolvedDurationDays = existingOrder?.durationDays || pkg?.durationDays || 30;
+      const resolvedDurationLabel =
+        existingOrder?.durationLabel || pkg?.durationLabel || '30 Days Practice';
+      const resolvedMaxStudents = existingOrder?.maxStudents || pkg?.maxStudents || 1;
+      const poolCandidateIds = await findAdminPoolCandidateIds(db, {
+        pinsCollection: 'job_cbt_pins',
+        pinType: resolvedType,
+        priceNgn: expectedPriceNgn,
+        durationDays: resolvedDurationDays,
+        maxStudents: resolvedMaxStudents,
+      });
+
       const txResult = await db.runTransaction(async (tx: any) => {
         const snap = await tx.get(orderRef);
         const currentOrder = docExists(snap)
@@ -846,25 +863,12 @@ export function registerJobPinRoutes(app: express.Application): void {
           return { pin: currentOrder.pin, order: currentOrder, alreadyIssued: true };
         }
 
-        let generatedPin = '';
-        for (let attempt = 0; attempt < 8; attempt++) {
-          const candidate = generateServerJobPinCode();
-          const candidateSnap = await tx.get(db.collection('job_cbt_pins').doc(candidate));
-          if (!docExists(candidateSnap)) {
-            generatedPin = candidate;
-            break;
-          }
-        }
-        if (!generatedPin) {
-          throw new Error('Could not allocate unique Job Interview PIN code.');
-        }
-
         const nowIso = new Date().toISOString();
-        const resolvedType = currentOrder?.type || pkg?.type || 'SINGLE';
-        const resolvedDurationDays = currentOrder?.durationDays || pkg?.durationDays || 30;
-        const resolvedDurationLabel =
+        const txType = currentOrder?.type || pkg?.type || 'SINGLE';
+        const txDurationDays = currentOrder?.durationDays || pkg?.durationDays || 30;
+        const txDurationLabel =
           currentOrder?.durationLabel || pkg?.durationLabel || '30 Days Practice';
-        const resolvedMaxStudents = currentOrder?.maxStudents || pkg?.maxStudents || 1;
+        const txMaxStudents = currentOrder?.maxStudents || pkg?.maxStudents || 1;
         const resolvedBuyerName = String(
           currentOrder?.buyerName || metadata?.buyerName || 'EFADO Job Candidate'
         )
@@ -879,15 +883,40 @@ export function registerJobPinRoutes(app: express.Application): void {
           .trim()
           .slice(0, 160);
 
+        const allocated = await allocateSectorPinInTx(tx, db, poolCandidateIds, {
+          pinsCollection: 'job_cbt_pins',
+          pinPrefix: 'EFADO-JOB INTERVIEW',
+          alphabet: JOB_PIN_ALPHABET,
+          pinType: txType,
+          priceNgn: expectedPriceNgn,
+          durationDays: txDurationDays,
+          durationLabel: txDurationLabel,
+          maxStudents: txMaxStudents,
+          sectorCanonical: 'JOB',
+          examField: 'JOB',
+          soldSource: 'PAYSTACK',
+          paymentMethod: verifiedChannel || currentOrder?.paymentMethod || 'Card',
+          orderReference: reference,
+          paystackReference: reference,
+          flutterwaveReference: null,
+          userId: (currentOrder as { userId?: string | null } | null)?.userId || metadata?.userId || null,
+          buyerName: resolvedBuyerName,
+          buyerPhoneMasked: resolvedPhoneMasked,
+          buyerPhoneNormalized: resolvedPhoneRaw ? normalizeJobNigerianPhoneDigits(resolvedPhoneRaw) : null,
+          buyerEmail: resolvedEmail,
+          nowIso,
+        });
+        const generatedPin = allocated.pin;
+
         const completedOrder: JobPaystackPinOrderRecord = {
           reference,
           pin: generatedPin,
-          type: resolvedType,
+          type: txType,
           packageId: pkg?.id || currentOrder?.packageId || 'single_30d',
           amountNgn: expectedPriceNgn,
-          durationDays: resolvedDurationDays,
-          durationLabel: resolvedDurationLabel,
-          maxStudents: resolvedMaxStudents,
+          durationDays: txDurationDays,
+          durationLabel: txDurationLabel,
+          maxStudents: txMaxStudents,
           buyerName: resolvedBuyerName,
           buyerPhoneMasked: resolvedPhoneMasked,
           buyerEmail: resolvedEmail,
@@ -901,37 +930,8 @@ export function registerJobPinRoutes(app: express.Application): void {
           updatedAt: nowIso,
         };
 
-        const pinDoc: JobPinRecord = {
-          pin: generatedPin,
-          pinCode: generatedPin,
-          sector: 'JOB',
-          isUsed: false,
-          type: resolvedType,
-          priceNgn: expectedPriceNgn,
-          durationDays: resolvedDurationDays,
-          durationLabel: resolvedDurationLabel,
-          maxStudents: resolvedMaxStudents,
-          usedCount: 0,
-          status: 'ACTIVE',
-          deviceId: null,
-          activatedByName: null,
-          activatedByPhoneMasked: null,
-          activatedAt: null,
-          expiresAt: null,
-          createdAt: nowIso,
-          createdByEmail: resolvedEmail || 'paystack@e-fado.com',
-          source: 'PAYSTACK',
-          paymentStatus: 'PAID',
-          paymentMethod: verifiedChannel || currentOrder?.paymentMethod || 'Card',
-          paystackReference: reference,
-          buyerName: resolvedBuyerName,
-          buyerPhoneMasked: resolvedPhoneMasked,
-          buyerPhoneNormalized: resolvedPhoneRaw ? normalizeJobNigerianPhoneDigits(resolvedPhoneRaw) : null,
-          buyerEmail: resolvedEmail,
-        };
-
         tx.set(orderRef, completedOrder);
-        tx.set(db.collection('job_cbt_pins').doc(generatedPin), pinDoc);
+        tx.set(db.collection('job_cbt_pins').doc(generatedPin), allocated.pinDoc);
 
         return { pin: generatedPin, order: completedOrder, alreadyIssued: false };
       });
@@ -2245,7 +2245,12 @@ export function registerJobPinRoutes(app: express.Application): void {
         return res.status(404).json({ ok: false, message: 'Job Interview PIN not found.' });
       }
       const rec = snap.data() as JobPinRecord;
-      if ((rec.status !== 'UNUSED' && rec.status !== 'ACTIVE') || Number(rec.usedCount || 0) > 0 || rec.isUsed) {
+      if (
+        (rec.status !== 'UNUSED' && rec.status !== 'ACTIVE') ||
+        rec.isSold === true ||
+        Number(rec.usedCount || 0) > 0 ||
+        rec.isUsed
+      ) {
         return res.status(400).json({ ok: false, message: 'Only unused Job Interview PINs can be deleted.' });
       }
       await pinRef.delete();
@@ -2663,7 +2668,7 @@ export function registerJobPinRoutes(app: express.Application): void {
         const snap = await pinRef.get();
         if (!docExists(snap)) continue;
         const rec = snap.data() as JobPinRecord;
-        if (rec.status !== 'UNUSED') continue;
+        if (rec.status !== 'UNUSED' || rec.isSold === true) continue;
         await pinRef.update({
           vendorId: vendor.id,
           vendorName: vendor.vendorName || vendorName,

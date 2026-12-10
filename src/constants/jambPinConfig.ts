@@ -1,5 +1,5 @@
 export type JambPinType = 'SINGLE' | 'CENTRE';
-export type JambPinStatus = 'UNUSED' | 'ACTIVE' | 'EXPIRED' | 'BLOCKED';
+export type JambPinStatus = 'UNUSED' | 'ACTIVE' | 'SOLD' | 'EXPIRED' | 'BLOCKED';
 
 export interface SinglePinPackage {
   id: string;
@@ -111,7 +111,10 @@ export interface JambPinRecord {
   expiresAt: string | null;
   createdAt: string;
   createdByEmail: string;
-  source?: 'ADMIN' | 'PAYSTACK';
+  source?: 'ADMIN' | 'PAYSTACK' | 'FLUTTERWAVE' | 'SQUAD' | 'BANK_TRANSFER' | 'VOUCHER';
+  isSold?: boolean;
+  soldAt?: string | null;
+  soldSource?: string | null;
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paymentMethod?: string;
   paystackReference?: string | null;

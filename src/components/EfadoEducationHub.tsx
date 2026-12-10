@@ -121,6 +121,11 @@ import { WaecHubPage } from './education/waec/WaecHubPage';
 import { NecoHubPage } from './education/neco/NecoHubPage';
 import { PostUtmeHubPage } from './education/post-utme/PostUtmeHubPage';
 import { JobCbtHubPage } from './education/job-cbt/JobCbtHubPage';
+import {
+  GeneralBuyPinSelectorModal,
+  type GeneralPinSectorCode,
+} from './education/GeneralBuyPinSelectorModal';
+import type { PostUtmeSubSector } from '../constants/postUtmePinConfig';
 import type { PostUtmeInstitutionGroup } from '../data/postUtmeExamData';
 import { efadoNexusApi } from '../services/efadoNexusApi';
 import { buildMainNexusConnectUrl, storeNexusDiscussPrefill } from '../utils/nexusReturnFlow';
@@ -382,7 +387,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null, subSector?: PostUtmeSubSector) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -479,6 +484,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [showPostUtmeHub, setShowPostUtmeHub] = useState(false);
   const [showJobCbtHub, setShowJobCbtHub] = useState(false);
   const [postUtmeGroupFilter, setPostUtmeGroupFilter] = useState<'ALL' | PostUtmeInstitutionGroup>('ALL');
+  const [postUtmeSubSector, setPostUtmeSubSector] = useState<PostUtmeSubSector>('POSTUTME_UNI');
+  const [showGeneralBuyPinSelector, setShowGeneralBuyPinSelector] = useState(false);
   const [activeHubDetails, setActiveHubDetails] = useState<any | null>(null);
   const [activeInteractiveTool, setActiveInteractiveTool] = useState<{ type: string; title: string } | null>(null);
 
@@ -613,9 +620,13 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const handleOpenPostUtmeBuyPinPage = React.useCallback(
     (
       pkgId?: string,
-      schoolScope?: { id: string; shortName: string; fullName: string } | null
+      schoolScope?: { id: string; shortName: string; fullName: string } | null,
+      subSectorArg?: PostUtmeSubSector
     ) => {
+      const resolvedSubSector: PostUtmeSubSector =
+        subSectorArg || (postUtmeGroupFilter === 'POLYTECHNIC' ? 'POSTUTME_POLY' : postUtmeSubSector);
       try {
+        sessionStorage.setItem('efado_post_utme_buy_sub_sector', resolvedSubSector);
         if (schoolScope) {
           sessionStorage.setItem('efado_post_utme_buy_school_scope', JSON.stringify(schoolScope));
         } else {
@@ -623,13 +634,13 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         }
       } catch {}
       if (onOpenPostUtmeBuyPinPage) {
-        onOpenPostUtmeBuyPinPage(pkgId, schoolScope);
+        onOpenPostUtmeBuyPinPage(pkgId, schoolScope, resolvedSubSector);
       } else {
         window.history.pushState({}, '', '/post-utme/buy-pin');
         window.dispatchEvent(new PopStateEvent('popstate'));
       }
     },
-    [onOpenPostUtmeBuyPinPage]
+    [onOpenPostUtmeBuyPinPage, postUtmeGroupFilter, postUtmeSubSector]
   );
 
   const handleOpenPostUtmeMyPinsPage = React.useCallback(() => {
@@ -667,6 +678,52 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, [onOpenJobMyPinsPage]);
+
+  const handleGeneralBuyPinSelect = React.useCallback(
+    (sector: GeneralPinSectorCode, packageId?: string) => {
+      setShowGeneralBuyPinSelector(false);
+      try {
+        if (packageId) {
+          sessionStorage.setItem('efado_selected_buy_package_id', packageId);
+        } else {
+          sessionStorage.removeItem('efado_selected_buy_package_id');
+        }
+      } catch {}
+
+      if (sector === 'JAMB') {
+        handleOpenBuyPinPage();
+        return;
+      }
+      if (sector === 'WAEC') {
+        handleOpenWaecBuyPinPage();
+        return;
+      }
+      if (sector === 'NECO') {
+        handleOpenNecoBuyPinPage();
+        return;
+      }
+      if (sector === 'POSTUTME_POLY') {
+        setPostUtmeSubSector('POSTUTME_POLY');
+        handleOpenPostUtmeBuyPinPage(packageId, null, 'POSTUTME_POLY');
+        return;
+      }
+      if (sector === 'POSTUTME_UNI') {
+        setPostUtmeSubSector('POSTUTME_UNI');
+        handleOpenPostUtmeBuyPinPage(packageId, null, 'POSTUTME_UNI');
+        return;
+      }
+      if (sector === 'JOB') {
+        handleOpenJobBuyPinPage();
+      }
+    },
+    [
+      handleOpenBuyPinPage,
+      handleOpenWaecBuyPinPage,
+      handleOpenNecoBuyPinPage,
+      handleOpenPostUtmeBuyPinPage,
+      handleOpenJobBuyPinPage,
+    ]
+  );
 
   React.useEffect(() => {
     if (!isOnline || !pinEval.hasActivation || !pinEval.activation) return;
@@ -750,6 +807,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       onSelect: () => {
         setComingSoonNotice(null);
         setPostUtmeGroupFilter('ALL');
+        setPostUtmeSubSector('POSTUTME_UNI');
+        try {
+          sessionStorage.setItem('efado_post_utme_buy_sub_sector', 'POSTUTME_UNI');
+        } catch {}
         setShowPostUtmeHub(true);
       }
     },
@@ -766,6 +827,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       onSelect: () => {
         setComingSoonNotice(null);
         setPostUtmeGroupFilter('POLYTECHNIC');
+        setPostUtmeSubSector('POSTUTME_POLY');
+        try {
+          sessionStorage.setItem('efado_post_utme_buy_sub_sector', 'POSTUTME_POLY');
+        } catch {}
         setShowPostUtmeHub(true);
       }
     },
@@ -939,7 +1004,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleOpenBuyPinPage}
+                    onClick={() => setShowGeneralBuyPinSelector(true)}
                     className="px-3.5 py-2 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
@@ -962,7 +1027,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                   </div>
                   <button
                     type="button"
-                    onClick={handleOpenBuyPinPage}
+                    onClick={() => setShowGeneralBuyPinSelector(true)}
                     className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-black cursor-pointer"
                   >
                     BUY PIN NOW
@@ -978,14 +1043,14 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                     This PIN has expired. Buy new PIN.
                   </p>
                   <p className="text-[11px] font-bold text-rose-700 mt-0.5">
-                    Demo Available: {demoRemaining} / {DEMO_FREE_QUESTION_LIMIT} questions free • Enter a new PIN to unlock all 4,800 questions.
+                    Demo Available: {demoRemaining} / {DEMO_FREE_QUESTION_LIMIT} questions free • Select your exam sector to buy a new PIN.
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={handleOpenBuyPinPage}
+                  onClick={() => setShowGeneralBuyPinSelector(true)}
                   className="flex-1 min-w-[180px] py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#FACC15] hover:brightness-95 text-[#0A4D2E] text-sm font-black flex items-center justify-center gap-2 shadow cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
@@ -1001,7 +1066,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={() => setShowGeneralBuyPinSelector(true)}
                   className="py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black cursor-pointer"
                 >
                   PIN PLANS
@@ -1013,17 +1078,17 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs sm:text-sm font-black text-[#0A1D4E]">
-                    To unlock all 4,800 Questions, Enter PIN.
+                    Select a CBT Exam Card below, or click Buy PIN to choose which PIN you want to buy.
                   </p>
                   <p className="text-[11px] font-bold text-slate-600 mt-0.5">
-                    Free Demo: {demoRemaining} / {DEMO_FREE_QUESTION_LIMIT} questions free • Single PIN from ₦500 • Centre PIN from ₦5,000
+                    Free Demo: {demoRemaining} / {DEMO_FREE_QUESTION_LIMIT} questions free • Click BUY PIN NOW to choose your exam sector &amp; Admin price
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={handleOpenBuyPinPage}
+                  onClick={() => setShowGeneralBuyPinSelector(true)}
                   className="flex-1 min-w-[190px] py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#FACC15] hover:brightness-95 text-[#0A4D2E] text-sm sm:text-base font-black flex items-center justify-center gap-2 shadow-md cursor-pointer"
                 >
                   <ShoppingCart className="w-5 h-5" />
@@ -1039,7 +1104,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={() => setShowGeneralBuyPinSelector(true)}
                   className="py-3.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-[#0A4D2E]/30 text-[#0A4D2E] text-sm font-black shadow-sm cursor-pointer"
                 >
                   PIN PLANS
@@ -1341,6 +1406,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             key="edu-post-utme-hub"
             user={user}
             initialGroupFilter={postUtmeGroupFilter}
+            initialSubSector={postUtmeSubSector}
             onClose={() => setShowPostUtmeHub(false)}
             onOpenPostUtmeBuyPinPage={handleOpenPostUtmeBuyPinPage}
             onOpenPostUtmeMyPinsPage={handleOpenPostUtmeMyPinsPage}
@@ -1793,6 +1859,12 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       <JobCentreOwnerDashboardModal
         isOpen={showJobCentreDashboardModal}
         onClose={() => setShowJobCentreDashboardModal(false)}
+      />
+
+      <GeneralBuyPinSelectorModal
+        isOpen={showGeneralBuyPinSelector}
+        onClose={() => setShowGeneralBuyPinSelector(false)}
+        onSelectSectorCheckout={handleGeneralBuyPinSelect}
       />
     </div>
   );

@@ -91,7 +91,7 @@ export const NecoAdminDashboardView: React.FC<NecoAdminDashboardViewProps> = ({
     let adminPinsSold = 0;
     for (const p of pins) {
       if (p.source === 'PAYSTACK' || paystackOrderPinSet.has(p.pin)) continue;
-      const isSold = Number(p.usedCount || 0) > 0 || p.status === 'ACTIVE' || p.status === 'EXPIRED';
+      const isSold = Boolean(p.isSold) || Number(p.usedCount || 0) > 0 || p.status === 'SOLD' || p.status === 'ACTIVE' || p.status === 'EXPIRED';
       if (!isSold) continue;
       adminPinsSold += 1;
       const amt = Number(p.priceNgn || 0);
@@ -154,7 +154,7 @@ export const NecoAdminDashboardView: React.FC<NecoAdminDashboardViewProps> = ({
     }
     for (const p of pins) {
       if (p.source === 'PAYSTACK' || paystackPins.has(p.pin)) continue;
-      const isSold = Number(p.usedCount || 0) > 0 || p.status === 'ACTIVE' || p.status === 'EXPIRED';
+      const isSold = Boolean(p.isSold) || Number(p.usedCount || 0) > 0 || p.status === 'SOLD' || p.status === 'ACTIVE' || p.status === 'EXPIRED';
       if (!isSold) continue;
       const dayKey = String(p.activatedAt || p.createdAt || '').slice(0, 10);
       if (map.has(dayKey)) {
@@ -816,6 +816,7 @@ export const NecoAdminVendorsView: React.FC<NecoAdminVendorsViewProps> = ({
       pins.filter(
         (p) =>
           computeNecoPinEffectiveStatus(p) === 'UNUSED' &&
+          !p.isSold &&
           !p.vendorId &&
           (assignTypeFilter === 'ALL' || p.type === assignTypeFilter)
       ),
@@ -841,9 +842,9 @@ export const NecoAdminVendorsView: React.FC<NecoAdminVendorsViewProps> = ({
       bucket.assigned += 1;
       bucket.pins.push(p);
       const st = computeNecoPinEffectiveStatus(p);
-      if (st === 'UNUSED') {
+      if (st === 'UNUSED' && !p.isSold) {
         bucket.unused += 1;
-      } else if (st === 'ACTIVE' || st === 'EXPIRED') {
+      } else if (st === 'SOLD' || p.isSold || st === 'ACTIVE' || st === 'EXPIRED') {
         bucket.sold += 1;
         bucket.revenueNgn += Number(p.priceNgn || 0);
       }
@@ -1147,6 +1148,8 @@ export const NecoAdminVendorsView: React.FC<NecoAdminVendorsViewProps> = ({
                             className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                               eff === 'UNUSED'
                                 ? 'bg-violet-100 text-violet-900'
+                                : eff === 'SOLD'
+                                ? 'bg-indigo-100 text-indigo-800'
                                 : eff === 'ACTIVE'
                                 ? 'bg-blue-100 text-blue-800'
                                 : 'bg-rose-100 text-rose-800'

@@ -52,6 +52,7 @@ interface ExamPaymentMethodsModuleProps {
   renderPaystackCheckout: () => React.ReactNode;
   schoolId?: string;
   schoolName?: string;
+  subSector?: string;
 }
 
 export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> = ({
@@ -71,6 +72,7 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
   renderPaystackCheckout,
   schoolId,
   schoolName,
+  subSector,
 }) => {
   const [method, setMethod] = useState<PaymentMethodOption>('PAYSTACK');
 
@@ -152,6 +154,7 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
             proofNote.trim() ||
             `Bank Transfer ₦${selectedPackage.priceNgn.toLocaleString()} to ${BANK_TRANSFER_DETAILS.bankName} (${BANK_TRANSFER_DETAILS.accountNumber})`,
           ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
+          ...(subSector ? { subSector } : {}),
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -192,6 +195,7 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
           studentName: buyerName.trim() || 'Student',
           studentPhone: buyerPhone.trim() || '08000000000',
           ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
+          ...(subSector ? { subSector } : {}),
         }),
       });
       const data = await resp.json().catch(() => ({}));

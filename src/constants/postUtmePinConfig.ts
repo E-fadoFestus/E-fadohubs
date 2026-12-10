@@ -1,5 +1,6 @@
 export type PostUtmePinType = 'SINGLE' | 'CENTRE';
-export type PostUtmePinStatus = 'UNUSED' | 'ACTIVE' | 'EXPIRED' | 'BLOCKED';
+export type PostUtmePinStatus = 'UNUSED' | 'ACTIVE' | 'SOLD' | 'EXPIRED' | 'BLOCKED';
+export type PostUtmeSubSector = 'POSTUTME_UNI' | 'POSTUTME_POLY';
 
 export interface PostUtmeSinglePinPackage {
   id: string;
@@ -164,7 +165,10 @@ export interface PostUtmePinRecord {
   expiresAt: string | null;
   createdAt: string;
   createdByEmail: string;
-  source?: 'ADMIN' | 'PAYSTACK';
+  source?: 'ADMIN' | 'PAYSTACK' | 'FLUTTERWAVE' | 'SQUAD' | 'BANK_TRANSFER' | 'VOUCHER';
+  isSold?: boolean;
+  soldAt?: string | null;
+  soldSource?: string | null;
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paymentMethod?: string;
   paystackReference?: string | null;

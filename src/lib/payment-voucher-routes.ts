@@ -13,6 +13,11 @@ import { sendAutoPinNotifications } from './auto-pin-delivery.js';
 import { toCanonicalCbtSector } from './cbt-sector-pin-helper.js';
 import { centralPaymentAndAccessEngine } from './central-payment-engine.js';
 import {
+  allocateSectorPinInTx,
+  findAdminPoolCandidateIds,
+  type CanonicalPoolSector,
+} from './admin-pin-pool.js';
+import {
   ADMIN_PIN_SECTORS,
   buildCrossSectorPinErrorMessage,
   type CanonicalAdminSectorCode,
@@ -474,6 +479,12 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         .replace(/[^a-z0-9-]/g, '')
         .slice(0, 40);
       const schoolName = String(req.body?.schoolName || '').trim().slice(0, 100);
+      const resolvedSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined =
+        exam === 'POST_UTME'
+          ? String(req.body?.subSector || req.body?.sector || '').trim().toUpperCase().includes('POLY')
+            ? 'POSTUTME_POLY'
+            : 'POSTUTME_UNI'
+          : undefined;
 
       if (!exam) {
         return res.status(400).json({ ok: false, message: 'Please select a valid exam.' });
@@ -500,6 +511,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
       const record: PendingPaymentRecord = {
         id: paymentId,
         exam,
+        ...(resolvedSubSector ? { subSector: resolvedSubSector } : {}),
         packageId: pkg.id,
         packageType: pkg.type,
         packageLabel: pkg.durationLabel,
@@ -814,10 +826,37 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
     try {
       const db = getServerDb();
       const voucherSector = extractSectorFromVoucherCode(voucherCode);
-      const examCfg = getExamCollectionConfig(
-        exam,
-        voucherSector === 'POSTUTME_POLY' ? 'POSTUTME_POLY' : 'POSTUTME_UNI'
-      );
+      const requestedSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined =
+        exam === 'POST_UTME'
+          ? String(req.body?.subSector || '').trim().toUpperCase() === 'POSTUTME_POLY'
+            ? 'POSTUTME_POLY'
+            : String(req.body?.subSector || '').trim().toUpperCase() === 'POSTUTME_UNI'
+              ? 'POSTUTME_UNI'
+              : undefined
+          : undefined;
+      if (
+        exam === 'POST_UTME' &&
+        requestedSubSector &&
+        voucherSector &&
+        (voucherSector === 'POSTUTME_UNI' || voucherSector === 'POSTUTME_POLY') &&
+        voucherSector !== requestedSubSector
+      ) {
+        return res.status(403).json({
+          ok: false,
+          message: buildCrossSectorPinErrorMessage(voucherSector, requestedSubSector),
+        });
+      }
+
+      const effectivePostUtmeSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined =
+        exam === 'POST_UTME'
+          ? voucherSector === 'POSTUTME_POLY'
+            ? 'POSTUTME_POLY'
+            : voucherSector === 'POSTUTME_UNI'
+              ? 'POSTUTME_UNI'
+              : requestedSubSector || 'POSTUTME_UNI'
+          : undefined;
+
+      const examCfg = getExamCollectionConfig(exam, effectivePostUtmeSubSector);
       const voucherRef = db.collection('vouchers').doc(voucherCode);
       const maskedPhone = maskPhoneNumber(phoneRaw);
       const isSectorNativeVoucher = !voucherCode.startsWith('E-FADO-');
@@ -842,6 +881,17 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
             )
           );
         }
+        if (
+          exam === 'POST_UTME' &&
+          requestedSubSector &&
+          vData.subSector &&
+          vData.subSector !== requestedSubSector
+        ) {
+          throw new VoucherRedeemError(
+            403,
+            buildCrossSectorPinErrorMessage(vData.subSector, requestedSubSector)
+          );
+        }
         if (vData.status === 'BLOCKED') {
           throw new VoucherRedeemError(403, 'This PIN has been blocked by Admin.');
         }
@@ -849,10 +899,15 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           throw new VoucherRedeemError(403, 'PIN already used');
         }
 
+        const finalSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined =
+          exam === 'POST_UTME'
+            ? (vData.subSector as 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined) || effectivePostUtmeSubSector
+            : undefined;
+
         let generatedPin = isSectorNativeVoucher ? voucherCode : '';
         if (!generatedPin) {
           for (let attempt = 0; attempt < 8; attempt++) {
-            const candidate = generateExamPinCode(exam);
+            const candidate = generateExamPinCode(exam, finalSubSector);
             const candidateSnap = await tx.get(db.collection(examCfg.pinsCollection).doc(candidate));
             if (!docExists(candidateSnap)) {
               generatedPin = candidate;
@@ -892,8 +947,8 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           const pinDoc = {
             pin: generatedPin,
             pinCode: generatedPin,
-            sector: toCanonicalCbtSector(exam),
-            ...(vData.subSector ? { subSector: vData.subSector } : {}),
+            sector: exam === 'POST_UTME' ? 'POSTUTME' : toCanonicalCbtSector(exam),
+            ...(finalSubSector ? { subSector: finalSubSector } : {}),
             isUsed: false,
             type: 'SINGLE',
             priceNgn,
@@ -901,7 +956,10 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
             durationLabel,
             maxStudents: 1,
             usedCount: 0,
-            status: 'ACTIVE',
+            status: 'SOLD',
+            isSold: true,
+            soldAt: nowIso,
+            soldSource: 'VOUCHER',
             deviceId: null,
             activatedByName: null,
             activatedByPhoneMasked: null,
@@ -929,6 +987,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           durationLabel,
           priceNgn,
           nowIso,
+          subSector: finalSubSector,
         };
       });
 
@@ -945,12 +1004,19 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
           const pSnap = await tx.get(pinRef);
           if (!docExists(pSnap)) return;
           const pData = pSnap.data();
-          if ((pData.status !== 'UNUSED' && pData.status !== 'ACTIVE') || pData.isUsed === true || Number(pData.usedCount || 0) > 0) return;
+          if (
+            (pData.status !== 'UNUSED' && pData.status !== 'SOLD' && pData.status !== 'ACTIVE') ||
+            pData.isUsed === true ||
+            Number(pData.usedCount || 0) > 0
+          ) {
+            return;
+          }
 
           tx.update(pinRef, {
             ...pData,
             pinCode: stepA.pin,
-            sector: toCanonicalCbtSector(exam),
+            sector: exam === 'POST_UTME' ? 'POSTUTME' : toCanonicalCbtSector(exam),
+            ...(stepA.subSector ? { subSector: stepA.subSector } : {}),
             isUsed: true,
             status: 'ACTIVE',
             usedCount: 1,
@@ -988,6 +1054,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         activation: {
           pin: stepA.pin,
           type: 'SINGLE' as const,
+          ...(stepA.subSector ? { subSector: stepA.subSector } : {}),
           name: studentName,
           phone: maskedPhone,
           deviceId,
@@ -1107,23 +1174,56 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         return res.status(400).json({ ok: false, message: 'This payment was already rejected.' });
       }
 
-      const examCfg = getExamCollectionConfig(payment.exam);
-      const generatedPin = generateExamPinCode(payment.exam);
+      const approvedSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined =
+        payment.exam === 'POST_UTME'
+          ? payment.subSector === 'POSTUTME_POLY'
+            ? 'POSTUTME_POLY'
+            : 'POSTUTME_UNI'
+          : undefined;
+      const examCfg = getExamCollectionConfig(payment.exam, approvedSubSector);
       const nowIso = new Date().toISOString();
       const batchId = generateBatchRecordId();
+      const pinType = payment.packageType || 'SINGLE';
+      const priceNgn = Number(payment.amountNgn || 1000);
+      const durationDays = Number(payment.durationDays || 30);
+      const durationLabel = payment.packageLabel || '30 Days Practice';
+      const maxStudents = Number(payment.maxStudents || 1);
+      const phoneMasked = payment.studentPhoneMasked || maskPhoneNumber(payment.studentPhone);
+      const phoneNormalized = normalizeNigerianPhoneDigits(payment.studentPhone) || null;
+      const sectorCanonical: CanonicalPoolSector =
+        approvedSubSector === 'POSTUTME_POLY'
+          ? 'POSTUTME_POLY'
+          : approvedSubSector === 'POSTUTME_UNI'
+            ? 'POSTUTME_UNI'
+            : (toCanonicalCbtSector(payment.exam) as CanonicalPoolSector);
 
-      const preparedPinDoc = {
-        pin: generatedPin,
-        pinCode: generatedPin,
-        sector: toCanonicalCbtSector(payment.exam),
+      const poolCandidateIds = await findAdminPoolCandidateIds(db, {
+        pinsCollection: examCfg.pinsCollection,
+        pinType,
+        priceNgn,
+        durationDays,
+        maxStudents,
+        subSector: approvedSubSector,
+        schoolId: payment.schoolId || null,
+      });
+
+      const fallbackPin = generateExamPinCode(payment.exam, approvedSubSector);
+      const fallbackPinDoc = {
+        pin: fallbackPin,
+        pinCode: fallbackPin,
+        sector: payment.exam === 'POST_UTME' ? 'POSTUTME' : toCanonicalCbtSector(payment.exam),
+        ...(approvedSubSector ? { subSector: approvedSubSector } : {}),
         isUsed: false,
-        type: payment.packageType || 'SINGLE',
-        priceNgn: Number(payment.amountNgn || 1000),
-        durationDays: Number(payment.durationDays || 30),
-        durationLabel: payment.packageLabel || '30 Days Practice',
-        maxStudents: Number(payment.maxStudents || 1),
+        type: pinType,
+        priceNgn,
+        durationDays,
+        durationLabel,
+        maxStudents,
         usedCount: 0,
-        status: 'UNUSED',
+        status: 'SOLD',
+        isSold: true,
+        soldAt: nowIso,
+        soldSource: 'BANK_TRANSFER',
         deviceId: null,
         activatedByName: null,
         activatedByPhoneMasked: null,
@@ -1135,51 +1235,93 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         paymentStatus: 'PAID',
         paystackReference: null,
         buyerName: payment.studentName,
-        buyerPhoneMasked: payment.studentPhoneMasked || maskPhoneNumber(payment.studentPhone),
+        buyerPhoneMasked: phoneMasked,
+        buyerPhoneNormalized: phoneNormalized,
+        ...(payment.studentEmail ? { buyerEmail: payment.studentEmail } : {}),
         ...(payment.schoolId
           ? { schoolId: payment.schoolId, schoolName: payment.schoolName || payment.schoolId.toUpperCase() }
           : {}),
       };
 
-      const preparedBatchLog: PinGenerationBatchRecord = {
-        id: batchId,
-        kind: 'BANK_TRANSFER_APPROVAL',
-        exam: payment.exam,
-        batchName: `TRANSFER-${payment.id}`,
-        agentName: 'Access Bank Transfer',
-        quantity: 1,
-        priceNgn: Number(payment.amountNgn || 1000),
-        commissionPerPinNgn: 0,
-        durationDays: Number(payment.durationDays || 30),
-        durationLabel: payment.packageLabel || '30 Days Practice',
-        sampleCode: generatedPin,
-        createdAt: nowIso,
-        createdByEmail: session.email,
-      };
+      let issuedPin = fallbackPin;
+      let preparedPinDoc: Record<string, any> = fallbackPinDoc;
 
-      const updatedPayment: PendingPaymentRecord = {
-        ...payment,
-        status: 'APPROVED',
-        issuedPin: generatedPin,
-        reviewedByEmail: session.email,
-        reviewedAt: nowIso,
-        nexusDelivered: true,
-        emailDelivered: Boolean(payment.studentEmail),
-        updatedAt: nowIso,
+      const buildBatchAndPayment = (pinCodeValue: string) => {
+        const batchLog: PinGenerationBatchRecord = {
+          id: batchId,
+          kind: 'BANK_TRANSFER_APPROVAL',
+          exam: payment!.exam,
+          ...(approvedSubSector ? { sector: approvedSubSector } : {}),
+          batchName: `TRANSFER-${payment!.id}`,
+          agentName: 'Access Bank Transfer',
+          quantity: 1,
+          priceNgn,
+          commissionPerPinNgn: 0,
+          durationDays,
+          durationLabel,
+          sampleCode: pinCodeValue,
+          createdAt: nowIso,
+          createdByEmail: session.email,
+        };
+
+        const paymentOut: PendingPaymentRecord = {
+          ...payment!,
+          ...(approvedSubSector ? { subSector: approvedSubSector } : {}),
+          status: 'APPROVED',
+          issuedPin: pinCodeValue,
+          reviewedByEmail: session.email,
+          reviewedAt: nowIso,
+          nexusDelivered: true,
+          emailDelivered: Boolean(payment!.studentEmail),
+          updatedAt: nowIso,
+        };
+        return { batchLog, paymentOut };
       };
 
       try {
-        await db.collection(examCfg.pinsCollection).doc(generatedPin).set(preparedPinDoc);
-        await db.collection('pin_generation').doc(batchId).set(preparedBatchLog);
-        await db.collection('pending_payments').doc(paymentId).update({
-          status: 'APPROVED',
-          issuedPin: generatedPin,
-          reviewedByEmail: session.email,
-          reviewedAt: nowIso,
-          updatedAt: nowIso,
+        const txApprove = await db.runTransaction(async (tx: any) => {
+          const allocated = await allocateSectorPinInTx(tx, db, poolCandidateIds, {
+            pinsCollection: examCfg.pinsCollection,
+            pinPrefix: examCfg.pinPrefix,
+            alphabet: examCfg.alphabet,
+            pinType,
+            priceNgn,
+            durationDays,
+            durationLabel,
+            maxStudents,
+            sectorCanonical,
+            examField: payment!.exam,
+            subSector: approvedSubSector,
+            schoolId: payment!.schoolId || null,
+            schoolName: payment!.schoolName || null,
+            soldSource: 'BANK_TRANSFER',
+            paymentMethod: 'Bank Transfer',
+            orderReference: paymentId,
+            paystackReference: null,
+            flutterwaveReference: null,
+            userId: payment!.studentUid || null,
+            buyerName: payment!.studentName,
+            buyerPhoneMasked: phoneMasked,
+            buyerPhoneNormalized: phoneNormalized,
+            buyerEmail: payment!.studentEmail || session.email,
+            nowIso,
+          });
+          const { batchLog, paymentOut } = buildBatchAndPayment(allocated.pin);
+          tx.set(db.collection(examCfg.pinsCollection).doc(allocated.pin), allocated.pinDoc);
+          tx.set(db.collection('pin_generation').doc(batchId), batchLog);
+          tx.update(db.collection('pending_payments').doc(paymentId), {
+            status: 'APPROVED',
+            issuedPin: allocated.pin,
+            reviewedByEmail: session.email,
+            reviewedAt: nowIso,
+            updatedAt: nowIso,
+          });
+          return { pin: allocated.pin, pinDoc: allocated.pinDoc, batchLog, paymentOut };
         });
 
-        const delivery = await deliverPinToNexusAndEmail(db, updatedPayment, generatedPin);
+        issuedPin = txApprove.pin;
+        preparedPinDoc = txApprove.pinDoc;
+        const delivery = await deliverPinToNexusAndEmail(db, txApprove.paymentOut, issuedPin);
         await db
           .collection('pending_payments')
           .doc(paymentId)
@@ -1191,23 +1333,24 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
 
         return res.json({
           ok: true,
-          pin: generatedPin,
+          pin: issuedPin,
           payment: {
-            ...updatedPayment,
+            ...txApprove.paymentOut,
             nexusDelivered: delivery.nexusDelivered,
             emailDelivered: delivery.emailDelivered,
           },
         });
       } catch (fsErr: any) {
         if (isPermissionDeniedError(fsErr)) {
+          const { batchLog, paymentOut } = buildBatchAndPayment(issuedPin);
           return res.status(409).json({
             ok: false,
             code: 'NEEDS_CLIENT_ADMIN_SYNC',
             preparedApproval: {
               pinsCollection: examCfg.pinsCollection,
               pinDoc: preparedPinDoc,
-              batchLog: preparedBatchLog,
-              updatedPayment,
+              batchLog,
+              updatedPayment: paymentOut,
             },
             message: 'Sync Google Admin session to approve transfer and issue PIN.',
           });

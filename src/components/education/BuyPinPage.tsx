@@ -45,6 +45,7 @@ interface BuyPinPageProps {
   onActivatePinNow: (pin: string, name?: string, phone?: string) => void;
   onOpenNexusConnect?: () => void;
   defaultName?: string;
+  initialPackageId?: string;
 }
 
 type CheckoutViewState = 'form' | 'processing' | 'checking_network' | 'success' | 'cancelled' | 'failed';
@@ -118,8 +119,27 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
   onActivatePinNow,
   onOpenNexusConnect,
   defaultName = '',
+  initialPackageId,
 }) => {
   const isOnline = useOnlineStatus();
+
+  const resolvedInitialPkgId = React.useMemo(() => {
+    if (initialPackageId) return initialPackageId;
+    try {
+      return sessionStorage.getItem('efado_selected_buy_package_id') || '';
+    } catch {
+      return '';
+    }
+  }, [initialPackageId]);
+
+  React.useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem('efado_selected_buy_package_id');
+      } catch {}
+    }, 300);
+    return () => clearTimeout(t);
+  }, []);
 
   const [pricing, setPricing] = useState<JambPinPricingSettings>(() =>
     mergeJambPinPricing(DEFAULT_PIN_PRICING)
@@ -128,9 +148,15 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
   const [secretConfigured, setSecretConfigured] = useState<boolean>(true);
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
 
-  const [activeTab, setActiveTab] = useState<JambPinType>('SINGLE');
-  const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>('single_30d');
-  const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>('centre_10');
+  const [activeTab, setActiveTab] = useState<JambPinType>(
+    resolvedInitialPkgId.startsWith('centre_') ? 'CENTRE' : 'SINGLE'
+  );
+  const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>(
+    resolvedInitialPkgId && !resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'single_30d'
+  );
+  const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>(
+    resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'centre_10'
+  );
 
   const [buyerName, setBuyerName] = useState<string>(defaultName);
   const [buyerPhone, setBuyerPhone] = useState<string>(() => {
@@ -412,7 +438,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
             <div>
               <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-[#FDE047]" />
-                <span>BUY PIN NOW</span>
+                <span>BUY JAMB PIN NOW</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
                 EFADO JAMB CBT • Paystack • Bank Transfer • Scratch Card Voucher
@@ -426,7 +452,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black shadow-sm cursor-pointer"
           >
             <ListChecks className="w-4 h-4" />
-            <span>MY PINS</span>
+            <span>MY JAMB PINS</span>
           </button>
         </div>
       </header>
@@ -544,7 +570,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black cursor-pointer"
               >
                 <ListChecks className="w-4 h-4" />
-                <span>View in MY PINS</span>
+                <span>View in MY JAMB PINS</span>
               </button>
               <button
                 type="button"

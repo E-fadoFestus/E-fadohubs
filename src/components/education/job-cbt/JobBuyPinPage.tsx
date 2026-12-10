@@ -48,6 +48,7 @@ interface JobBuyPinPageProps {
   onActivatePinNow: (pin: string, name?: string, phone?: string) => void;
   onOpenNexusConnect?: () => void;
   defaultName?: string;
+  initialPackageId?: string;
 }
 
 type CheckoutViewState = 'form' | 'processing' | 'checking_network' | 'success' | 'cancelled' | 'failed';
@@ -120,8 +121,27 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
   onActivatePinNow,
   onOpenNexusConnect,
   defaultName = '',
+  initialPackageId,
 }) => {
   const isOnline = useOnlineStatus();
+
+  const resolvedInitialPkgId = React.useMemo(() => {
+    if (initialPackageId) return initialPackageId;
+    try {
+      return sessionStorage.getItem('efado_selected_buy_package_id') || '';
+    } catch {
+      return '';
+    }
+  }, [initialPackageId]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem('efado_selected_buy_package_id');
+      } catch {}
+    }, 300);
+    return () => clearTimeout(t);
+  }, []);
 
   const [pricing, setPricing] = useState<JobPinPricingSettings>(() =>
     mergeJobPinPricing(DEFAULT_JOB_PIN_PRICING)
@@ -130,9 +150,15 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
   const [secretConfigured, setSecretConfigured] = useState<boolean>(true);
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
 
-  const [activeTab, setActiveTab] = useState<JobPinType>('SINGLE');
-  const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>('single_30d');
-  const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>('centre_10');
+  const [activeTab, setActiveTab] = useState<JobPinType>(
+    resolvedInitialPkgId.startsWith('centre_') ? 'CENTRE' : 'SINGLE'
+  );
+  const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>(
+    resolvedInitialPkgId && !resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'single_30d'
+  );
+  const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>(
+    resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'centre_10'
+  );
 
   const [buyerName, setBuyerName] = useState<string>(defaultName);
   const [buyerPhone, setBuyerPhone] = useState<string>(() => {
@@ -421,7 +447,7 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
             <div>
               <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-[#FDE047]" />
-                <span>BUY JOB INTERVIEW PIN NOW</span>
+                <span>BUY JOB INTERVIEW &amp; CBT PIN NOW</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
                 EFADO JOB INTERVIEW CBT • Paystack • Bank Transfer • Scratch Card Voucher

@@ -264,12 +264,14 @@ export const JobMyPinsPage: React.FC<JobMyPinsPageProps> = ({
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-black uppercase ${
                         item.status === 'ACTIVE'
                           ? 'bg-emerald-100 text-emerald-800'
-                          : item.status === 'UNUSED'
-                            ? 'bg-amber-100 text-amber-900'
-                            : 'bg-slate-200 text-slate-700'
+                          : item.status === 'SOLD'
+                            ? 'bg-indigo-100 text-indigo-900'
+                            : item.status === 'UNUSED'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-slate-200 text-slate-700'
                       }`}
                     >
-                      {item.status}
+                      {item.status === 'SOLD' ? 'SOLD — READY TO ACTIVATE' : item.status}
                     </span>
                   </div>
                   <p className="text-xs font-bold text-slate-700">

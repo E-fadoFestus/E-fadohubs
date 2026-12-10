@@ -187,7 +187,7 @@ export function readLocalPostUtmePinActivation(
         return null;
       }
       const detected = detectSubSectorFromActivation(parsed);
-      if (detected && detected !== subSector) {
+      if (detected !== subSector && !(subSector === 'POSTUTME_UNI' && !detected)) {
         return null;
       }
       return parsed;

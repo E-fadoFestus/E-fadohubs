@@ -1071,7 +1071,7 @@ export const ExamSimulator: React.FC<{
                       onClick={() => setShowBuyPinModal(true)}
                       className="px-2.5 py-1 rounded-lg bg-amber-700 text-white text-[11px] font-black cursor-pointer"
                     >
-                      BUY NEW PIN
+                      BUY JAMB PIN
                     </button>
                   </div>
                 )}
@@ -1097,7 +1097,7 @@ export const ExamSimulator: React.FC<{
                     onClick={() => setShowBuyPinModal(true)}
                     className="py-2.5 px-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black cursor-pointer"
                   >
-                    BUY NEW PIN
+                    BUY JAMB PIN
                   </button>
                 </div>
               </div>
@@ -1257,7 +1257,7 @@ export const ExamSimulator: React.FC<{
                   }}
                   className="w-full py-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] font-black text-sm cursor-pointer"
                 >
-                  BUY NEW PIN
+                  BUY JAMB PIN
                 </button>
                 <button
                   type="button"
@@ -2885,7 +2885,7 @@ export const ExamSimulator: React.FC<{
                   }}
                   className="w-full py-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] font-black text-sm cursor-pointer"
                 >
-                  BUY NEW PIN
+                  BUY JAMB PIN
                 </button>
                 <button
                   type="button"

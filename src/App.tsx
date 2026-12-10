@@ -68,7 +68,7 @@ import { PostUtmeAdminPinGeneratorPage } from './components/education/post-utme/
 import { PostUtmeBuyPinPage } from './components/education/post-utme/PostUtmeBuyPinPage';
 import { PostUtmeMyPinsPage } from './components/education/post-utme/PostUtmeMyPinsPage';
 import { PostUtmeEnterPinModal } from './components/education/post-utme/PostUtmePinModals';
-import type { PostUtmeAdminControlSection } from './constants/postUtmePinConfig';
+import type { PostUtmeAdminControlSection, PostUtmeSubSector } from './constants/postUtmePinConfig';
 import { JobBuyPinPage } from './components/education/job-cbt/JobBuyPinPage';
 import { JobMyPinsPage } from './components/education/job-cbt/JobMyPinsPage';
 import { JobEnterPinModal } from './components/education/job-cbt/JobPinModals';
@@ -777,6 +777,15 @@ function AppContent() {
     shortName: string;
     fullName: string;
   } | null>(null);
+  const [postUtmeBuyPinSubSector, setPostUtmeBuyPinSubSector] = useState<PostUtmeSubSector>(() => {
+    try {
+      return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+        ? 'POSTUTME_POLY'
+        : 'POSTUTME_UNI';
+    } catch {
+      return 'POSTUTME_UNI';
+    }
+  });
   const [showPostUtmeMyPinsPage, setShowPostUtmeMyPinsPage] = useState<boolean>(() => {
     try {
       return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/post-utme/my-pins';
@@ -791,6 +800,7 @@ function AppContent() {
     name: string;
     phone: string;
     schoolScope?: { id: string; shortName: string; fullName: string } | null;
+    subSector?: PostUtmeSubSector;
   }>({ isOpen: false, pin: '', name: '', phone: '', schoolScope: null });
 
   const [showJobBuyPinPage, setShowJobBuyPinPage] = useState<boolean>(() => {
@@ -3608,6 +3618,7 @@ function AppContent() {
         <PostUtmeBuyPinPage
           initialPackageId={postUtmeBuyPinPkgId}
           schoolScope={postUtmeBuyPinSchool}
+          subSector={postUtmeBuyPinSubSector}
           onBack={() => {
             setShowPostUtmeBuyPinPage(false);
             setShowEducationHub(false);
@@ -3620,12 +3631,19 @@ function AppContent() {
             navigate('/post-utme/my-pins');
           }}
           onActivatePinNow={(pin, name, phone, schoolScopeArg) => {
+            const resolvedSub: PostUtmeSubSector =
+              String(pin || '').toUpperCase().startsWith('EFADO-PUTME-POLY-')
+                ? 'POSTUTME_POLY'
+                : String(pin || '').toUpperCase().startsWith('EFADO-PUTME-UNI-')
+                  ? 'POSTUTME_UNI'
+                  : postUtmeBuyPinSubSector;
             setPostUtmeActivateModalState({
               isOpen: true,
               pin,
               name: name || '',
               phone: phone || '',
               schoolScope: schoolScopeArg ?? postUtmeBuyPinSchool,
+              subSector: resolvedSub,
             });
           }}
           onOpenNexusConnect={() => {
@@ -3651,6 +3669,7 @@ function AppContent() {
           initialName={postUtmeActivateModalState.name}
           initialPhone={postUtmeActivateModalState.phone}
           schoolScope={postUtmeActivateModalState.schoolScope ?? postUtmeBuyPinSchool}
+          subSector={postUtmeActivateModalState.subSector || postUtmeBuyPinSubSector}
         />
       </>
     );
@@ -3671,11 +3690,18 @@ function AppContent() {
             navigate('/post-utme/buy-pin');
           }}
           onActivatePinNow={(pin, name, phone) => {
+            const resolvedSub: PostUtmeSubSector =
+              String(pin || '').toUpperCase().startsWith('EFADO-PUTME-POLY-')
+                ? 'POSTUTME_POLY'
+                : String(pin || '').toUpperCase().startsWith('EFADO-PUTME-UNI-')
+                  ? 'POSTUTME_UNI'
+                  : postUtmeBuyPinSubSector;
             setPostUtmeActivateModalState({
               isOpen: true,
               pin,
               name: name || '',
               phone: phone || '',
+              subSector: resolvedSub,
             });
           }}
           initialPhone={postUtmeMyPinsPrefillPhone}
@@ -3698,6 +3724,7 @@ function AppContent() {
           initialPin={postUtmeActivateModalState.pin}
           initialName={postUtmeActivateModalState.name}
           initialPhone={postUtmeActivateModalState.phone}
+          subSector={postUtmeActivateModalState.subSector || postUtmeBuyPinSubSector}
         />
       </>
     );
@@ -3874,10 +3901,30 @@ function AppContent() {
           setPostUtmeAdminRouteSection('pin-generator');
           navigate('/post-utme-admin/pin-generator');
         }}
-        onOpenPostUtmeBuyPinPage={(pkgId, schoolScope) => {
+        onOpenPostUtmeBuyPinPage={(pkgId, schoolScope, subSector) => {
+          const nextSub: PostUtmeSubSector =
+            subSector === 'POSTUTME_POLY'
+              ? 'POSTUTME_POLY'
+              : subSector === 'POSTUTME_UNI'
+                ? 'POSTUTME_UNI'
+                : (() => {
+                    try {
+                      return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+                        ? 'POSTUTME_POLY'
+                        : 'POSTUTME_UNI';
+                    } catch {
+                      return 'POSTUTME_UNI';
+                    }
+                  })();
           setShowEducationHub(false);
           setPostUtmeBuyPinPkgId(pkgId);
           setPostUtmeBuyPinSchool(schoolScope ?? null);
+          setPostUtmeBuyPinSubSector(nextSub);
+          try {
+            sessionStorage.setItem('efado_post_utme_buy_sub_sector', nextSub);
+          } catch {
+            // Ignore storage restrictions
+          }
           setShowPostUtmeBuyPinPage(true);
           navigate('/post-utme/buy-pin');
         }}
@@ -4993,10 +5040,30 @@ function AppContent() {
                   setPostUtmeAdminRouteSection('pin-generator');
                   navigate('/post-utme-admin/pin-generator');
                 }}
-                onOpenPostUtmeBuyPinPage={(pkgId, schoolScope) => {
+                onOpenPostUtmeBuyPinPage={(pkgId, schoolScope, subSector) => {
+                  const nextSub: PostUtmeSubSector =
+                    subSector === 'POSTUTME_POLY'
+                      ? 'POSTUTME_POLY'
+                      : subSector === 'POSTUTME_UNI'
+                        ? 'POSTUTME_UNI'
+                        : (() => {
+                            try {
+                              return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+                                ? 'POSTUTME_POLY'
+                                : 'POSTUTME_UNI';
+                            } catch {
+                              return 'POSTUTME_UNI';
+                            }
+                          })();
                   setShowEducationHub(false);
                   setPostUtmeBuyPinPkgId(pkgId);
                   setPostUtmeBuyPinSchool(schoolScope ?? null);
+                  setPostUtmeBuyPinSubSector(nextSub);
+                  try {
+                    sessionStorage.setItem('efado_post_utme_buy_sub_sector', nextSub);
+                  } catch {
+                    // Ignore storage restrictions
+                  }
                   setShowPostUtmeBuyPinPage(true);
                   navigate('/post-utme/buy-pin');
                 }}

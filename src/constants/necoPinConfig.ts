@@ -1,5 +1,5 @@
 export type NecoPinType = 'SINGLE' | 'CENTRE';
-export type NecoPinStatus = 'UNUSED' | 'ACTIVE' | 'EXPIRED' | 'BLOCKED';
+export type NecoPinStatus = 'UNUSED' | 'ACTIVE' | 'SOLD' | 'EXPIRED' | 'BLOCKED';
 
 export interface NecoSinglePinPackage {
   id: string;
@@ -114,7 +114,10 @@ export interface NecoPinRecord {
   expiresAt: string | null;
   createdAt: string;
   createdByEmail: string;
-  source?: 'ADMIN' | 'PAYSTACK';
+  source?: 'ADMIN' | 'PAYSTACK' | 'FLUTTERWAVE' | 'SQUAD' | 'BANK_TRANSFER' | 'VOUCHER';
+  isSold?: boolean;
+  soldAt?: string | null;
+  soldSource?: string | null;
   paymentStatus?: 'ADMIN_BATCH' | 'PAID' | 'UNPAID';
   paymentMethod?: string;
   paystackReference?: string | null;

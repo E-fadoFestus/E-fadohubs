@@ -170,6 +170,7 @@ export interface VoucherRecord {
 export interface PendingPaymentRecord {
   id: string;
   exam: ExamPaymentType;
+  subSector?: 'POSTUTME_UNI' | 'POSTUTME_POLY' | null;
   packageId: string;
   packageType: 'SINGLE' | 'CENTRE';
   packageLabel: string;

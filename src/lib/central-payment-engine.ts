@@ -4,6 +4,11 @@ import { verifyPaystackPayment, verifyPaystackSignature } from './paystack.js';
 import { acquireInFlightLock, maskPhoneNumber, releaseInFlightLock } from './wallet-security.js';
 import { sendAutoPinNotifications } from './auto-pin-delivery.js';
 import {
+  allocateSectorPinInTx,
+  findAdminPoolCandidateIds,
+  type CanonicalPoolSector,
+} from './admin-pin-pool.js';
+import {
   DEFAULT_PIN_PRICING,
   JAMB_PIN_ALPHABET,
   findPinPackageById,
@@ -822,18 +827,24 @@ function classifyExamSector(
   meta: Record<string, any>
 ): { exam: ExamPaymentType; subSector?: 'POSTUTME_UNI' | 'POSTUTME_POLY' } | null {
   if (ctx.sectorOrder) {
-    const sub = String(ctx.sectorOrder.data?.subSector || '').toUpperCase();
+    const sub = String(ctx.sectorOrder.data?.subSector || meta.subSector || '').toUpperCase();
     return {
       exam: ctx.sectorOrder.exam,
-      subSector: sub === 'POSTUTME_POLY' ? 'POSTUTME_POLY' : undefined,
+      subSector:
+        ctx.sectorOrder.exam === 'POST_UTME'
+          ? sub === 'POSTUTME_POLY'
+            ? 'POSTUTME_POLY'
+            : 'POSTUTME_UNI'
+          : undefined,
     };
   }
   const rawExam = String(
-    ctx.autoPinOrder?.exam ||
+    ctx.autoPinOrder?.subSector ||
+      ctx.autoPinOrder?.exam ||
       ctx.autoPinOrder?.sector ||
+      meta.subSector ||
       meta.sector ||
       meta.exam ||
-      meta.subSector ||
       ''
   )
     .trim()
@@ -853,7 +864,9 @@ function classifyExamSector(
   if (upper.startsWith('EFADO-JAMB-')) return { exam: 'JAMB' };
   if (upper.startsWith('EFADO-WAEC-')) return { exam: 'WAEC' };
   if (upper.startsWith('EFADO-NECO-')) return { exam: 'NECO' };
-  if (upper.startsWith('EFADO-PUTME-')) return { exam: 'POST_UTME' };
+  if (upper.startsWith('EFADO-PUTME-') || upper.startsWith('EFADO-POSTUTME-') || upper.startsWith('EFADO-PUTM-')) {
+    return { exam: 'POST_UTME', subSector: 'POSTUTME_UNI' };
+  }
   if (upper.startsWith('EFADO-JOB-')) return { exam: 'JOB' };
 
   return null;
@@ -1683,12 +1696,39 @@ export async function centralPaymentAndAccessEngine(
 
       const phoneMasked = existingOrd?.buyerPhoneMasked || maskPhoneNumber(buyerPhone || '08000000000');
       const phoneNormalized = buyerPhone ? normalizeNigerianPhoneDigits(buyerPhone) : null;
-      const canonicalSectorLabel =
-        sectorInfo.subSector === 'POSTUTME_POLY'
+      const resolvedSubSector: 'POSTUTME_UNI' | 'POSTUTME_POLY' | undefined =
+        sectorInfo.exam === 'POST_UTME'
+          ? sectorInfo.subSector === 'POSTUTME_POLY'
+            ? 'POSTUTME_POLY'
+            : 'POSTUTME_UNI'
+          : undefined;
+      const canonicalSectorLabel: CanonicalPoolSector =
+        resolvedSubSector === 'POSTUTME_POLY'
           ? 'POSTUTME_POLY'
-          : sectorInfo.exam === 'POST_UTME'
+          : resolvedSubSector === 'POSTUTME_UNI'
             ? 'POSTUTME_UNI'
-            : sectorInfo.exam;
+            : (sectorInfo.exam as CanonicalPoolSector);
+      const schoolId =
+        String(existingOrd?.schoolId || mergedMeta.schoolId || '').trim().toLowerCase() || null;
+      const schoolName =
+        String(existingOrd?.schoolName || mergedMeta.schoolName || '').trim() || null;
+      const isPaystackGwOrderRef = verified.gateway === 'paystack' && isPaystackOrderRef;
+      const pinSource: 'PAYSTACK' | 'FLUTTERWAVE' | 'SQUAD' =
+        verified.gateway === 'flutterwave'
+          ? 'FLUTTERWAVE'
+          : verified.gateway === 'squad'
+            ? 'SQUAD'
+            : 'PAYSTACK';
+
+      const poolCandidateIds = await findAdminPoolCandidateIds(db, {
+        pinsCollection: cfg.pinsCollection,
+        pinType: resolvedPkg.type,
+        priceNgn: resolvedPkg.priceNgn,
+        durationDays: resolvedPkg.durationDays,
+        maxStudents: resolvedPkg.maxStudents,
+        subSector: resolvedSubSector,
+        schoolId,
+      });
 
       const txRes = await db.runTransaction(async (tx: any) => {
         const [fSnap, oSnap] = await Promise.all([
@@ -1704,24 +1744,46 @@ export async function centralPaymentAndAccessEngine(
           return { already: true, pin: String(curOrd.pin), order: curOrd };
         }
 
-        let issuedPin = '';
-        for (let i = 0; i < 10; i++) {
-          const cand = generatePinCode(pinPrefix, cfg.alphabet);
-          const pSnap = await tx.get(db.collection(cfg.pinsCollection).doc(cand));
-          if (!docExists(pSnap)) {
-            issuedPin = cand;
-            break;
-          }
-        }
-        if (!issuedPin) throw new Error('Could not allocate unique Exam PIN.');
+        const allocated = await allocateSectorPinInTx(tx, db, poolCandidateIds, {
+          pinsCollection: cfg.pinsCollection,
+          pinPrefix,
+          alphabet: cfg.alphabet,
+          pinType: resolvedPkg.type,
+          priceNgn: resolvedPkg.priceNgn,
+          durationDays: resolvedPkg.durationDays,
+          durationLabel: resolvedPkg.durationLabel,
+          maxStudents: resolvedPkg.maxStudents,
+          sectorCanonical: canonicalSectorLabel,
+          examField: sectorInfo.exam,
+          subSector: resolvedSubSector,
+          schoolId,
+          schoolName,
+          soldSource: pinSource,
+          paymentMethod: verified!.channel || verified!.gateway.toUpperCase(),
+          orderReference: reference,
+          paystackReference: isPaystackGwOrderRef ? reference : null,
+          flutterwaveReference: !isPaystackGwOrderRef ? reference : null,
+          userId: userId || null,
+          buyerName,
+          buyerPhoneMasked: phoneMasked,
+          buyerPhoneNormalized: phoneNormalized,
+          buyerEmail: buyerEmail || 'buyer@e-fado.com',
+          nowIso,
+        });
+        const issuedPin = allocated.pin;
 
         const completedOrder = {
           reference,
           pin: issuedPin,
           exam: sectorInfo.exam,
           sector: canonicalSectorLabel,
-          sectorLabel: cfg.label,
-          subSector: sectorInfo.subSector || null,
+          sectorLabel:
+            resolvedSubSector === 'POSTUTME_POLY'
+              ? 'Post-UTME Polytechnic'
+              : resolvedSubSector === 'POSTUTME_UNI'
+                ? 'Post-UTME University'
+                : cfg.label,
+          subSector: resolvedSubSector || null,
           type: resolvedPkg.type,
           packageId: resolvedPkg.id,
           amountNgn: resolvedPkg.priceNgn,
@@ -1741,47 +1803,7 @@ export async function centralPaymentAndAccessEngine(
           createdAt: curOrd?.createdAt || nowIso,
           paidAt: verified!.paidAt || nowIso,
           updatedAt: nowIso,
-        };
-
-        const isPaystackGwOrderRef = verified!.gateway === 'paystack' && isPaystackOrderRef;
-        const pinSource =
-          verified!.gateway === 'flutterwave'
-            ? 'FLUTTERWAVE'
-            : verified!.gateway === 'squad'
-              ? 'SQUAD'
-              : 'PAYSTACK';
-
-        const pinDoc = {
-          pin: issuedPin,
-          pinCode: issuedPin,
-          sector: canonicalSectorLabel,
-          exam: sectorInfo.exam,
-          isUsed: false,
-          type: resolvedPkg.type,
-          priceNgn: resolvedPkg.priceNgn,
-          durationDays: resolvedPkg.durationDays,
-          durationLabel: resolvedPkg.durationLabel,
-          maxStudents: resolvedPkg.maxStudents,
-          usedCount: 0,
-          status: 'UNUSED',
-          deviceId: null,
-          activatedByName: null,
-          activatedByPhoneMasked: null,
-          activatedAt: null,
-          expiresAt: null,
-          createdAt: nowIso,
-          createdByEmail: buyerEmail || `${verified!.gateway}@e-fado.com`,
-          source: pinSource,
-          paymentStatus: 'PAID',
-          paymentMethod: verified!.channel || verified!.gateway.toUpperCase(),
-          paystackReference: isPaystackGwOrderRef ? reference : null,
-          flutterwaveReference: !isPaystackGwOrderRef ? reference : null,
-          orderReference: reference,
-          userId: userId || null,
-          buyerName,
-          buyerPhoneMasked: phoneMasked,
-          buyerPhoneNormalized: phoneNormalized,
-          buyerEmail: buyerEmail || 'buyer@e-fado.com',
+          ...(schoolId ? { schoolId, schoolName } : {}),
         };
 
         // Write fulfillment + ORDER before PIN so Firestore getAfter() rule passes
@@ -1794,6 +1816,7 @@ export async function centralPaymentAndAccessEngine(
             productType: 'EXAM_PIN',
             exam: sectorInfo.exam,
             sector: canonicalSectorLabel,
+            subSector: resolvedSubSector || null,
             pin: issuedPin,
             amount: resolvedPkg.priceNgn,
             currency: 'NGN',
@@ -1810,7 +1833,7 @@ export async function centralPaymentAndAccessEngine(
         if (shouldWriteSectorOrder || shouldWriteAutoOrder) {
           tx.set(orderDocRef, completedOrder, { merge: true });
         }
-        tx.set(db.collection(cfg.pinsCollection).doc(issuedPin), pinDoc);
+        tx.set(db.collection(cfg.pinsCollection).doc(issuedPin), allocated.pinDoc);
 
         return { already: false, pin: issuedPin, order: completedOrder };
       });
@@ -1845,7 +1868,12 @@ export async function centralPaymentAndAccessEngine(
       }
 
       const notif = await sendAutoPinNotifications(db, {
-        sectorLabel: cfg.label,
+        sectorLabel:
+          resolvedSubSector === 'POSTUTME_POLY'
+            ? 'Post-UTME Polytechnic'
+            : resolvedSubSector === 'POSTUTME_UNI'
+              ? 'Post-UTME University'
+              : cfg.label,
         exam: sectorInfo.exam,
         pin: txRes.pin,
         packageLabel: resolvedPkg.durationLabel,

@@ -154,7 +154,7 @@ export const MyPinsPage: React.FC<MyPinsPageProps> = ({
             <div>
               <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-[#FDE047]" />
-                <span>MY PINS (/my-pins)</span>
+                <span>MY JAMB PINS (/my-pins)</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
                 View, Copy, and Activate your purchased EFADO JAMB CBT PINs
@@ -168,7 +168,7 @@ export const MyPinsPage: React.FC<MyPinsPageProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black shadow-sm cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4" />
-            <span>BUY PIN NOW</span>
+            <span>BUY JAMB PIN NOW</span>
           </button>
         </div>
       </header>
@@ -260,17 +260,25 @@ export const MyPinsPage: React.FC<MyPinsPageProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs sm:text-sm font-black cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4 text-[#FDE047]" />
-                <span>BUY PIN NOW</span>
+                <span>BUY JAMB PIN NOW</span>
               </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3">
               {pins.map((item) => {
                 const statusLabel =
-                  item.status === 'ACTIVE' ? 'Active' : item.status === 'EXPIRED' ? 'Expired' : 'Unused';
+                  item.status === 'ACTIVE'
+                    ? 'Active'
+                    : item.status === 'SOLD'
+                    ? 'Sold — Ready to Activate'
+                    : item.status === 'EXPIRED'
+                    ? 'Expired'
+                    : 'Unused';
                 const statusStyle =
                   item.status === 'ACTIVE'
                     ? 'bg-sky-100 text-sky-900 border-sky-200'
+                    : item.status === 'SOLD'
+                    ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
                     : item.status === 'EXPIRED'
                     ? 'bg-rose-100 text-rose-800 border-rose-200'
                     : 'bg-emerald-100 text-emerald-800 border-emerald-200';

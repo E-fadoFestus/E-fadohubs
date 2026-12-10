@@ -84,8 +84,13 @@ export interface PostUtmeHubPageProps {
   user: UserProfile;
   onClose: () => void;
   initialGroupFilter?: 'ALL' | PostUtmeInstitutionGroup;
+  initialSubSector?: PostUtmeSubSector;
   onOpenPostUtmeAdminPinGenerator?: () => void;
-  onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: PostUtmeSchoolScope | null) => void;
+  onOpenPostUtmeBuyPinPage?: (
+    pkgId?: string,
+    schoolScope?: PostUtmeSchoolScope | null,
+    subSector?: PostUtmeSubSector
+  ) => void;
   onOpenPostUtmeMyPinsPage?: () => void;
   onOpenNexusIntegration?: (
     subpage: NexusSubPageId,
@@ -125,6 +130,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   user,
   onClose,
   initialGroupFilter = 'ALL',
+  initialSubSector,
   onOpenPostUtmeAdminPinGenerator,
   onOpenPostUtmeBuyPinPage,
   onOpenPostUtmeMyPinsPage,
@@ -141,7 +147,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   const [isSyncingVault, setIsSyncingVault] = useState(false);
 
   const defaultSubSector: PostUtmeSubSector =
-    initialGroupFilter === 'POLYTECHNIC' ? 'POSTUTME_POLY' : 'POSTUTME_UNI';
+    initialSubSector || (initialGroupFilter === 'POLYTECHNIC' ? 'POSTUTME_POLY' : 'POSTUTME_UNI');
 
   const [pinEval, setPinEval] = useState(() => evaluatePostUtmePinLicense(defaultSubSector));
   const [freeTestsRemaining, setFreeTestsRemaining] = useState(() =>
@@ -179,7 +185,11 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   const activeSubSector: PostUtmeSubSector =
     selectedSchool.group === 'POLYTECHNIC' || initialGroupFilter === 'POLYTECHNIC'
       ? 'POSTUTME_POLY'
-      : 'POSTUTME_UNI';
+      : initialSubSector || 'POSTUTME_UNI';
+  const buySubSectorPinLabel =
+    activeSubSector === 'POSTUTME_POLY'
+      ? 'Buy Post UTME Polytechnic PIN'
+      : 'Buy Post UTME University PIN';
 
   const [selectedCourseId, setSelectedCourseId] = useState<string>(selectedSchool.courses[0].id);
 
@@ -191,6 +201,9 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
   useEffect(() => {
     setPinEval(evaluatePostUtmePinLicense(activeSubSector));
+    try {
+      sessionStorage.setItem('efado_post_utme_buy_sub_sector', activeSubSector);
+    } catch {}
   }, [activeSubSector]);
 
   const selectedCourse: PostUtmeCourse = useMemo(
@@ -248,24 +261,30 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
   }, [activeSubSector]);
 
   const handleOpenBuyPin = useCallback(
-    (pkgId?: string, schoolScope: PostUtmeSchoolScope | null = null) => {
-      if (onOpenPostUtmeBuyPinPage) {
-        onOpenPostUtmeBuyPinPage(pkgId, schoolScope);
-      } else {
-        try {
-          if (schoolScope) {
-            sessionStorage.setItem('efado_post_utme_buy_school_scope', JSON.stringify(schoolScope));
-          } else {
-            sessionStorage.removeItem('efado_post_utme_buy_school_scope');
-          }
-        } catch {
-          // ignore
+    (
+      pkgId?: string,
+      schoolScope: PostUtmeSchoolScope | null = null,
+      subSectorOverride?: PostUtmeSubSector
+    ) => {
+      const targetSubSector: PostUtmeSubSector = subSectorOverride || activeSubSector;
+      try {
+        sessionStorage.setItem('efado_post_utme_buy_sub_sector', targetSubSector);
+        if (schoolScope) {
+          sessionStorage.setItem('efado_post_utme_buy_school_scope', JSON.stringify(schoolScope));
+        } else {
+          sessionStorage.removeItem('efado_post_utme_buy_school_scope');
         }
+      } catch {
+        // ignore
+      }
+      if (onOpenPostUtmeBuyPinPage) {
+        onOpenPostUtmeBuyPinPage(pkgId, schoolScope, targetSubSector);
+      } else {
         window.history.pushState({}, '', '/post-utme/buy-pin');
         window.dispatchEvent(new PopStateEvent('popstate'));
       }
     },
-    [onOpenPostUtmeBuyPinPage]
+    [onOpenPostUtmeBuyPinPage, activeSubSector]
   );
 
   const handleOpenMyPins = useCallback(() => {
@@ -297,12 +316,13 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           body: JSON.stringify({
             pin: pinEval.activation!.pin,
             deviceId: pinEval.activation!.deviceId,
+            subSector: activeSubSector,
           }),
         });
         if (!active) return;
         const data = await resp.json().catch(() => ({}));
         if (resp.status === 403 && !data?.expired) {
-          clearLocalPostUtmePinActivation();
+          clearLocalPostUtmePinActivation(activeSubSector);
           refreshPinState();
           setNotice(data?.message || 'This Post-UTME PIN is already used on another device.');
         } else if (data?.expired) {
@@ -315,7 +335,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
     return () => {
       active = false;
     };
-  }, [isOnline, pinEval.hasActivation, pinEval.activation, refreshPinState]);
+  }, [isOnline, pinEval.hasActivation, pinEval.activation, refreshPinState, activeSubSector]);
 
   const handleSyncVaultNow = useCallback(async () => {
     setIsSyncingVault(true);
@@ -617,7 +637,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#E4ECF4] hover:bg-white text-[#1E3A5F] text-xs sm:text-sm font-extrabold shadow-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                   >
                     <CreditCard className="w-4 h-4 text-[#1E3A5F]" />
-                    <span>Buy PIN now</span>
+                    <span>{buySubSectorPinLabel}</span>
                   </button>
 
                   <button
@@ -944,7 +964,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
             >
               <ShoppingCart className="w-6 h-6 text-amber-100 shrink-0" />
               <div>
-                <p className="text-sm font-extrabold leading-tight">Buy PIN</p>
+                <p className="text-sm font-extrabold leading-tight">{buySubSectorPinLabel}</p>
                 <p className="text-[11px] font-medium text-amber-50">
                   Purchase CBT exam PIN securely
                 </p>
@@ -1058,7 +1078,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                     className="px-3.5 py-2 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#022C22] text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <ShoppingCart className="w-3.5 h-3.5" />
-                    <span>BUY NEW PIN</span>
+                    <span>{buySubSectorPinLabel.toUpperCase()}</span>
                   </button>
                   <button
                     type="button"
@@ -1115,7 +1135,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                   className="flex-1 min-w-[160px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#FDE047] to-[#FACC15] hover:brightness-95 text-[#022C22] text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  <span>BUY POST-UTME PIN</span>
+                  <span>{buySubSectorPinLabel.toUpperCase()}</span>
                 </button>
                 <button
                   type="button"
@@ -1313,7 +1333,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
               className="py-3 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#022C22] text-sm font-black flex items-center justify-center gap-2 shadow-xs cursor-pointer"
             >
               <ShoppingCart className="w-4 h-4" />
-              <span>Buy PIN for Full Access</span>
+              <span>{buySubSectorPinLabel}</span>
             </button>
 
             <button
@@ -1669,7 +1689,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#FDE047] hover:bg-[#FACC15] text-[#022C22] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4 shrink-0" />
-            <span>Buy PIN</span>
+            <span>{activeSubSector === 'POSTUTME_POLY' ? 'Buy Poly PIN' : 'Buy Uni PIN'}</span>
           </button>
 
           <button

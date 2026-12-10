@@ -34,6 +34,7 @@ import {
   getOrCreatePostUtmeDeviceId,
   saveLocalPostUtmePinActivation,
   saveSchoolPostUtmePinActivation,
+  type PostUtmeSubSector,
 } from '../../../utils/postUtmePinActivation';
 import type { PostUtmeSchoolScope } from './PostUtmePinModals';
 import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
@@ -53,6 +54,7 @@ interface PostUtmeBuyPinPageProps {
   defaultName?: string;
   initialPackageId?: string;
   schoolScope?: PostUtmeSchoolScope | null;
+  subSector?: PostUtmeSubSector;
 }
 
 type CheckoutViewState = 'form' | 'processing' | 'checking_network' | 'success' | 'cancelled' | 'failed';
@@ -127,6 +129,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
   defaultName = '',
   initialPackageId,
   schoolScope: schoolScopeProp = null,
+  subSector: subSectorProp,
 }) => {
   const schoolScope = useMemo<PostUtmeSchoolScope | null>(() => {
     if (schoolScopeProp) return schoolScopeProp;
@@ -137,6 +140,39 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
       return null;
     }
   }, [schoolScopeProp]);
+
+  const activeSubSector = useMemo<PostUtmeSubSector>(() => {
+    if (subSectorProp === 'POSTUTME_POLY' || subSectorProp === 'POSTUTME_UNI') {
+      return subSectorProp;
+    }
+    try {
+      const stored = sessionStorage.getItem('efado_post_utme_buy_sub_sector');
+      if (stored === 'POSTUTME_POLY' || stored === 'POSTUTME_UNI') return stored;
+    } catch {}
+    return 'POSTUTME_UNI';
+  }, [subSectorProp]);
+
+  const subSectorDisplayTitle =
+    activeSubSector === 'POSTUTME_POLY' ? 'POST UTME POLYTECHNIC' : 'POST UTME UNIVERSITY';
+
+  const resolvedInitialPkgId = useMemo(() => {
+    if (initialPackageId) return initialPackageId;
+    try {
+      return sessionStorage.getItem('efado_selected_buy_package_id') || '';
+    } catch {
+      return '';
+    }
+  }, [initialPackageId]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem('efado_selected_buy_package_id');
+      } catch {}
+    }, 300);
+    return () => clearTimeout(t);
+  }, []);
+
   const isOnline = useOnlineStatus();
 
   const [pricing, setPricing] = useState<PostUtmePinPricingSettings>(() =>
@@ -147,13 +183,13 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
 
   const [activeTab, setActiveTab] = useState<PostUtmePinType>(
-    initialPackageId?.startsWith('centre_') ? 'CENTRE' : 'SINGLE'
+    resolvedInitialPkgId.startsWith('centre_') ? 'CENTRE' : 'SINGLE'
   );
   const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>(
-    initialPackageId && !initialPackageId.startsWith('centre_') ? initialPackageId : 'bundle_30d'
+    resolvedInitialPkgId && !resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'bundle_30d'
   );
   const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>(
-    initialPackageId?.startsWith('centre_') ? initialPackageId : 'centre_10'
+    resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'centre_10'
   );
 
   const [buyerName, setBuyerName] = useState<string>(defaultName);
@@ -344,6 +380,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
           name: cleanName,
           phone: cleanPhone,
           email: cleanEmail,
+          subSector: activeSubSector,
           ...(schoolScope
             ? { schoolId: schoolScope.id, schoolName: schoolScope.shortName }
             : {}),
@@ -378,7 +415,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
       trackPendingPaymentReference(ref, {
         gateway: 'paystack',
         productType: 'EXAM_PIN',
-        sector: 'POST_UTME',
+        sector: activeSubSector,
         buyerPhone: cleanPhone,
         buyerEmail: cleanEmail,
       });
@@ -447,10 +484,10 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
             <div>
               <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-[#FDE047]" />
-                <span>BUY POST-UTME PIN NOW</span>
+                <span>BUY {subSectorDisplayTitle} PIN NOW</span>
               </h1>
               <p className="text-[11px] sm:text-xs text-emerald-100 font-semibold">
-                EFADO POST UTME / Screening CBT &amp; UTME Bundles • Instant Live Paystack Delivery
+                EFADO {subSectorDisplayTitle} CBT • Instant Live Paystack Delivery
               </p>
             </div>
           </div>
@@ -639,7 +676,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
               <ManualVerifyPaymentBar
                 variant="checkout"
                 productType="EXAM_PIN"
-                sector="POST_UTME"
+                sector={activeSubSector}
                 defaultReference={activeReference || pendingRecovery?.reference || ''}
                 phone={buyerPhone.trim() || undefined}
                 email={buyerEmail.trim() || undefined}
@@ -699,7 +736,7 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
               <ManualVerifyPaymentBar
                 variant="checkout"
                 productType="EXAM_PIN"
-                sector="POST_UTME"
+                sector={activeSubSector}
                 defaultReference={activeReference || pendingRecovery?.reference || ''}
                 phone={buyerPhone.trim() || undefined}
                 email={buyerEmail.trim() || undefined}
@@ -869,13 +906,14 @@ export const PostUtmeBuyPinPage: React.FC<PostUtmeBuyPinPageProps> = ({
                 saveLocalActivation={(activation) => {
                   const targetSchool = schoolScope?.id || activation?.schoolId;
                   if (targetSchool) {
-                    saveSchoolPostUtmePinActivation(targetSchool, activation);
+                    saveSchoolPostUtmePinActivation(targetSchool, { ...activation, subSector: activeSubSector });
                   } else {
-                    saveLocalPostUtmePinActivation(activation);
+                    saveLocalPostUtmePinActivation(activation, activeSubSector);
                   }
                 }}
                 schoolId={schoolScope?.id}
                 schoolName={schoolScope?.shortName}
+                subSector={activeSubSector}
                 onVoucherUnlocked={() => onBack()}
                 onOpenNexusConnect={onOpenNexusConnect}
                 renderPaystackCheckout={() => (

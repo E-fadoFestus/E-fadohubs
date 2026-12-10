@@ -910,7 +910,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0A4D2E] text-xs sm:text-sm font-black whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  <span>Buy PIN (Paystack / Bank / Voucher)</span>
+                  <span>Buy Job Interview &amp; CBT PIN</span>
                 </button>
                 <button
                   type="button"
@@ -1205,7 +1205,7 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#0A4D2E] text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>Buy PIN (Paystack / Bank Transfer / Voucher)</span>
+                <span>Buy Job Interview &amp; CBT PIN</span>
               </button>
               <button
                 type="button"

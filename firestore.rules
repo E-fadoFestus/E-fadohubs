@@ -532,6 +532,22 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/payment_fulfillments/$(data.orderReference)).data.pin == data.pin;
     }
 
+    function isValidPoolPinSoldUpdate(oldData, newData) {
+      return oldData.status in ['UNUSED', 'ACTIVE']
+        && oldData.get('isUsed', false) == false
+        && oldData.usedCount == 0
+        && oldData.deviceId == null
+        && oldData.get('isSold', false) == false
+        && oldData.get('source', 'ADMIN') == 'ADMIN'
+        && newData.pin == oldData.pin
+        && newData.type == oldData.type
+        && newData.status == 'SOLD'
+        && newData.get('isSold', true) == true
+        && newData.get('isUsed', false) == false
+        && newData.usedCount == 0
+        && newData.deviceId == null;
+    }
+
     function isValidJambPin(data) {
       return data.keys().hasAll(['pin', 'type', 'priceNgn', 'durationDays', 'durationLabel', 'maxStudents', 'usedCount', 'status', 'createdAt', 'createdByEmail'])
         && isValidPinId(data.pin)
@@ -544,7 +560,7 @@ service cloud.firestore {
         && data.durationLabel is string && data.durationLabel.size() <= 120
         && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
         && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
-        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED', 'BLOCKED']
+        && data.status in ['UNUSED', 'SOLD', 'ACTIVE', 'EXPIRED', 'BLOCKED']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
@@ -603,7 +619,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status in ['UNUSED', 'ACTIVE']
+            && oldData.status in ['UNUSED', 'SOLD', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -716,14 +732,14 @@ service cloud.firestore {
       allow create: if isValidPinId(pinCode)
         && isValidJambPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.status in ['UNUSED', 'SOLD', 'ACTIVE']
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
         && (isAdmin() || isValidPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JAMB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JAMB') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidPinId(pinCode)
         && isValidJambPin(request.resource.data)
-        && (isAdmin() || isValidStudentPinClaim(resource.data, request.resource.data));
+        && (isAdmin() || isValidStudentPinClaim(resource.data, request.resource.data) || (isValidPoolPinSoldUpdate(resource.data, request.resource.data) && (isValidPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JAMB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JAMB') || isValidCentralFulfillmentPinCreate(request.resource.data))));
       allow delete: if isAdmin();
     }
 
@@ -834,7 +850,7 @@ service cloud.firestore {
         && data.durationLabel is string && data.durationLabel.size() <= 120
         && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
         && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
-        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED', 'BLOCKED']
+        && data.status in ['UNUSED', 'SOLD', 'ACTIVE', 'EXPIRED', 'BLOCKED']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
@@ -893,7 +909,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status in ['UNUSED', 'ACTIVE']
+            && oldData.status in ['UNUSED', 'SOLD', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1004,14 +1020,14 @@ service cloud.firestore {
       allow create: if isValidWaecPinId(pinCode)
         && isValidWaecCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.status in ['UNUSED', 'SOLD', 'ACTIVE']
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
         && (isAdmin() || isValidWaecPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'WAEC') || isValidVoucherIssuedPinCreate(request.resource.data, 'WAEC') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidWaecPinId(pinCode)
         && isValidWaecCbtPin(request.resource.data)
-        && (isAdmin() || isValidWaecStudentPinClaim(resource.data, request.resource.data));
+        && (isAdmin() || isValidWaecStudentPinClaim(resource.data, request.resource.data) || (isValidPoolPinSoldUpdate(resource.data, request.resource.data) && (isValidWaecPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'WAEC') || isValidVoucherIssuedPinCreate(request.resource.data, 'WAEC') || isValidCentralFulfillmentPinCreate(request.resource.data))));
       allow delete: if isAdmin();
     }
 
@@ -1131,7 +1147,7 @@ service cloud.firestore {
         && data.durationLabel is string && data.durationLabel.size() <= 120
         && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
         && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
-        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED', 'BLOCKED']
+        && data.status in ['UNUSED', 'SOLD', 'ACTIVE', 'EXPIRED', 'BLOCKED']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
@@ -1190,7 +1206,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status in ['UNUSED', 'ACTIVE']
+            && oldData.status in ['UNUSED', 'SOLD', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1301,14 +1317,14 @@ service cloud.firestore {
       allow create: if isValidNecoPinId(pinCode)
         && isValidNecoCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.status in ['UNUSED', 'SOLD', 'ACTIVE']
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
         && (isAdmin() || isValidNecoPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'NECO') || isValidVoucherIssuedPinCreate(request.resource.data, 'NECO') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidNecoPinId(pinCode)
         && isValidNecoCbtPin(request.resource.data)
-        && (isAdmin() || isValidNecoStudentPinClaim(resource.data, request.resource.data));
+        && (isAdmin() || isValidNecoStudentPinClaim(resource.data, request.resource.data) || (isValidPoolPinSoldUpdate(resource.data, request.resource.data) && (isValidNecoPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'NECO') || isValidVoucherIssuedPinCreate(request.resource.data, 'NECO') || isValidCentralFulfillmentPinCreate(request.resource.data))));
       allow delete: if isAdmin();
     }
 
@@ -1433,7 +1449,7 @@ service cloud.firestore {
         && data.durationLabel is string && data.durationLabel.size() <= 120
         && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
         && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
-        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED', 'BLOCKED']
+        && data.status in ['UNUSED', 'SOLD', 'ACTIVE', 'EXPIRED', 'BLOCKED']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
@@ -1492,7 +1508,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status in ['UNUSED', 'ACTIVE']
+            && oldData.status in ['UNUSED', 'SOLD', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1608,14 +1624,14 @@ service cloud.firestore {
       allow create: if isValidPostUtmePinId(pinCode)
         && isValidPostUtmeCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.status in ['UNUSED', 'SOLD', 'ACTIVE']
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
         && (isAdmin() || isValidPostUtmePaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'POSTUTME') || isValidVoucherIssuedPinCreate(request.resource.data, 'POST_UTME') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidPostUtmePinId(pinCode)
         && isValidPostUtmeCbtPin(request.resource.data)
-        && (isAdmin() || isValidPostUtmeStudentPinClaim(resource.data, request.resource.data));
+        && (isAdmin() || isValidPostUtmeStudentPinClaim(resource.data, request.resource.data) || (isValidPoolPinSoldUpdate(resource.data, request.resource.data) && (isValidPostUtmePaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'POSTUTME') || isValidVoucherIssuedPinCreate(request.resource.data, 'POST_UTME') || isValidCentralFulfillmentPinCreate(request.resource.data))));
       allow delete: if isAdmin();
     }
 
@@ -1737,7 +1753,7 @@ service cloud.firestore {
         && data.durationLabel is string && data.durationLabel.size() <= 120
         && data.maxStudents is number && data.maxStudents >= 1 && data.maxStudents <= 5000
         && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxStudents
-        && data.status in ['UNUSED', 'ACTIVE', 'EXPIRED', 'BLOCKED']
+        && data.status in ['UNUSED', 'SOLD', 'ACTIVE', 'EXPIRED', 'BLOCKED']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
         && (data.deviceId == null || (data.deviceId is string && data.deviceId.size() >= 6 && data.deviceId.size() <= 128))
@@ -1796,7 +1812,7 @@ service cloud.firestore {
         && (
           (
             oldData.type == 'SINGLE'
-            && oldData.status in ['UNUSED', 'ACTIVE']
+            && oldData.status in ['UNUSED', 'SOLD', 'ACTIVE']
             && oldData.get('isUsed', false) == false
             && oldData.usedCount == 0
             && oldData.deviceId == null
@@ -1894,14 +1910,14 @@ service cloud.firestore {
       allow create: if isValidJobPinId(pinCode)
         && isValidJobCbtPin(request.resource.data)
         && request.resource.data.pin == pinCode
-        && request.resource.data.status in ['UNUSED', 'ACTIVE']
+        && request.resource.data.status in ['UNUSED', 'SOLD', 'ACTIVE']
         && request.resource.data.get('isUsed', false) == false
         && request.resource.data.usedCount == 0
         && request.resource.data.deviceId == null
         && (isAdmin() || isValidJobPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JOB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JOB') || isValidCentralFulfillmentPinCreate(request.resource.data));
       allow update: if isValidJobPinId(pinCode)
         && isValidJobCbtPin(request.resource.data)
-        && (isAdmin() || isValidJobStudentPinClaim(resource.data, request.resource.data));
+        && (isAdmin() || isValidJobStudentPinClaim(resource.data, request.resource.data) || (isValidPoolPinSoldUpdate(resource.data, request.resource.data) && (isValidJobPaystackIssuedPinCreate(request.resource.data) || isValidFlutterwaveIssuedPinCreate(request.resource.data, 'JOB') || isValidVoucherIssuedPinCreate(request.resource.data, 'JOB') || isValidCentralFulfillmentPinCreate(request.resource.data))));
       allow delete: if isAdmin();
     }
 
@@ -2053,6 +2069,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'exam', 'packageId', 'packageType', 'packageLabel', 'amountNgn', 'durationDays', 'maxStudents', 'studentName', 'studentPhone', 'studentPhoneMasked', 'proofNote', 'transferReference', 'status', 'createdAt', 'updatedAt'])
         && isValidPendingPaymentId(data.id)
         && data.exam in ['WAEC', 'NECO', 'JAMB', 'POST_UTME', 'JOB']
+        && (!('subSector' in data) || data.subSector == null || data.subSector in ['POSTUTME_UNI', 'POSTUTME_POLY'])
         && data.packageId is string && data.packageId.size() >= 3 && data.packageId.size() <= 48
         && data.packageType in ['SINGLE', 'CENTRE']
         && data.packageLabel is string && data.packageLabel.size() <= 120

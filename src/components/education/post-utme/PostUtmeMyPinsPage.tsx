@@ -166,7 +166,17 @@ export const PostUtmeMyPinsPage: React.FC<PostUtmeMyPinsPageProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black shadow-sm cursor-pointer"
           >
             <ShoppingCart className="w-4 h-4" />
-            <span>BUY POST-UTME PIN NOW</span>
+            <span>
+              {(() => {
+                try {
+                  return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+                    ? 'BUY POST UTME POLYTECHNIC PIN'
+                    : 'BUY POST UTME UNIVERSITY PIN';
+                } catch {
+                  return 'BUY POST UTME PIN NOW';
+                }
+              })()}
+            </span>
           </button>
         </div>
       </header>
@@ -208,7 +218,15 @@ export const PostUtmeMyPinsPage: React.FC<PostUtmeMyPinsPageProps> = ({
         <ManualVerifyPaymentBar
           variant="pins"
           productType="EXAM_PIN"
-          sector="POST_UTME"
+          sector={(() => {
+            try {
+              return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+                ? 'POSTUTME_POLY'
+                : 'POSTUTME_UNI';
+            } catch {
+              return 'POST_UTME';
+            }
+          })()}
           phone={phone.includes('@') ? undefined : phone.trim() || undefined}
           email={phone.includes('@') ? phone.trim() : undefined}
           onVerified={(res) => {
@@ -246,7 +264,17 @@ export const PostUtmeMyPinsPage: React.FC<PostUtmeMyPinsPageProps> = ({
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>BUY POST-UTME PIN NOW</span>
+                <span>
+                  {(() => {
+                    try {
+                      return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+                        ? 'BUY POST UTME POLYTECHNIC PIN'
+                        : 'BUY POST UTME UNIVERSITY PIN';
+                    } catch {
+                      return 'BUY POST-UTME PIN NOW';
+                    }
+                  })()}
+                </span>
               </button>
             </div>
           ) : (
@@ -264,12 +292,14 @@ export const PostUtmeMyPinsPage: React.FC<PostUtmeMyPinsPageProps> = ({
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-black uppercase ${
                         item.status === 'ACTIVE'
                           ? 'bg-emerald-100 text-emerald-800'
-                          : item.status === 'UNUSED'
-                            ? 'bg-amber-100 text-amber-900'
-                            : 'bg-slate-200 text-slate-700'
+                          : item.status === 'SOLD'
+                            ? 'bg-indigo-100 text-indigo-900'
+                            : item.status === 'UNUSED'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-slate-200 text-slate-700'
                       }`}
                     >
-                      {item.status}
+                      {item.status === 'SOLD' ? 'SOLD — READY TO ACTIVATE' : item.status}
                     </span>
                   </div>
                   <p className="text-xs font-bold text-slate-700">

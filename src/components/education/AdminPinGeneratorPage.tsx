@@ -96,9 +96,10 @@ type UnifiedPinRecord = JambPinRecord & {
   subSector?: string;
   studentName?: string | null;
   buyerPhoneNormalized?: string | null;
+  isSold?: boolean;
 };
 
-type DisplayPinStatus = 'ACTIVE' | 'USED' | 'EXPIRED' | 'DEACTIVATED';
+type DisplayPinStatus = 'ACTIVE' | 'SOLD' | 'USED' | 'EXPIRED' | 'DEACTIVATED';
 
 const EMPTY_SECTOR_PINS: Record<CanonicalAdminSectorCode, UnifiedPinRecord[]> = {
   JAMB: [],
@@ -135,12 +136,16 @@ function getPinDisplayStatus(record: UnifiedPinRecord): DisplayPinStatus {
   if (record.isUsed === true || Number(record.usedCount || 0) > 0 || Boolean(record.deviceId)) {
     return 'USED';
   }
+  if (record.status === 'SOLD' || record.isSold === true) {
+    return 'SOLD';
+  }
   return 'ACTIVE';
 }
 
 function isUnclaimedAdminPin(record: UnifiedPinRecord): boolean {
   return (
     (record.status === 'ACTIVE' || record.status === 'UNUSED') &&
+    record.isSold !== true &&
     record.isUsed !== true &&
     Number(record.usedCount || 0) === 0 &&
     !record.deviceId
@@ -1296,17 +1301,19 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
 
   const pinStats = useMemo(() => {
     let active = 0;
+    let sold = 0;
     let used = 0;
     let expired = 0;
     let deactivated = 0;
     sectorPins.forEach((p) => {
       const st = getPinDisplayStatus(p);
       if (st === 'ACTIVE') active++;
+      else if (st === 'SOLD') sold++;
       else if (st === 'USED') used++;
       else if (st === 'EXPIRED') expired++;
       else deactivated++;
     });
-    return { total: sectorPins.length, active, used, expired, deactivated };
+    return { total: sectorPins.length, active, sold, used, expired, deactivated };
   }, [sectorPins]);
 
   const txSalesTotals = useMemo(() => {
@@ -2131,14 +2138,18 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
             ) : (
               <>
                 {/* Counters for SELECTED SECTOR ONLY */}
-                <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 print:hidden">
+                <section className="grid grid-cols-2 sm:grid-cols-5 gap-3 print:hidden">
                   <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
                     <p className="text-xs font-bold text-slate-500">Total Generated</p>
                     <p className="text-2xl font-black text-[#0A1D4E] mt-1 tabular-nums">{pinStats.total}</p>
                   </div>
                   <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 shadow-sm">
-                    <p className="text-xs font-bold text-emerald-800">Total Active</p>
+                    <p className="text-xs font-bold text-emerald-800">Unsold Ready</p>
                     <p className="text-2xl font-black text-emerald-700 mt-1 tabular-nums">{pinStats.active}</p>
+                  </div>
+                  <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 shadow-sm">
+                    <p className="text-xs font-bold text-indigo-800">Sold</p>
+                    <p className="text-2xl font-black text-indigo-700 mt-1 tabular-nums">{pinStats.sold}</p>
                   </div>
                   <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 shadow-sm">
                     <p className="text-xs font-bold text-sky-800">Total Used</p>
@@ -2455,7 +2466,7 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 items-center lg:col-span-2">
-                      {(['ALL', 'ACTIVE', 'USED', 'EXPIRED'] as const).map((st) => (
+                      {(['ALL', 'ACTIVE', 'SOLD', 'USED', 'EXPIRED'] as const).map((st) => (
                         <button
                           key={st}
                           type="button"
@@ -2470,6 +2481,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                             ? 'All'
                             : st === 'ACTIVE'
                             ? 'Active'
+                            : st === 'SOLD'
+                            ? 'Sold'
                             : st === 'USED'
                             ? 'Used'
                             : 'Expired'}
@@ -2586,6 +2599,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
                                       displayStatus === 'ACTIVE'
                                         ? 'bg-emerald-100 text-emerald-800'
+                                        : displayStatus === 'SOLD'
+                                        ? 'bg-indigo-100 text-indigo-800'
                                         : displayStatus === 'USED'
                                         ? 'bg-blue-100 text-blue-800'
                                         : displayStatus === 'DEACTIVATED'
@@ -2595,6 +2610,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                                   >
                                     {displayStatus === 'ACTIVE'
                                       ? 'Active'
+                                      : displayStatus === 'SOLD'
+                                      ? 'Sold'
                                       : displayStatus === 'USED'
                                       ? 'Used'
                                       : displayStatus === 'DEACTIVATED'

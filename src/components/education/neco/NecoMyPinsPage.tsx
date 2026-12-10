@@ -262,10 +262,18 @@ export const NecoMyPinsPage: React.FC<NecoMyPinsPageProps> = ({
             <div className="grid grid-cols-1 gap-3">
               {pins.map((item) => {
                 const statusLabel =
-                  item.status === 'ACTIVE' ? 'Active' : item.status === 'EXPIRED' ? 'Expired' : 'Unused';
+                  item.status === 'ACTIVE'
+                    ? 'Active'
+                    : item.status === 'SOLD'
+                    ? 'Sold — Ready to Activate'
+                    : item.status === 'EXPIRED'
+                    ? 'Expired'
+                    : 'Unused';
                 const statusStyle =
                   item.status === 'ACTIVE'
                     ? 'bg-sky-100 text-sky-900 border-sky-200'
+                    : item.status === 'SOLD'
+                    ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
                     : item.status === 'EXPIRED'
                     ? 'bg-rose-100 text-rose-800 border-rose-200'
                     : 'bg-violet-100 text-[#4C1D95] border-violet-200';

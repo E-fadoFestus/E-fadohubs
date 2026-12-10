@@ -45,6 +45,7 @@ interface NecoBuyPinPageProps {
   onActivatePinNow: (pin: string, name?: string, phone?: string) => void;
   onOpenNexusConnect?: () => void;
   defaultName?: string;
+  initialPackageId?: string;
 }
 
 type CheckoutViewState = 'form' | 'processing' | 'checking_network' | 'success' | 'cancelled' | 'failed';
@@ -118,8 +119,27 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
   onActivatePinNow,
   onOpenNexusConnect,
   defaultName = '',
+  initialPackageId,
 }) => {
   const isOnline = useOnlineStatus();
+
+  const resolvedInitialPkgId = React.useMemo(() => {
+    if (initialPackageId) return initialPackageId;
+    try {
+      return sessionStorage.getItem('efado_selected_buy_package_id') || '';
+    } catch {
+      return '';
+    }
+  }, [initialPackageId]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        sessionStorage.removeItem('efado_selected_buy_package_id');
+      } catch {}
+    }, 300);
+    return () => clearTimeout(t);
+  }, []);
 
   const [pricing, setPricing] = useState<NecoPinPricingSettings>(() =>
     mergeNecoPinPricing(DEFAULT_NECO_PIN_PRICING)
@@ -128,9 +148,15 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
   const [secretConfigured, setSecretConfigured] = useState<boolean>(true);
   const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
 
-  const [activeTab, setActiveTab] = useState<NecoPinType>('SINGLE');
-  const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>('single_30d');
-  const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>('centre_10');
+  const [activeTab, setActiveTab] = useState<NecoPinType>(
+    resolvedInitialPkgId.startsWith('centre_') ? 'CENTRE' : 'SINGLE'
+  );
+  const [selectedSinglePkgId, setSelectedSinglePkgId] = useState<string>(
+    resolvedInitialPkgId && !resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'single_30d'
+  );
+  const [selectedCentrePkgId, setSelectedCentrePkgId] = useState<string>(
+    resolvedInitialPkgId.startsWith('centre_') ? resolvedInitialPkgId : 'centre_10'
+  );
 
   const [buyerName, setBuyerName] = useState<string>(defaultName);
   const [buyerPhone, setBuyerPhone] = useState<string>(() => {
