@@ -63,13 +63,14 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-slate-950/85 backdrop-blur-xl border-b border-cyan-500/20 px-3 sm:px-6 py-2.5 shadow-lg shadow-black/40">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 w-full bg-slate-950/90 backdrop-blur-xl border-b border-cyan-500/20 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 shadow-lg shadow-black/40">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         {/* Left: Navigation and Hub identity */}
-        <div className="flex items-center gap-2 sm:gap-3.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
           <button
+            type="button"
             onClick={onNavigateHome}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black transition-all text-xs shrink-0 shadow-md shadow-amber-500/20 hover:scale-[1.02] active:scale-[0.98] group"
+            className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black transition-all text-xs shrink-0 shadow-md shadow-amber-500/20 hover:scale-[1.02] active:scale-[0.98] group cursor-pointer"
             title="Return to Home"
           >
             <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-1 transition-transform" />
@@ -77,21 +78,23 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={() => onNavigateHub('all-hubs', false)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 text-slate-300 hover:text-white transition-all text-xs font-semibold shrink-0 group"
+            className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/60 text-slate-300 hover:text-white transition-all text-xs font-semibold shrink-0 group cursor-pointer"
             title="Return to Vertical Hubs Directory"
           >
-            <span className="hidden sm:inline">All Hubs</span>
+            <span>All Hubs</span>
           </button>
 
           {/* Current Hub Selector / Dropdown */}
           <div className="relative">
             <button
+              type="button"
               onClick={() => setShowDropdown(prev => !prev)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-850 border border-cyan-500/30 text-white transition-all text-xs sm:text-sm font-bold shadow-inner"
+              className="relative z-10 pointer-events-auto flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-900/90 hover:bg-slate-850 border border-cyan-500/30 text-white transition-all text-xs sm:text-sm font-bold shadow-inner cursor-pointer"
             >
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-              <span className="truncate max-w-[140px] sm:max-w-[200px]">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
+              <span className="truncate max-w-[160px] sm:max-w-[220px]">
                 {currentHub ? currentHub.name : 'Vertical Hubs'}
               </span>
               {currentHub?.tag && (
@@ -99,7 +102,7 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
                   {currentHub.tag}
                 </span>
               )}
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </button>
 
             {/* Hub Switcher Dropdown */}
@@ -109,7 +112,7 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
                   className="fixed inset-0 z-40" 
                   onClick={() => setShowDropdown(false)} 
                 />
-                <div className="absolute left-0 mt-2 w-72 sm:w-80 rounded-2xl bg-slate-900/95 border border-cyan-500/30 shadow-2xl backdrop-blur-2xl z-50 p-2 max-h-[75vh] overflow-y-auto divide-y divide-slate-800/60">
+                <div className="absolute left-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl bg-slate-900/95 border border-cyan-500/30 shadow-2xl backdrop-blur-2xl z-[120] p-2 max-h-[75vh] overflow-y-auto divide-y divide-slate-800/60">
                   <div className="px-3 py-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
                     <span>Switch Vertical Hub</span>
                     <span className="text-cyan-400 font-mono">10 HUBS</span>
@@ -140,13 +143,14 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
                             <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">{h.desc}</p>
                           </div>
                           <button
+                            type="button"
                             title="Open in new tab"
                             onClick={(e) => {
                               e.stopPropagation();
                               setShowDropdown(false);
                               onNavigateHub(h.slug, true);
                             }}
-                            className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-cyan-300 transition-colors"
+                            className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </button>
@@ -161,25 +165,26 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
         </div>
 
         {/* Right: Wallet + Actions */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {/* 1 Unified Wallet Display */}
           <button
             type="button"
             onClick={() => onOpenCashier?.('overview')}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-950/80 to-slate-900 border border-emerald-500/40 hover:border-emerald-400 transition-all text-xs sm:text-sm font-black text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.15)] group cursor-pointer"
+            className="relative z-10 pointer-events-auto flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-gradient-to-r from-emerald-950/80 to-slate-900 border border-emerald-500/40 hover:border-emerald-400 transition-all text-xs sm:text-sm font-black text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.15)] group cursor-pointer"
             title="1 Unified Wallet across all 10 Hubs"
           >
             <Wallet className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
             <span className="font-mono">₦{wallet.toLocaleString()}</span>
-            <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono hidden sm:inline">
+            <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono">
               WALLET
             </span>
           </button>
 
           {/* Launch in New Tab */}
           <button
+            type="button"
             onClick={handleLaunchNewTab}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition-all text-xs font-bold"
+            className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition-all text-xs font-bold cursor-pointer"
             title="Open this Hub in a New Tab (stays open)"
           >
             <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
@@ -188,8 +193,9 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
 
           {/* Share Hub Link */}
           <button
+            type="button"
             onClick={handleShare}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+            className={`relative z-10 pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-bold transition-all border cursor-pointer ${
               copied
                 ? 'bg-emerald-600 text-white border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.5)]'
                 : 'bg-slate-900/90 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
@@ -199,19 +205,19 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 text-white" />
-                <span className="hidden sm:inline">Copied!</span>
+                <span>Copied!</span>
               </>
             ) : (
               <>
                 <Share2 className="w-3.5 h-3.5 text-cyan-400" />
-                <span className="hidden sm:inline">Share</span>
+                <span>Share</span>
               </>
             )}
           </button>
 
           {/* User Profile or Login */}
           {user ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-semibold text-slate-200">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-semibold text-slate-200">
               {user.photoURL ? (
                 <img 
                   src={user.photoURL} 
@@ -221,14 +227,15 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
               ) : (
                 <User className="w-3.5 h-3.5 text-cyan-400" />
               )}
-              <span className="hidden md:inline truncate max-w-[100px]">
+              <span className="truncate max-w-[120px]">
                 {user.displayName || user.email.split('@')[0]}
               </span>
             </div>
           ) : (
             <button
+              type="button"
               onClick={onLogin}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-all shadow-md shadow-cyan-600/30"
+              className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-all shadow-md shadow-cyan-600/30 cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Login</span>

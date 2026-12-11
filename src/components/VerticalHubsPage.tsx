@@ -95,16 +95,17 @@ export const VerticalHubsPage: React.FC<VerticalHubsPageProps> = ({
     <div className="min-h-screen bg-[#070b19] text-white pb-24 selection:bg-cyan-500 selection:text-black">
       {/* Fixed Sticky BACK TO HOME Top Bar */}
       {onNavigateHome && (
-        <div className="sticky top-0 z-50 w-full bg-slate-950/95 backdrop-blur-xl border-b border-amber-500/40 px-3 sm:px-6 py-2 shadow-2xl flex items-center justify-between gap-3">
+        <div className="sticky top-0 z-50 w-full bg-slate-950/95 backdrop-blur-xl border-b border-amber-500/40 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shadow-2xl flex flex-wrap items-center justify-between gap-2.5">
           <button
+            type="button"
             onClick={onNavigateHome}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 hover:scale-[1.03] active:scale-[0.98] transition-all group"
+            className="relative z-10 pointer-events-auto flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 hover:scale-[1.03] active:scale-[0.98] transition-all group cursor-pointer"
             title="Return to Home Page"
           >
             <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1.5 transition-transform" />
             <span>← BACK TO HOME</span>
           </button>
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-widest hidden sm:inline">10 Vertical Hubs</span>
+          <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">10 Vertical Hubs</span>
         </div>
       )}
       {/* Hero Header */}

@@ -335,19 +335,20 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
 
   return (
     <div className="min-h-screen bg-[#070b19] text-white flex flex-col">
-      {/* Fixed Sticky BACK TO HOME Top Bar across every hub page */}
-      <div className="sticky top-0 z-50 w-full bg-slate-950/95 backdrop-blur-xl border-b border-amber-500/40 px-3 sm:px-6 py-2 shadow-2xl shadow-black/70 flex items-center justify-between gap-3">
+      {/* BACK TO HOME Top Bar across every hub page */}
+      <div className="relative z-30 w-full bg-slate-950/95 backdrop-blur-xl border-b border-amber-500/40 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 shadow-2xl shadow-black/70 flex flex-wrap items-center justify-between gap-2.5">
         <button
+          type="button"
           onClick={onNavigateHome}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 hover:scale-[1.03] active:scale-[0.98] transition-all group"
+          className="relative z-10 pointer-events-auto flex items-center gap-2 px-4 py-2 min-h-[36px] rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 hover:scale-[1.03] active:scale-[0.98] transition-all group cursor-pointer"
           title="Return to Home Page"
         >
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1.5 transition-transform" />
           <span>← BACK TO HOME</span>
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 shadow-inner">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 shadow-inner">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
             <span className="text-xs font-black text-white uppercase tracking-tight">{hubConfig.name}</span>
           </div>

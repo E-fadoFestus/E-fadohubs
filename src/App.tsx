@@ -4098,17 +4098,17 @@ function AppContent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500/30 relative flex flex-col overflow-x-hidden">
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500/30 relative flex flex-col overflow-x-clip pt-[max(0.5rem,env(safe-area-inset-top))]">
       <NocturnalBackground />
       
       {/* Global Live CEO Broadcast Ticker Banner */}
       {announcements.filter(ann => ann.active !== false).length > 0 && (
-        <div className="bg-gradient-to-r from-amber-600 via-indigo-600 to-purple-600 text-white text-xs font-bold py-2 px-4 shadow-xl flex items-center justify-between gap-3 relative z-40 border-b border-white/10">
-          <div className="flex items-center gap-2 overflow-hidden max-w-5xl">
+        <div className="bg-gradient-to-r from-amber-600 via-indigo-600 to-purple-600 text-white text-xs font-bold py-2 px-3 sm:px-4 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 relative z-30 border-b border-white/10">
+          <div className="flex items-center gap-2 min-w-0 flex-1 max-w-5xl overflow-hidden">
             <span className="px-2.5 py-0.5 bg-black/40 rounded-lg text-[9px] font-black uppercase tracking-widest text-amber-300 animate-pulse shrink-0 flex items-center gap-1">
               <Megaphone className="w-3 h-3 text-amber-300" /> BROADCAST
             </span>
-            <div className="truncate text-white">
+            <div className="truncate text-white min-w-0">
               {announcements.filter(ann => ann.active !== false)[0].title && (
                 <strong className="text-amber-200 font-extrabold uppercase mr-1.5">{announcements.filter(ann => ann.active !== false)[0].title}:</strong>
               )}
@@ -4120,7 +4120,7 @@ function AppContent() {
               href={announcements.filter(ann => ann.active !== false)[0].actionUrl!}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1 bg-white text-slate-900 hover:bg-amber-300 rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0 transition-all shadow"
+              className="relative z-10 pointer-events-auto px-3 py-1 bg-white text-slate-900 hover:bg-amber-300 rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0 transition-all shadow"
             >
               {announcements.filter(ann => ann.active !== false)[0].actionText || 'View Details'}
             </a>
@@ -4130,17 +4130,18 @@ function AppContent() {
 
       {/* Global Browser Add-On & Google Ads Syndication Ticker Bar */}
       {showSyndicationBanner && (
-        <div className="bg-slate-900 border-b border-indigo-500/30 text-white text-xs py-1.5 px-3 sm:px-4 shadow-2xl flex items-center justify-between gap-2 sm:gap-3 relative z-40 overflow-hidden">
-          <div className="flex items-center gap-2 overflow-hidden max-w-5xl">
-            <button 
+        <div className="bg-slate-900 border-b border-indigo-500/30 text-white text-xs py-2 px-3 sm:px-4 shadow-2xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 relative z-30">
+          <div className="flex items-center gap-2 min-w-0 flex-1 max-w-5xl overflow-hidden">
+            <button
+              type="button"
               onClick={() => setShowBrowserAddonModal(true)}
-              className="px-2 py-0.5 sm:px-2.5 sm:py-1 bg-gradient-to-r from-indigo-600 via-purple-600 to-rose-600 hover:from-indigo-500 hover:to-rose-500 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-wider text-white shrink-0 flex items-center gap-1 shadow-md cursor-pointer"
+              className="relative z-10 pointer-events-auto px-2.5 py-1 bg-gradient-to-r from-indigo-600 via-purple-600 to-rose-600 hover:from-indigo-500 hover:to-rose-500 rounded-lg text-[9px] font-black uppercase tracking-wider text-white shrink-0 flex items-center gap-1 shadow-md cursor-pointer min-h-[30px]"
             >
-              <Globe className="w-3 h-3 text-indigo-200" /> BROWSER AD-ON
+              <Globe className="w-3 h-3 text-indigo-200 shrink-0" /> BROWSER AD-ON
             </button>
             
             {globalAdListings.length > 0 ? (
-              <div className="truncate flex items-center gap-2 text-slate-200">
+              <div className="truncate flex items-center gap-2 text-slate-200 min-w-0">
                 <span className="text-[9px] font-black text-emerald-400 uppercase tracking-wider bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20 shrink-0">
                   LIVE AD
                 </span>
@@ -4158,23 +4159,27 @@ function AppContent() {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative z-10 pointer-events-auto">
             <button
+              type="button"
               onClick={() => setShowBrowserAddonModal(true)}
-              className="px-2 py-0.5 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all hidden xs:inline"
+              className="px-2.5 py-1 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all inline-flex items-center min-h-[30px] cursor-pointer"
             >
               All ({globalAdListings.length})
             </button>
             <button
+              type="button"
               onClick={() => handleNavigate('ADVERTISING', 'SELL')}
-              className="px-2 py-0.5 sm:px-2.5 sm:py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all shadow-sm"
+              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all shadow-sm inline-flex items-center min-h-[30px] cursor-pointer"
             >
               + Sell
             </button>
             <button
+              type="button"
               onClick={() => setShowSyndicationBanner(false)}
-              className="p-1 text-slate-400 hover:text-white rounded-md hover:bg-white/10 transition-colors"
+              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-white/10 transition-colors inline-flex items-center justify-center min-h-[30px] min-w-[30px] cursor-pointer"
               title="Dismiss banner"
+              aria-label="Dismiss banner"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -4182,55 +4187,57 @@ function AppContent() {
         </div>
       )}
 
-      {/* Header - Mobile First 60px Height */}
-      <header className="bg-slate-900/90 backdrop-blur-xl border-b border-white/10 sticky top-0 z-30 shadow-xl min-h-[60px] h-[60px] sm:h-[64px] flex items-center">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 w-full flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-            <EfadoLogo size="sm" className="scale-90" />
+      {/* Header - Safe Top Padding & Unclipped Responsive Height */}
+      <header className="bg-slate-900/95 backdrop-blur-xl border-b border-white/10 sticky top-0 z-40 shadow-xl mt-1.5 sm:mt-2 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:py-3.5 flex items-center">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 w-full flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0 max-w-full">
+            <EfadoLogo size="sm" />
           </div>
           
-          <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto lg:justify-end relative z-10 pointer-events-auto">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {/* PWA Install Button */}
               {(isInstallable || isIOS) && (
-                <button 
+                <button
+                  type="button"
                   onClick={isInstallable ? handleInstallClick : () => setShowIosInstallGuide(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase"
+                  className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase cursor-pointer shrink-0"
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-amber-300" />
+                  <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>Install App</span>
                 </button>
               )}
 
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowUserGuide(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-indigo-900/60 to-indigo-800/80 hover:from-indigo-800 hover:to-indigo-700 text-indigo-200 hover:text-white rounded-xl text-[10px] sm:text-[11px] font-black tracking-widest transition-all shadow-lg border border-indigo-500/30 active:scale-95 group"
+                className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-gradient-to-r from-indigo-900/60 to-indigo-800/80 hover:from-indigo-800 hover:to-indigo-700 text-indigo-200 hover:text-white rounded-xl text-[10px] sm:text-[11px] font-black tracking-widest transition-all shadow-lg border border-indigo-500/30 active:scale-95 group cursor-pointer shrink-0"
                 title="Open EFADO User Guide"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-indigo-400 group-hover:text-white transition-colors animate-pulse" />
+                <HelpCircle className="w-3.5 h-3.5 text-indigo-400 group-hover:text-white transition-colors animate-pulse shrink-0" />
                 <span className="uppercase tracking-wider">Guide</span>
               </button>
 
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowAboutCeo(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:bg-slate-700 transition-all shadow-lg border border-white/5"
+                className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-slate-800 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:bg-slate-700 transition-all shadow-lg border border-white/5 cursor-pointer shrink-0"
               >
-                <Info className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden sm:inline uppercase">About CEO</span>
-                <span className="sm:hidden">CEO</span>
+                <Info className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="uppercase">About CEO</span>
               </button>
 
               {(user.role === 'admin' || user.email === 'efado226@gmail.com' || user.email === 'efadofestus@gmail.com') && (
-                <button 
+                <button
+                  type="button"
                   onClick={() => {
                     setIsCeoVerified(true);
                     setShowCeoPortal(true);
                   }}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-600 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:bg-indigo-500 transition-all shadow-lg relative"
+                  className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-indigo-600 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:bg-indigo-500 transition-all shadow-lg cursor-pointer shrink-0"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">CEO Portal</span>
-                  <span className="sm:hidden">CEO</span>
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="uppercase">CEO Portal</span>
                   {newHelpInboxCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black leading-none tabular-nums">
                       {newHelpInboxCount}
@@ -4239,20 +4246,23 @@ function AppContent() {
                 </button>
               )}
 
-              <button 
+              <button
+                type="button"
                 onClick={() => openWalletWithTab('profile')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:brightness-110 transition-all shadow-lg border border-white/5"
+                className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:brightness-110 transition-all shadow-lg border border-white/5 cursor-pointer shrink-0"
               >
-                <UserCheck className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden lg:inline uppercase">My Profile & Payouts</span>
-                <span className="lg:hidden uppercase">Profile</span>
+                <UserCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="hidden sm:inline uppercase">My Profile & Payouts</span>
+                <span className="sm:hidden uppercase">Profile & Payouts</span>
               </button>
             </div>
 
-            <CurrencySelector />
-            <TextSizeSelector />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <CurrencySelector />
+              <TextSizeSelector />
+            </div>
             
-            <div className="hidden sm:flex flex-col items-end px-3 border-r border-white/5">
+            <div className="flex flex-col items-start sm:items-end px-2.5 py-1 rounded-lg bg-white/[0.03] sm:bg-transparent sm:px-3 sm:py-0 sm:border-r border-white/10 shrink-0">
               <div className="flex items-center gap-1.5">
                 <div className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-red-500 animate-ping'}`} />
                 <span className={`text-[9px] font-black uppercase tracking-widest ${isOnline ? 'text-emerald-500' : 'text-red-400'}`}>
@@ -4264,17 +4274,26 @@ function AppContent() {
               </span>
             </div>
 
-            <div className="hidden sm:flex flex-col items-end">
-              <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openWalletWithTab('profile')}
+              className="relative z-10 pointer-events-auto flex flex-col items-start sm:items-end text-left sm:text-right hover:opacity-90 active:scale-[0.99] transition-all cursor-pointer min-w-0 max-w-full"
+              title="Open My Profile & Payouts"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
                 {user.is_super_admin && <span className="px-1.5 py-0.5 bg-amber-500/15 border border-amber-500/25 text-amber-400 text-[7px] font-black rounded uppercase tracking-widest animate-pulse">Free CEO Access</span>}
                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">{user.is_super_admin ? 'OWNER ADMIN' : 'Logged in'}</span>
               </div>
-              <span className="text-xs font-bold text-slate-300 capitalize">{user.fullName || user.displayName || user.email.split('@')[0]}</span>
+              <span className="text-xs font-bold text-slate-300 capitalize truncate max-w-full">{user.fullName || user.displayName || user.email.split('@')[0]}</span>
               {user.phoneNumber && <span className="text-[9px] font-semibold text-slate-400 mt-0.5 font-mono">{user.phoneNumber}</span>}
-            </div>
-            <button 
+            </button>
+
+            <button
+              type="button"
               onClick={handleLogout}
-              className="p-2 hover:bg-white/5 rounded-xl text-slate-400 hover:text-white transition-colors"
+              title="Log Out"
+              aria-label="Log Out"
+              className="relative z-10 pointer-events-auto p-2 min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-white/10 rounded-xl text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-5 h-5" />
             </button>
@@ -4282,7 +4301,7 @@ function AppContent() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8">
+      <main className="max-w-7xl mx-auto px-4 pt-10 sm:pt-12 pb-8 w-full">
         {/* Hub Navigation Slider */}
         <div className="relative group/nav mb-12">
           <div className="absolute -top-6 left-4 right-4 flex justify-between items-end">

@@ -66,13 +66,13 @@ export const EfadoLogo: React.FC<EfadoLogoProps> = ({
 
   return (
     <motion.div 
-      className={`flex items-center gap-4 ${className}`}
+      className={`flex items-center gap-2.5 sm:gap-4 max-w-full ${className}`}
       initial="initial"
       animate="animate"
       whileHover="hover"
       variants={logoVariants}
     >
-      <div className={`relative ${currentSize.icon}`}>
+      <div className={`relative shrink-0 ${currentSize.icon}`}>
         {/* Glow Layer */}
         {animated && (
           <motion.div 
@@ -107,13 +107,13 @@ export const EfadoLogo: React.FC<EfadoLogoProps> = ({
       </div>
 
       {showText && (
-        <div className="flex flex-col select-none">
-          <h1 className={`${currentSize.text} font-black text-white tracking-tighter leading-none flex items-center gap-1 uppercase italic`}>
+        <div className="flex flex-col select-none min-w-0">
+          <h1 className={`${currentSize.text} font-black text-white tracking-tighter leading-none flex flex-wrap items-center gap-1 uppercase italic`}>
             EFADO
             <span className="text-amber-500">Hubs Connect</span>
             <span className="text-[10px] font-bold text-slate-500 self-start mt-0.5">™</span>
           </h1>
-          <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.4em] mt-1 ml-0.5">
+          <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.14em] sm:tracking-[0.32em] mt-1 ml-0.5 leading-tight break-words">
             All-In-One Digital Ecosystem
           </span>
         </div>
