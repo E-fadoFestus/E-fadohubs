@@ -12,6 +12,7 @@ import { POST as paystackVerifyAccountRoute } from './src/app/api/paystack/verif
 import { POST as paystackWithdrawRoute } from './src/app/api/paystack/withdraw/route';
 import { GET as paystackWithdrawStatusRoute } from './src/app/api/paystack/withdraw/status/route';
 import { GET as paystackBalanceRoute } from './src/app/api/paystack/balance/route';
+import { POST as paystackCeoCashoutRoute } from './src/app/api/paystack/ceo-cashout/route';
 import { POST as paystackWebhookRoute } from './src/app/api/webhook/paystack/route';
 import { POST as gameLedgerRoute } from './src/app/api/game/ledger/route';
 import paymentsInitializeHandler from './api/payments/initialize';
@@ -413,6 +414,7 @@ app.post(['/api/paystack/initialize', '/api/paystack/initialize/', '/pay'], asyn
 
 app.get(['/api/paystack/banks', '/api/paystack/banks/'], (req: express.Request, res: express.Response) => handleAppRoute(paystackBanksRoute, req, res));
 app.get(['/api/paystack/balance', '/api/paystack/balance/'], (req: express.Request, res: express.Response) => handleAppRoute(paystackBalanceRoute, req, res));
+app.post(['/api/paystack/ceo-cashout', '/api/paystack/ceo-cashout/'], (req: express.Request, res: express.Response) => handleAppRoute(paystackCeoCashoutRoute, req, res));
 app.post(['/api/paystack/verify-account', '/api/paystack/verify-account/'], (req: express.Request, res: express.Response) => handleAppRoute(paystackVerifyAccountRoute, req, res));
 app.post(['/api/paystack/withdraw', '/api/paystack/withdraw/'], (req: express.Request, res: express.Response) => handleAppRoute(paystackWithdrawRoute, req, res));
 app.get(['/api/paystack/withdraw/status', '/api/paystack/withdraw/status/', '/api/paystack/withdraw-status'], (req: express.Request, res: express.Response) => handleAppRoute(paystackWithdrawStatusRoute, req, res));

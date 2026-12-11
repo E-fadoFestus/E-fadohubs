@@ -6,6 +6,7 @@ import { POST as paystackVerifyAccountPost } from '../src/app/api/paystack/verif
 import { POST as paystackWithdrawPost } from '../src/app/api/paystack/withdraw/route.js';
 import { GET as paystackWithdrawStatusGet } from '../src/app/api/paystack/withdraw/status/route.js';
 import { GET as paystackBalanceGet } from '../src/app/api/paystack/balance/route.js';
+import { POST as paystackCeoCashoutPost } from '../src/app/api/paystack/ceo-cashout/route.js';
 import { POST as paystackWebhookPost } from '../src/app/api/webhook/paystack/route.js';
 
 async function readRawBody(req: VercelRequest): Promise<string | undefined> {
@@ -51,6 +52,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!resolvedAction) {
       const path = reqUrl.pathname.toLowerCase();
       if (path.includes('withdraw/status') || path.includes('withdraw-status')) resolvedAction = 'withdraw-status';
+      else if (path.includes('ceo-cashout')) resolvedAction = 'ceo-cashout';
       else if (path.includes('verify-account')) resolvedAction = 'verify-account';
       else if (path.includes('initialize')) resolvedAction = 'initialize';
       else if (path.includes('withdraw')) resolvedAction = 'withdraw';
@@ -64,6 +66,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (resolvedAction === 'initialize' && req.method === 'POST') routeFn = paystackInitializePost;
     else if (resolvedAction === 'banks' && req.method === 'GET') routeFn = paystackBanksGet;
     else if (resolvedAction === 'balance' && req.method === 'GET') routeFn = paystackBalanceGet;
+    else if (resolvedAction === 'ceo-cashout' && req.method === 'POST') routeFn = paystackCeoCashoutPost;
     else if (resolvedAction === 'verify-account' && req.method === 'POST') routeFn = paystackVerifyAccountPost;
     else if (resolvedAction === 'withdraw' && req.method === 'POST') routeFn = paystackWithdrawPost;
     else if (resolvedAction === 'withdraw-status' && req.method === 'GET') routeFn = paystackWithdrawStatusGet;

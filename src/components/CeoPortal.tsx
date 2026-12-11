@@ -82,6 +82,7 @@ import { PatronageTracker } from './PatronageTracker';
 import ceoImage from '../assets/images/ceo_exact_attached_1779365508172.png';
 import { Landmark, ArrowRight, Eye, Sparkles, Lock, EyeOff, Copy, ExternalLink, Filter, Layers, Send, Check, BookOpen, Cpu, Radio, Video, PhoneCall, Package, GraduationCap, Award, Smartphone, Share2, Compass, Tv, Activity, RefreshCw, Play, Flame, Gift, Download } from 'lucide-react';
 import { jsPDF } from 'jspdf';
+import { NIGERIAN_BANKS, resolveBankAccount, type BankItem } from '../utils/bankVerification';
 
 const CEO_AUTHORIZED_EMAILS = new Set([
   'efado226@gmail.com',
@@ -504,6 +505,232 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
     accountName: ''
   });
 
+  // REAL Paystack CEO Benefit Vault Cash-Out State
+  const [ceoBanks, setCeoBanks] = useState<BankItem[]>(() => NIGERIAN_BANKS.filter((b) => b.code !== '000'));
+  const [ceoBanksLoading, setCeoBanksLoading] = useState(false);
+  const [ceoBankSearch, setCeoBankSearch] = useState('');
+  const [ceoSelectedBankCode, setCeoSelectedBankCode] = useState('');
+  const [ceoAccountNumber, setCeoAccountNumber] = useState('');
+  const [ceoVerifyingName, setCeoVerifyingName] = useState(false);
+  const [ceoVerifiedAccountName, setCeoVerifiedAccountName] = useState<string | null>(null);
+  const [ceoVerifyError, setCeoVerifyError] = useState<string | null>(null);
+  const [ceoCashoutAmount, setCeoCashoutAmount] = useState('');
+  const [ceoCashoutReason, setCeoCashoutReason] = useState('EFADO CEO Benefit Vault Payout');
+  const [ceoSendingTransfer, setCeoSendingTransfer] = useState(false);
+  const [ceoTransferResult, setCeoTransferResult] = useState<{
+    ok: boolean;
+    message: string;
+    reference?: string;
+    transferCode?: string;
+    transferStatus?: string;
+    accountName?: string;
+    bankName?: string;
+    amount?: number;
+  } | null>(null);
+  const [ceoCheckingStatusId, setCeoCheckingStatusId] = useState<string | null>(null);
+  const [ceoTransferStatusMap, setCeoTransferStatusMap] = useState<Record<string, string>>({});
+
+  const fetchCeoPaystackBanks = async () => {
+    setCeoBanksLoading(true);
+    try {
+      const fallbackList = NIGERIAN_BANKS.filter((b) => b.code !== '000');
+      const token = await auth.currentUser?.getIdToken().catch(() => null);
+      if (!token) {
+        setCeoBanks(fallbackList);
+        return;
+      }
+      const res = await fetch(getBackendUrl('/api/paystack/banks?currency=NGN'), {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && Array.isArray(data?.banks) && data.banks.length > 0) {
+        const mergedMap = new Map<string, BankItem>();
+        for (const b of data.banks) {
+          const code = String(b?.code || '').trim();
+          const name = String(b?.name || '').trim();
+          if (code && name && code !== '000') {
+            mergedMap.set(code, { code, name });
+          }
+        }
+        for (const fb of fallbackList) {
+          if (!mergedMap.has(fb.code)) {
+            mergedMap.set(fb.code, fb);
+          }
+        }
+        const sorted = Array.from(mergedMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+        setCeoBanks(sorted);
+      } else {
+        setCeoBanks(fallbackList);
+      }
+    } catch {
+      setCeoBanks(NIGERIAN_BANKS.filter((b) => b.code !== '000'));
+    } finally {
+      setCeoBanksLoading(false);
+    }
+  };
+
+  const handleVerifyCeoBankAccount = async () => {
+    const cleanAcct = ceoAccountNumber.replace(/\D/g, '');
+    const selectedBank = ceoBanks.find((b) => b.code === ceoSelectedBankCode);
+    setCeoTransferResult(null);
+    if (!ceoSelectedBankCode || !selectedBank) {
+      setCeoVerifiedAccountName(null);
+      setCeoVerifyError('Please select a bank first.');
+      return;
+    }
+    if (cleanAcct.length !== 10) {
+      setCeoVerifiedAccountName(null);
+      setCeoVerifyError('Please enter a valid 10-digit account number.');
+      return;
+    }
+
+    setCeoVerifyingName(true);
+    setCeoVerifyError(null);
+    setCeoVerifiedAccountName(null);
+    try {
+      const res = await resolveBankAccount(cleanAcct, ceoSelectedBankCode, selectedBank.name, 'paystack');
+      if (res.success && res.accountName) {
+        setCeoVerifiedAccountName(res.accountName);
+        setCeoVerifyError(null);
+      } else {
+        setCeoVerifiedAccountName(null);
+        setCeoVerifyError(res.message || 'Could not verify account name. Check bank & account number.');
+      }
+    } catch (err: any) {
+      setCeoVerifiedAccountName(null);
+      setCeoVerifyError(err?.message || 'Bank verification failed. Please try again.');
+    } finally {
+      setCeoVerifyingName(false);
+    }
+  };
+
+  const handleExecuteCeoPaystackCashout = async () => {
+    const selectedBank = ceoBanks.find((b) => b.code === ceoSelectedBankCode);
+    const cleanAcct = ceoAccountNumber.replace(/\D/g, '');
+    const amt = Number(ceoCashoutAmount);
+    const vaultNgn = Number(adminStats?.adminWallet || 0);
+
+    if (!auth.currentUser) {
+      setCeoTransferResult({ ok: false, message: 'Sign in with your authorized Admin Firebase account (efado226@gmail.com) to authorize a real Paystack transfer.' });
+      return;
+    }
+    if (!selectedBank) {
+      setCeoTransferResult({ ok: false, message: 'Please select a destination Nigerian bank.' });
+      return;
+    }
+    if (cleanAcct.length !== 10) {
+      setCeoTransferResult({ ok: false, message: 'Please enter a valid 10-digit account number.' });
+      return;
+    }
+    if (!ceoVerifiedAccountName) {
+      setCeoTransferResult({ ok: false, message: 'Please click "Verify Name" first to confirm the recipient account holder.' });
+      return;
+    }
+    if (!Number.isFinite(amt) || amt < 100) {
+      setCeoTransferResult({ ok: false, message: 'Minimum Paystack bank transfer amount is ₦100.' });
+      return;
+    }
+    if (amt > vaultNgn) {
+      setCeoTransferResult({ ok: false, message: `Amount (₦${amt.toLocaleString()}) exceeds your NGN Benefit Vault balance (₦${vaultNgn.toLocaleString()}).` });
+      return;
+    }
+
+    setCeoSendingTransfer(true);
+    setCeoTransferResult(null);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch(getBackendUrl('/api/paystack/ceo-cashout'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          amount: amt,
+          bank_code: selectedBank.code,
+          bank_name: selectedBank.name,
+          account_number: cleanAcct,
+          account_name: ceoVerifiedAccountName,
+          reason: ceoCashoutReason.trim() || 'EFADO CEO Benefit Vault Payout'
+        })
+      });
+
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || data?.message || `Transfer request failed (HTTP ${res.status}).`);
+      }
+
+      setCeoTransferResult({
+        ok: true,
+        message: data.message || `Real Paystack transfer of ₦${amt.toLocaleString()} initiated!`,
+        reference: data.reference,
+        transferCode: data.transfer_code,
+        transferStatus: data.transfer_status,
+        accountName: data.accountName || ceoVerifiedAccountName,
+        bankName: data.bankName || selectedBank.name,
+        amount: amt
+      });
+      setCeoCashoutAmount('');
+      void fetchPaystackBalance();
+    } catch (err: any) {
+      setCeoTransferResult({
+        ok: false,
+        message: err?.message || 'Paystack transfer could not be completed.'
+      });
+    } finally {
+      setCeoSendingTransfer(false);
+    }
+  };
+
+  const handleCheckCeoTransferStatus = async (item: any) => {
+    const ref = String(item?.reference || item?.id || '').trim();
+    const trfCode = String(item?.transfer_code || '').trim();
+    if (!ref && !trfCode) return;
+    if (!auth.currentUser) return;
+
+    const rowKey = item?.id || ref;
+    setCeoCheckingStatusId(rowKey);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const qs = new URLSearchParams();
+      if (ref) qs.set('reference', ref);
+      if (trfCode) qs.set('transfer_code', trfCode);
+      const res = await fetch(getBackendUrl(`/api/paystack/withdraw/status?${qs.toString()}`), {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data?.status) {
+        const st = String(data.status).toLowerCase();
+        setCeoTransferStatusMap((prev) => ({ ...prev, [rowKey]: st }));
+        if (item?.id && (st === 'success' || st === 'failed' || st === 'reversed')) {
+          const mappedStatus = st === 'success' ? 'completed' : 'failed';
+          await updateDoc(doc(db, 'withdrawals', item.id), {
+            status: mappedStatus,
+            transfer_status: st,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        }
+      }
+    } finally {
+      setCeoCheckingStatusId(null);
+    }
+  };
+
+  const scrollToCeoPaystackCashout = () => {
+    setActiveTab('monetization');
+    setTimeout(() => {
+      document.getElementById('ceo-real-paystack-cashout-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
   const handleWithdrawAdminWallet = async () => {
     if (withdrawAdminAmount <= 0) {
       alert("Please enter a valid withdrawal amount.");
@@ -655,6 +882,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
     // Initial fetch and continuous high-sensitivity polling for live CEO telemetry & Paystack balance
     fetchCeoTelemetry();
     fetchPaystackBalance();
+    fetchCeoPaystackBanks();
     const telemetryInterval = setInterval(fetchCeoTelemetry, 15000);
 
     const handleSnapError = (err: any, col: string) => {
@@ -2644,7 +2872,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
 
         {/* Navigation Tabs */}
         {(() => {
-          const pendingPayoutsCount = withdrawals.filter(w => w.status === 'pending').length;
+          const pendingPayoutsCount = withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'pending').length;
           const pendingDepositsCount = [
             ...depositsList.filter(d => d.status === 'pending'),
             ...transactions.filter(t => t.type === 'deposit' && t.status === 'pending' && !depositsList.some(d => d.id === t.id))
@@ -3390,7 +3618,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                           </div>
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pending Payouts</span>
                         </div>
-                        <p className="text-3xl font-black text-rose-400 font-display">{withdrawals.filter(w => w.status === 'pending').length}</p>
+                        <p className="text-3xl font-black text-rose-400 font-display">{withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'pending').length}</p>
                       </div>
                       <p className="text-[9px] text-slate-400">Awaiting CEO disbursement approval</p>
                     </div>
@@ -3598,7 +3826,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                     ...depositsList.filter(d => d.status === 'pending'),
                     ...transactions.filter(t => t.type === 'deposit' && t.status === 'pending' && !depositsList.some(d => d.id === t.id))
                   ];
-                  const pendingPayouts = withdrawals.filter(w => w.status === 'pending');
+                  const pendingPayouts = withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'pending');
                   const totalPendingCount = pendingDeposits.length + pendingPayouts.length;
 
                   return (
@@ -4433,9 +4661,10 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
 
                   {/* Summary Metric Counters */}
                   {(() => {
-                    const pendingList = withdrawals.filter(w => w.status === 'pending');
-                    const completedList = withdrawals.filter(w => w.status === 'completed');
-                    const failedList = withdrawals.filter(w => w.status === 'failed');
+                    const playerWithdrawals = withdrawals.filter(w => w.userId !== 'ADMIN_CEO');
+                    const pendingList = playerWithdrawals.filter(w => w.status === 'pending');
+                    const completedList = playerWithdrawals.filter(w => w.status === 'completed');
+                    const failedList = playerWithdrawals.filter(w => w.status === 'failed');
                     const totalPendingAmount = pendingList.reduce((acc, w) => acc + (w.amount || 0), 0);
                     const totalPaidOutAmount = completedList.reduce((acc, w) => acc + (w.amount || 0), 0);
 
@@ -4458,7 +4687,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                         </div>
                         <div className="bg-slate-950/60 border border-indigo-500/30 p-4 rounded-2xl">
                           <span className="text-[8.5px] font-black text-indigo-300 uppercase tracking-widest block mb-1">All Cash Outs Logged</span>
-                          <span className="text-2xl font-black text-white font-mono">{withdrawals.length}</span>
+                          <span className="text-2xl font-black text-white font-mono">{playerWithdrawals.length}</span>
                           <p className="text-[10px] text-slate-400 font-bold mt-1">100% Real-Time Ledger</p>
                         </div>
                       </div>
@@ -4471,10 +4700,10 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                   {/* Status Filters */}
                   <div className="flex items-center gap-2 overflow-x-auto no-scrollbar bg-slate-900/80 p-1.5 rounded-2xl border border-white/10">
                     {[
-                      { id: 'pending', label: `Pending Approvals (${withdrawals.filter(w => w.status === 'pending').length})`, color: 'bg-pink-600 text-white' },
-                      { id: 'all', label: `All Requests (${withdrawals.length})`, color: 'bg-indigo-600 text-white' },
-                      { id: 'completed', label: `Completed & Paid (${withdrawals.filter(w => w.status === 'completed').length})`, color: 'bg-emerald-600 text-white' },
-                      { id: 'failed', label: `Declined / Refunded (${withdrawals.filter(w => w.status === 'failed').length})`, color: 'bg-rose-600 text-white' }
+                      { id: 'pending', label: `Pending Approvals (${withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'pending').length})`, color: 'bg-pink-600 text-white' },
+                      { id: 'all', label: `All Requests (${withdrawals.filter(w => w.userId !== 'ADMIN_CEO').length})`, color: 'bg-indigo-600 text-white' },
+                      { id: 'completed', label: `Completed & Paid (${withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'completed').length})`, color: 'bg-emerald-600 text-white' },
+                      { id: 'failed', label: `Declined / Refunded (${withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'failed').length})`, color: 'bg-rose-600 text-white' }
                     ].map(f => (
                       <button
                         key={f.id}
@@ -4506,6 +4735,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                   {(() => {
                     const filteredList = withdrawals
                       .filter(w => {
+                        if (w.userId === 'ADMIN_CEO') return false;
                         if (withdrawalFilter !== 'all' && w.status !== withdrawalFilter) return false;
                         if (!withdrawalSearchQuery.trim()) return true;
                         const q = withdrawalSearchQuery.toLowerCase();
@@ -4662,7 +4892,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                 className="space-y-8 text-left"
               >
                 {/* Direct Link to Player Cash Outs for CEO ease of access */}
-                {withdrawals.filter(w => w.status === 'pending').length > 0 && (
+                {withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'pending').length > 0 && (
                   <div className="bg-gradient-to-r from-pink-950/60 via-slate-900 to-amber-950/60 border-2 border-pink-500/40 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-xl">
                     <div className="flex items-center gap-3">
                       <div className="p-2 bg-pink-500/20 rounded-xl text-pink-400">
@@ -4670,7 +4900,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                       </div>
                       <div>
                         <h4 className="text-xs font-black text-white uppercase tracking-wider">
-                          🚨 {withdrawals.filter(w => w.status === 'pending').length} Player Cash Out Request(s) Awaiting CEO Approval
+                          🚨 {withdrawals.filter(w => w.userId !== 'ADMIN_CEO' && w.status === 'pending').length} Player Cash Out Request(s) Awaiting CEO Approval
                         </h4>
                         <p className="text-[10px] text-slate-400 font-bold">
                           Players have submitted withdrawal requests to their nominated bank accounts.
@@ -4685,11 +4915,12 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                     </button>
                   </div>
                 )}
-                {/* 1. Header Information: Real Paystack Treasury & Internal Vault Accounting */}
+
+                {/* 1. Header Information: Real Paystack Cash-Out CTA + Live Treasury Status */}
                 <div className="bg-gradient-to-r from-slate-900 to-indigo-950 p-8 rounded-[2.5rem] border border-white/10 shadow-2xl relative overflow-hidden">
-                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 z-10 relative">
+                  <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6 z-10 relative">
                     <div className="space-y-2 text-left">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest flex items-center gap-1 border ${
                           paystackBalanceState.connected
                             ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
@@ -4706,162 +4937,530 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                         Real Paystack &amp; Vault Treasury
                       </h3>
                       <p className="text-xs text-slate-300 max-w-2xl font-medium leading-relaxed">
-                        All real NGN deposits and payouts settle exclusively through the live Paystack gateway and your Paystack Settlement Bank. Internal Firestore vaults below track net house profit and multi-currency platform accounting only.
+                        Compare your <strong>Real Paystack Balance</strong> (actual bank money ready to transfer) side-by-side against your <strong>Benefit Vault Balance</strong> (internal Firestore profit ledger), and send real bank payouts directly to your external Nigerian bank account.
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex flex-wrap items-center gap-3 shrink-0">
                       <button
+                        type="button"
+                        onClick={scrollToCeoPaystackCashout}
+                        className="px-6 py-3.5 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-black rounded-2xl text-xs uppercase tracking-widest transition-all active:scale-95 shadow-xl shadow-emerald-500/25 flex items-center gap-2 border border-emerald-300/40"
+                      >
+                        <Send className="w-4 h-4" />
+                        REAL PAYSTACK CASH-OUT
+                      </button>
+                      <button
+                        type="button"
                         onClick={fetchPaystackBalance}
                         disabled={paystackBalanceState.loading}
-                        className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-black rounded-2xl text-xs uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2"
+                        className="px-5 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-black rounded-2xl text-xs uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2"
                       >
                         <RefreshCw className={`w-4 h-4 ${paystackBalanceState.loading ? 'animate-spin' : ''}`} />
                         {paystackBalanceState.loading ? 'Checking Paystack...' : 'Refresh Live Balance'}
                       </button>
                       <button
+                        type="button"
                         onClick={() => setShowAdminWithdrawModal(true)}
-                        className="px-5 py-3 bg-slate-800 hover:bg-slate-700 border border-white/10 text-white font-black rounded-2xl text-xs uppercase tracking-widest transition-all"
+                        className="px-4 py-3.5 bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 font-black rounded-2xl text-[11px] uppercase tracking-wider transition-all"
                       >
-                        Record Benefit Withdrawal
+                        Record Manual Ledger Entry
                       </button>
                     </div>
                   </div>
                 </div>
 
-                {/* 2. Live Paystack Settlement Balance Cards */}
-                <div className="bg-slate-900/70 border border-emerald-500/20 p-6 rounded-3xl space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                      <Landmark className="w-5 h-5 text-emerald-400" />
-                      Live Paystack Gateway Settlement Balance
-                    </h4>
-                    <span className="text-[10px] font-mono uppercase text-slate-400">Source: /api/paystack/balance</span>
-                  </div>
+                {/* 2. SIDE-BY-SIDE: REAL PAYSTACK BALANCE (BANK MONEY) vs BENEFIT VAULT BALANCE (NOTEBOOK MONEY) */}
+                {(() => {
+                  const ngnPaystackEntry =
+                    paystackBalanceState.balances.find((b) => String(b.currency).toUpperCase() === 'NGN') ||
+                    paystackBalanceState.balances[0] ||
+                    null;
+                  const paystackNgnMajor = ngnPaystackEntry ? Number(ngnPaystackEntry.balanceMajor || 0) : 0;
+                  const vaultNgnMajor = Number(adminStats?.adminWallet || 0);
+                  const maxSendableNgn = paystackBalanceState.connected
+                    ? Math.max(0, Math.min(vaultNgnMajor, paystackNgnMajor))
+                    : 0;
 
-                  {paystackBalanceState.connected && paystackBalanceState.balances.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {paystackBalanceState.balances.map((b, idx) => (
-                        <div key={idx} className="bg-slate-950 border border-emerald-500/30 p-5 rounded-2xl text-left">
-                          <p className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">Paystack Available ({b.currency})</p>
-                          <p className="text-2xl font-black text-white font-mono mt-1">
-                            {b.currency === 'NGN' ? '₦' : `${b.currency} `}{b.balanceMajor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </p>
-                          <p className="text-[10px] text-slate-500 mt-2">Settled via configured Paystack Settlement Bank</p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="bg-slate-950 border border-amber-500/20 p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                      <div className="text-left">
-                        <p className="text-xs font-black text-amber-300 uppercase">Not Connected</p>
-                        <p className="text-xs text-slate-400 mt-1">
-                          {paystackBalanceState.error || 'Live Paystack settlement balance unavailable. Sign in with an authorized admin Firebase account or verify PAYSTACK_SECRET_KEY on the server.'}
-                        </p>
-                      </div>
-                      <button
-                        onClick={fetchPaystackBalance}
-                        className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0"
-                      >
-                        Retry Connection
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Real Internal Firestore Vault Ledger + External Monetization Integrations */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <div className="bg-slate-900/70 border border-white/10 p-6 rounded-3xl space-y-4 text-left">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-black text-white uppercase tracking-wider">Internal Firestore Vault Ledger</h4>
-                      <span className="text-[9px] font-mono text-indigo-400 uppercase">adminStats/global</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="bg-slate-950 p-4 rounded-2xl border border-white/5">
-                        <p className="text-[9px] font-black text-slate-500 uppercase">NGN Benefit Vault</p>
-                        <p className="text-xl font-black text-emerald-400 font-mono mt-1">₦{(adminStats?.adminWallet || 0).toLocaleString()}</p>
-                      </div>
-                      <div className="bg-slate-950 p-4 rounded-2xl border border-white/5">
-                        <p className="text-[9px] font-black text-slate-500 uppercase">Total House Gain (NGN)</p>
-                        <p className="text-xl font-black text-white font-mono mt-1">₦{(adminStats?.totalHouseGain || 0).toLocaleString()}</p>
-                      </div>
-                      <div className="bg-slate-950 p-4 rounded-2xl border border-white/5">
-                        <p className="text-[9px] font-black text-slate-500 uppercase">USD / EUR / GBP Ledgers</p>
-                        <p className="text-sm font-black text-blue-300 font-mono mt-1">
-                          ${(adminStats?.adminWalletUSD || 0).toLocaleString()} • €{(adminStats?.adminWalletEUR || 0).toLocaleString()} • £{(adminStats?.adminWalletGBP || 0).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="bg-slate-950 p-4 rounded-2xl border border-white/5">
-                        <p className="text-[9px] font-black text-slate-500 uppercase">Paystack Channel Deposits</p>
-                        <p className="text-sm font-black text-indigo-300 font-mono mt-1">
-                          {depositsList.filter(d => d.status === 'completed' || d.status === 'success').length} Completed
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-900/70 border border-white/10 p-6 rounded-3xl space-y-4 text-left">
-                    <h4 className="text-sm font-black text-white uppercase tracking-wider">External Ad &amp; Affiliate APIs</h4>
-                    <div className="space-y-3">
-                      {[
-                        { name: 'Google AdSense Reporting API', desc: 'Direct publisher revenue sync' },
-                        { name: 'Affiliate Network Payout API', desc: 'External CPA commission reporting' },
-                        { name: 'Direct Ad Billing Webhook', desc: 'Automated external sponsor invoicing' }
-                      ].map((ext, i) => (
-                        <div key={i} className="bg-slate-950 p-4 rounded-2xl border border-white/5 flex items-center justify-between">
-                          <div>
-                            <p className="text-xs font-black text-white">{ext.name}</p>
-                            <p className="text-[10px] text-slate-500">{ext.desc}</p>
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        {/* LEFT: REAL PAYSTACK BANK MONEY */}
+                        <div className="bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-950 border-2 border-emerald-500/40 p-6 rounded-3xl space-y-4 shadow-xl text-left">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9.5px] font-black uppercase tracking-widest">
+                              BANK MONEY • REAL PAYSTACK BALANCE
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400">/api/paystack/balance</span>
                           </div>
-                          <span className="px-2.5 py-1 bg-slate-800 border border-white/10 text-slate-400 rounded-full text-[9px] font-black uppercase tracking-widest">
-                            Not Connected
-                          </span>
+
+                          {paystackBalanceState.connected && paystackBalanceState.balances.length > 0 ? (
+                            <div className="space-y-3">
+                              <div className="bg-slate-950/90 border border-emerald-500/30 p-5 rounded-2xl">
+                                <p className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
+                                  Available in Paystack Account ({ngnPaystackEntry?.currency || 'NGN'})
+                                </p>
+                                <p className="text-3xl sm:text-4xl font-black text-white font-mono mt-1.5 tracking-tight">
+                                  {ngnPaystackEntry?.currency === 'NGN' ? '₦' : `${ngnPaystackEntry?.currency} `}
+                                  {paystackNgnMajor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </p>
+                                <p className="text-[11px] text-emerald-200/80 font-medium mt-2">
+                                  Real cash sitting in Paystack right now. Real external bank transfers debit directly from this pool.
+                                </p>
+                              </div>
+                              {paystackBalanceState.balances.length > 1 && (
+                                <div className="flex flex-wrap gap-2">
+                                  {paystackBalanceState.balances.slice(1).map((b, idx) => (
+                                    <span key={idx} className="px-3 py-1.5 bg-slate-950 border border-white/10 rounded-xl text-xs font-mono font-bold text-slate-200">
+                                      {b.currency} {b.balanceMajor.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="bg-slate-950/90 border border-amber-500/30 p-5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                              <div className="text-left">
+                                <p className="text-xs font-black text-amber-300 uppercase">Paystack Balance Not Connected</p>
+                                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                                  {paystackBalanceState.error || 'Sign in with your authorized admin Firebase account (efado226@gmail.com) and ensure PAYSTACK_SECRET_KEY is configured.'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={fetchPaystackBalance}
+                                className="px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0"
+                              >
+                                Retry Connection
+                              </button>
+                            </div>
+                          )}
                         </div>
-                      ))}
+
+                        {/* RIGHT: INTERNAL FIRESTORE BENEFIT VAULT (NOTEBOOK MONEY) */}
+                        <div className="bg-gradient-to-br from-indigo-950/50 via-slate-900 to-slate-950 border-2 border-indigo-500/30 p-6 rounded-3xl space-y-4 shadow-xl text-left">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 text-[9.5px] font-black uppercase tracking-widest">
+                              NOTEBOOK MONEY • BENEFIT VAULT LEDGER
+                            </span>
+                            <span className="text-[10px] font-mono text-indigo-300">adminStats/global</span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="bg-slate-950/90 p-4 rounded-2xl border border-indigo-500/20 col-span-2 sm:col-span-1">
+                              <p className="text-[9px] font-black text-slate-400 uppercase">NGN Benefit Vault</p>
+                              <p className="text-2xl sm:text-3xl font-black text-amber-300 font-mono mt-1">
+                                ₦{vaultNgnMajor.toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="bg-slate-950/90 p-4 rounded-2xl border border-white/5 col-span-2 sm:col-span-1">
+                              <p className="text-[9px] font-black text-slate-400 uppercase">Total House Gain (NGN)</p>
+                              <p className="text-2xl font-black text-white font-mono mt-1">
+                                ₦{(adminStats?.totalHouseGain || 0).toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="bg-slate-950/90 p-3.5 rounded-2xl border border-white/5">
+                              <p className="text-[9px] font-black text-slate-500 uppercase">USD / EUR / GBP Ledgers</p>
+                              <p className="text-xs font-black text-blue-300 font-mono mt-1">
+                                ${(adminStats?.adminWalletUSD || 0).toLocaleString()} • €{(adminStats?.adminWalletEUR || 0).toLocaleString()} • £{(adminStats?.adminWalletGBP || 0).toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="bg-slate-950/90 p-3.5 rounded-2xl border border-white/5">
+                              <p className="text-[9px] font-black text-slate-500 uppercase">Max Real Sendable Now</p>
+                              <p className="text-sm font-black text-emerald-400 font-mono mt-1">
+                                {paystackBalanceState.connected ? `₦${maxSendableNgn.toLocaleString()}` : 'Connect Paystack'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] text-slate-400 font-medium leading-relaxed">
+                            Notebook ledger tracks platform fee earnings in Firestore. To move real money from your Benefit Vault into your bank account, use the <strong>Real Paystack Cash-Out</strong> below.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* 3. REAL PAYSTACK CASH-OUT FORM (Select Bank -> Account Number -> Verify Name -> Amount -> SEND) */}
+                      <div
+                        id="ceo-real-paystack-cashout-panel"
+                        className="bg-slate-900/90 border-2 border-emerald-500/40 rounded-[2rem] p-6 sm:p-8 shadow-2xl space-y-6"
+                      >
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-5">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-black uppercase tracking-widest">
+                                LIVE BANK TRANSFER • PAYSTACK API
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[9px] font-black uppercase tracking-widest">
+                                DEBITS BENEFIT VAULT + SENDS REAL MONEY
+                              </span>
+                            </div>
+                            <h4 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight flex items-center gap-2.5 pt-1">
+                              <Landmark className="w-6 h-6 text-emerald-400" />
+                              CEO Real Paystack Cash-Out to External Bank
+                            </h4>
+                            <p className="text-xs text-slate-400 font-medium">
+                              1. Select your bank → 2. Enter 10-digit account number → 3. Verify Name → 4. Enter amount from Benefit Vault → 5. Click SEND.
+                            </p>
+                          </div>
+
+                          <div className="bg-slate-950 border border-white/10 rounded-2xl px-4 py-3 text-right shrink-0">
+                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Vault vs Real Paystack Limit</p>
+                            <p className="text-xs font-mono font-black text-emerald-400 mt-0.5">
+                              Vault: ₦{vaultNgnMajor.toLocaleString()} • Paystack: {paystackBalanceState.connected ? `₦${paystackNgnMajor.toLocaleString()}` : 'Offline'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!auth.currentUser && (
+                          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 font-bold flex items-center gap-2.5">
+                            <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
+                            <span>
+                              Sign in with your authorized Admin Google/Firebase account (efado226@gmail.com) to authorize live Paystack transfers from your Benefit Vault.
+                            </span>
+                          </div>
+                        )}
+
+                        {paystackBalanceState.connected && vaultNgnMajor > paystackNgnMajor && (
+                          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 font-semibold">
+                            <strong>Heads up:</strong> Your Benefit Vault notebook shows <strong>₦{vaultNgnMajor.toLocaleString()}</strong>, while your live Paystack balance holds <strong>₦{paystackNgnMajor.toLocaleString()}</strong>. You can transfer up to <strong>₦{maxSendableNgn.toLocaleString()}</strong> via Paystack right now.
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                          {/* Step 1: Select Bank */}
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[10px] font-black text-slate-300 uppercase tracking-widest">
+                                1. Select Bank ({ceoBanks.length} Banks)
+                              </label>
+                              <button
+                                type="button"
+                                onClick={fetchCeoPaystackBanks}
+                                disabled={ceoBanksLoading}
+                                className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
+                              >
+                                <RefreshCw className={`w-3 h-3 ${ceoBanksLoading ? 'animate-spin' : ''}`} />
+                                Reload Banks
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={ceoBankSearch}
+                              onChange={(e) => setCeoBankSearch(e.target.value)}
+                              placeholder="Search bank name (e.g. GTBank, OPay, Zenith, Access)..."
+                              className="w-full px-4 py-2.5 bg-slate-950 border border-white/10 rounded-xl text-xs font-bold text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+                            />
+                            <select
+                              value={ceoSelectedBankCode}
+                              onChange={(e) => {
+                                setCeoSelectedBankCode(e.target.value);
+                                setCeoVerifiedAccountName(null);
+                                setCeoVerifyError(null);
+                                setCeoTransferResult(null);
+                              }}
+                              className="w-full px-4 py-3.5 bg-slate-950 border border-white/15 rounded-2xl text-sm font-bold text-white focus:outline-none focus:border-emerald-400 cursor-pointer"
+                            >
+                              <option value="">-- Select Destination Bank --</option>
+                              {ceoBanks
+                                .filter((b) =>
+                                  !ceoBankSearch.trim()
+                                    ? true
+                                    : b.name.toLowerCase().includes(ceoBankSearch.trim().toLowerCase()) ||
+                                      b.code.includes(ceoBankSearch.trim())
+                                )
+                                .map((bank) => (
+                                  <option key={bank.code} value={bank.code}>
+                                    {bank.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+
+                          {/* Step 2 & 3: Enter Account Number + Verify Name */}
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-black text-slate-300 uppercase tracking-widest block">
+                              2. Account Number &amp; 3. Verify Account Name
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2.5">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={10}
+                                value={ceoAccountNumber}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                                  setCeoAccountNumber(digits);
+                                  setCeoVerifiedAccountName(null);
+                                  setCeoVerifyError(null);
+                                  setCeoTransferResult(null);
+                                }}
+                                placeholder="Enter 10-digit NUBAN account number"
+                                className="flex-1 px-4 py-3.5 bg-slate-950 border border-white/15 rounded-2xl text-base font-mono font-black text-white placeholder-slate-600 focus:outline-none focus:border-emerald-400 tracking-wider"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleVerifyCeoBankAccount}
+                                disabled={ceoVerifyingName || !ceoSelectedBankCode || ceoAccountNumber.length !== 10}
+                                className="px-5 py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white font-black rounded-2xl text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 shrink-0"
+                              >
+                                {ceoVerifyingName ? (
+                                  <>
+                                    <RefreshCw className="w-4 h-4 animate-spin" />
+                                    Verifying...
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShieldCheck className="w-4 h-4" />
+                                    Verify Name
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 px-1">
+                              <span>{ceoAccountNumber.length}/10 digits</span>
+                              <span>Live NIBSS / Paystack Verification</span>
+                            </div>
+
+                            {ceoVerifiedAccountName && (
+                              <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 flex items-center gap-2.5 text-emerald-200">
+                                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                                <div>
+                                  <p className="text-[9.5px] font-black uppercase tracking-widest text-emerald-400">Verified Account Holder Name</p>
+                                  <p className="text-sm font-black text-white tracking-wide">{ceoVerifiedAccountName}</p>
+                                </div>
+                              </div>
+                            )}
+
+                            {ceoVerifyError && (
+                              <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-xs font-bold text-rose-200 flex items-center gap-2">
+                                <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                                <span>{ceoVerifyError}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Step 4 & 5: Enter Amount from Benefit Vault + Narration + SEND Button */}
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-end pt-2 border-t border-white/10">
+                          <div className="md:col-span-5 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[10px] font-black text-slate-300 uppercase tracking-widest">
+                                4. Amount from Benefit Vault (₦ NGN)
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                {[
+                                  { label: '25%', pct: 0.25 },
+                                  { label: '50%', pct: 0.5 },
+                                  { label: 'MAX', pct: 1 }
+                                ].map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => {
+                                      const base = paystackBalanceState.connected ? maxSendableNgn : vaultNgnMajor;
+                                      const val = Math.floor(base * preset.pct);
+                                      setCeoCashoutAmount(val > 0 ? String(val) : '');
+                                      setCeoTransferResult(null);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-white/10 hover:bg-emerald-500/25 text-[9.5px] font-black text-emerald-300 transition-all"
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="relative">
+                              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-black text-emerald-400 font-mono select-none">₦</span>
+                              <input
+                                type="number"
+                                min={100}
+                                step="any"
+                                value={ceoCashoutAmount}
+                                onChange={(e) => {
+                                  setCeoCashoutAmount(e.target.value);
+                                  setCeoTransferResult(null);
+                                }}
+                                placeholder="0.00"
+                                className="w-full pl-10 pr-4 py-3.5 bg-slate-950 border border-white/15 rounded-2xl text-xl font-mono font-black text-white placeholder-slate-600 focus:outline-none focus:border-emerald-400"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="md:col-span-4 space-y-2">
+                            <label className="text-[10px] font-black text-slate-300 uppercase tracking-widest block">
+                              Transfer Narration / Reason
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={ceoCashoutReason}
+                              onChange={(e) => setCeoCashoutReason(e.target.value)}
+                              placeholder="EFADO CEO Benefit Vault Payout"
+                              className="w-full px-4 py-3.5 bg-slate-950 border border-white/15 rounded-2xl text-xs font-bold text-white placeholder-slate-600 focus:outline-none focus:border-emerald-400"
+                            />
+                          </div>
+
+                          <div className="md:col-span-3">
+                            <button
+                              type="button"
+                              onClick={handleExecuteCeoPaystackCashout}
+                              disabled={
+                                ceoSendingTransfer ||
+                                !ceoSelectedBankCode ||
+                                ceoAccountNumber.length !== 10 ||
+                                !ceoVerifiedAccountName ||
+                                !(Number(ceoCashoutAmount) >= 100)
+                              }
+                              className="w-full py-4 px-5 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-black rounded-2xl text-sm uppercase tracking-widest transition-all active:scale-95 shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-2"
+                            >
+                              {ceoSendingTransfer ? (
+                                <>
+                                  <RefreshCw className="w-4 h-4 animate-spin" />
+                                  SENDING...
+                                </>
+                              ) : (
+                                <>
+                                  <Send className="w-4 h-4" />
+                                  {Number(ceoCashoutAmount) >= 100
+                                    ? `SEND ₦${Number(ceoCashoutAmount).toLocaleString()}`
+                                    : 'SEND'}
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {ceoTransferResult && (
+                          <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            ceoTransferResult.ok
+                              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-100'
+                              : 'bg-rose-500/15 border-rose-500/40 text-rose-100'
+                          }`}>
+                            <div className="flex items-start gap-3">
+                              {ceoTransferResult.ok ? (
+                                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                              ) : (
+                                <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                              )}
+                              <div className="space-y-1 text-xs">
+                                <p className="font-black">{ceoTransferResult.message}</p>
+                                {ceoTransferResult.reference && (
+                                  <p className="text-[11px] font-mono text-slate-300">
+                                    Ref: {ceoTransferResult.reference}
+                                    {ceoTransferResult.transferCode ? ` • Transfer Code: ${ceoTransferResult.transferCode}` : ''}
+                                    {ceoTransferResult.transferStatus ? ` • Status: ${ceoTransferResult.transferStatus.toUpperCase()}` : ''}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
+                  );
+                })()}
+
+                {/* 4. External Ad & Affiliate Integrations */}
+                <div className="bg-slate-900/70 border border-white/10 p-6 rounded-3xl space-y-4 text-left">
+                  <h4 className="text-sm font-black text-white uppercase tracking-wider">External Ad &amp; Affiliate APIs</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {[
+                      { name: 'Google AdSense Reporting API', desc: 'Direct publisher revenue sync' },
+                      { name: 'Affiliate Network Payout API', desc: 'External CPA commission reporting' },
+                      { name: 'Direct Ad Billing Webhook', desc: 'Automated external sponsor invoicing' }
+                    ].map((ext, i) => (
+                      <div key={i} className="bg-slate-950 p-4 rounded-2xl border border-white/5 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-black text-white">{ext.name}</p>
+                          <p className="text-[10px] text-slate-500">{ext.desc}</p>
+                        </div>
+                        <span className="px-2.5 py-1 bg-slate-800 border border-white/10 text-slate-400 rounded-full text-[9px] font-black uppercase tracking-widest shrink-0">
+                          Not Connected
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
-                {/* 4. Real CEO Ledger Withdrawals (from Firestore withdrawals collection) */}
+                {/* 5. CEO Benefit Vault & Real Paystack Payout Records */}
                 <div className="bg-slate-800/20 p-8 rounded-[2.5rem] border border-white/5 space-y-6">
-                  <div className="flex justify-between items-center text-left">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-left">
                     <div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-wider">CEO Benefit Ledger Withdrawal Records</h4>
+                      <h4 className="text-sm font-black text-white uppercase tracking-wider">CEO Benefit Vault &amp; Paystack Transfer History</h4>
                       <p className="text-[10px] text-slate-400 uppercase tracking-widest leading-none mt-1">
-                        Internal accounting entries synced with Firestore withdrawals (USER ID: ADMIN_CEO)
+                        Live Paystack bank transfers and manual Benefit Vault ledger entries (ADMIN_CEO)
                       </p>
                     </div>
-                    <span className="text-[9px] font-mono text-indigo-400 font-black">Real Firestore Ledger Only</span>
+                    <span className="text-[9px] font-mono text-emerald-400 font-black">Paystack + Firestore Synced</span>
                   </div>
 
                   <div className="divide-y divide-white/5">
                     {withdrawals.filter(w => w.userId === 'ADMIN_CEO').length === 0 ? (
                       <div className="py-6 text-center text-xs text-slate-500 italic">
-                        No CEO benefit ledger withdrawal entries recorded yet.
+                        No CEO benefit vault cash-outs recorded yet.
                       </div>
                     ) : (
                       withdrawals
                         .filter(w => w.userId === 'ADMIN_CEO')
-                        .map((item: any) => (
-                          <div key={item.id} className="py-4 flex justify-between items-center hover:bg-white/[0.01] px-2 rounded-xl text-left">
-                            <div>
-                              <p className="text-xs font-black text-white uppercase tracking-tight">
-                                {item.bankName || 'Paystack Settlement Bank'}
-                              </p>
-                              <p className="text-[9.5px] text-slate-400 mt-1 font-mono uppercase tracking-wider">
-                                Ref: {item.accountNumber || 'Settlement Ledger'} • {item.accountName || 'CEO Ledger Record'}
-                              </p>
+                        .map((item: any) => {
+                          const rowKey = item.id || item.reference;
+                          const bankTitle = item.accountDetails?.bankName || item.bankName || 'Paystack Settlement Bank';
+                          const acctNum = item.accountDetails?.accountNumber || item.accountNumber || 'Settlement Ledger';
+                          const acctName = item.accountDetails?.accountName || item.accountName || 'CEO Ledger Record';
+                          const isRealTransfer = Boolean(item.isRealTransfer || item.gateway === 'paystack' || item.transfer_code);
+                          const liveTrfStatus = ceoTransferStatusMap[rowKey] || item.transfer_status || item.status || 'completed';
+
+                          return (
+                            <div key={rowKey} className="py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:bg-white/[0.01] px-2 rounded-xl text-left">
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-xs font-black text-white uppercase tracking-tight">
+                                    {bankTitle}
+                                  </p>
+                                  <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest ${
+                                    isRealTransfer
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-slate-700/60 text-slate-300'
+                                  }`}>
+                                    {isRealTransfer ? 'REAL PAYSTACK TRANSFER' : 'MANUAL LEDGER'}
+                                  </span>
+                                </div>
+                                <p className="text-[9.5px] text-slate-400 font-mono uppercase tracking-wider">
+                                  Acct: {acctNum} • {acctName}
+                                  {item.reference ? ` • Ref: ${item.reference}` : ''}
+                                  {item.transfer_code ? ` • Code: ${item.transfer_code}` : ''}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-3 self-end sm:self-center">
+                                {isRealTransfer && item.status === 'pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCheckCeoTransferStatus(item)}
+                                    disabled={ceoCheckingStatusId === rowKey}
+                                    className="px-2.5 py-1 bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/30 text-indigo-300 rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center gap-1"
+                                  >
+                                    <RefreshCw className={`w-3 h-3 ${ceoCheckingStatusId === rowKey ? 'animate-spin' : ''}`} />
+                                    Check Status
+                                  </button>
+                                )}
+                                <div className="text-right">
+                                  <p className="text-sm font-black text-rose-400 font-mono">
+                                    -{item.currency === 'USD' ? '$' : item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '₦'}{Number(item.amount || 0).toLocaleString()}
+                                  </p>
+                                  <span className={`text-[7.5px] font-black uppercase px-2 py-0.5 rounded tracking-widest ${
+                                    item.status === 'failed'
+                                      ? 'text-rose-300 bg-rose-500/15'
+                                      : item.status === 'pending'
+                                        ? 'text-amber-300 bg-amber-500/15'
+                                        : 'text-emerald-400 bg-emerald-500/10'
+                                  }`}>
+                                    {liveTrfStatus}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-right">
-                              <p className="text-sm font-black text-rose-400 font-mono">
-                                -{item.currency === 'USD' ? '$' : item.currency === 'EUR' ? '€' : item.currency === 'GBP' ? '£' : '₦'}{Number(item.amount || 0).toLocaleString()}
-                              </p>
-                              <span className="text-[7.5px] font-black uppercase text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded tracking-widest">
-                                {item.status || 'completed'}
-                              </span>
-                            </div>
-                          </div>
-                        ))
+                          );
+                        })
                     )}
                   </div>
                 </div>

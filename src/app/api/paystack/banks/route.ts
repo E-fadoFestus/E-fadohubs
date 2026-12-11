@@ -18,7 +18,7 @@ export async function GET(req: Request) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const paystackRes = await getPaystackBanks('nigeria', 100);
+    const paystackRes = await getPaystackBanks('nigeria', 200);
     const rawBanks = paystackRes?.data || [];
 
     const banks = rawBanks
