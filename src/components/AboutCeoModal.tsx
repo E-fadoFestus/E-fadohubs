@@ -124,7 +124,7 @@ export const AboutCeoModal: React.FC<AboutCeoModalProps> = ({ isOpen, onClose })
                 {/* Narrative blocks */}
                 <div className="space-y-6 text-slate-300 leading-relaxed font-medium">
                   <p className="text-base text-white/90 font-semibold italic border-l-2 border-emerald-500 pl-4 py-1">
-                    "Okhawere Festus is the CEO of EFADO Technology Computer Engineering and Training Services and Efado Hubs Connect. A Nigerian Computer Engineer, he has distinguished himself through technological inventions driven by a core ambition to make the world a better place to inhabit."
+                    "Okhawere Festus is the CEO of EFADO Technology Computer Engineering and Training Services and EFADO Super App. A Nigerian Computer Engineer, he has distinguished himself through technological inventions driven by a core ambition to make the world a better place to inhabit."
                   </p>
                   
                   <p className="text-sm">

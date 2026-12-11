@@ -38,7 +38,7 @@ export const AmlPolicyModal: React.FC<AmlPolicyModalProps> = ({ onClose }) => {
           {/* Cover card */}
           <div className="bg-slate-950 border border-white/5 p-6 rounded-2xl text-center space-y-4">
             <h1 className="text-xl font-black text-white uppercase tracking-wider">EFADO TECHNOLOGY COMPUTER ENGINEERING AND TRAINING SERVICES</h1>
-            <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest">Trading as: Efado Hubs Connect (e-fado.com)</p>
+            <p className="text-xs font-bold text-indigo-400 uppercase tracking-widest">Trading as: EFADO Super App (e-fado.com)</p>
             <div className="flex flex-wrap justify-center gap-6 text-[10px] text-slate-500 font-bold uppercase tracking-wider">
               <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Date of Registration: June 9, 2021</span>
               <span className="flex items-center gap-1.5"><FileCheck className="w-3.5 h-3.5" /> Policy Effective Date: 2026</span>
@@ -48,7 +48,7 @@ export const AmlPolicyModal: React.FC<AmlPolicyModalProps> = ({ onClose }) => {
           <div className="space-y-6">
             <h3 className="text-xs font-black text-white tracking-wider uppercase border-l-4 border-indigo-500 pl-3">1. POLICY STATEMENT</h3>
             <p className="text-[11px] leading-relaxed text-slate-400">
-              EFADO Technology Computer Engineering and Training Services (&quot;EFADO Tech,&quot; &quot;the business,&quot; &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;) &mdash; registered on June 8, 2021 &mdash; is committed to conducting business in full compliance with all applicable anti-money laundering laws and regulations in Nigeria, including the Money Laundering (Prohibition) Act, 2022, and the Central Bank of Nigeria (CBN) AML/CFT regulations. We recognize that our platform, Efado Hubs Connect, serves as a digital ecosystem connecting users across multiple service verticals, and we take seriously our responsibility to prevent our platform from being used for money laundering or terrorist financing activities.
+              EFADO Technology Computer Engineering and Training Services (&quot;EFADO Tech,&quot; &quot;the business,&quot; &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;) &mdash; registered on June 8, 2021 &mdash; is committed to conducting business in full compliance with all applicable anti-money laundering laws and regulations in Nigeria, including the Money Laundering (Prohibition) Act, 2022, and the Central Bank of Nigeria (CBN) AML/CFT regulations. We recognize that our platform, EFADO Super App, serves as a digital ecosystem connecting users across multiple service verticals, and we take seriously our responsibility to prevent our platform from being used for money laundering or terrorist financing activities.
             </p>
             <p className="text-[11px] leading-relaxed text-slate-400">
               This policy outlines the measures, procedures, and controls we have implemented to detect, prevent, and report suspicious activities on our platform.
@@ -60,7 +60,7 @@ export const AmlPolicyModal: React.FC<AmlPolicyModalProps> = ({ onClose }) => {
             <p className="text-[11px] text-slate-400">This policy applies to:</p>
             <ul className="list-disc list-inside space-y-2 text-[11px] text-slate-400 pl-2">
               <li>All employees, contractors, and agents of EFADO Tech</li>
-              <li>All vendors and service providers operating on the Efado Hubs Connect platform</li>
+              <li>All vendors and service providers operating on the EFADO Super App platform</li>
               <li>All users of the platform across all service verticals including marketplace, job portal, real estate, education, community savings, peer-to-peer lending facilitation, vendor directory, and skill-based challenges</li>
             </ul>
           </div>
@@ -78,7 +78,7 @@ export const AmlPolicyModal: React.FC<AmlPolicyModalProps> = ({ onClose }) => {
 
           <div className="space-y-4">
             <h3 className="text-xs font-black text-white tracking-wider uppercase border-l-4 border-indigo-500 pl-3">4. CUSTOMER IDENTIFICATION AND VERIFICATION (KYC)</h3>
-            <p className="text-[11px] text-slate-400">We maintain robust KYC procedures for all users registering on Efado Hubs Connect:</p>
+            <p className="text-[11px] text-slate-400">We maintain robust KYC procedures for all users registering on EFADO Super App:</p>
             
             <div className="space-y-3 pl-3">
               <p className="font-bold text-slate-200 text-[11px]">4.1 Individual Users:</p>
@@ -261,7 +261,7 @@ export const AmlPolicyModal: React.FC<AmlPolicyModalProps> = ({ onClose }) => {
             <ul className="list-disc list-inside space-y-1 text-[11px] text-slate-400 pl-2">
               <li>Changes in Nigerian AML/CFT legislation</li>
               <li>Changes in international AML standards</li>
-              <li>Operational changes to the Efado Hubs Connect platform</li>
+              <li>Operational changes to the EFADO Super App platform</li>
               <li>Findings from internal or external audits</li>
               <li>Emerging risks and typologies in money laundering</li>
             </ul>

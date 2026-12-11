@@ -1,0 +1,33 @@
+{
+  "id": "/?app=nexus-hub",
+  "name": "Nexus Hub - EFADO Super App",
+  "short_name": "Nexus Hub",
+  "description": "Live classes, study rooms, reels, and chat inside EFADO Super App.",
+  "start_url": "/hub/nexus-hub",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#4F46E5",
+  "lang": "en",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/efado_super_app_192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/efado_super_app_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/efado_super_app_maskable_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "categories": ["social", "education"]
+}

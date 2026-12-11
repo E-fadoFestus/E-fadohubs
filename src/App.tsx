@@ -100,6 +100,12 @@ import { UserGuideModal } from './components/UserGuideModal';
 import { LegalHub } from './components/LegalHub';
 import { AboutCeoModal } from './components/AboutCeoModal';
 import { IosInstallGuideModal } from './components/IosInstallGuideModal';
+import { HubPwaInstallButton } from './components/HubPwaInstallButton';
+import {
+  applyHubManifestMeta,
+  detectActiveHubPwaId,
+  setStoredInstallPrompt,
+} from './utils/hubPwaInstall';
 import { PaymentCallback } from './components/PaymentCallback';
 import { getBackendUrl } from './config/backend';
 import { AdSenseBanner } from './components/AdSenseBanner';
@@ -482,12 +488,14 @@ function AppContent() {
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e);
+      setStoredInstallPrompt(e as any);
       setIsInstallable(true);
     };
 
     const handleAppInstalled = () => {
       setIsInstallable(false);
       setDeferredPrompt(null);
+      setStoredInstallPrompt(null);
       console.log('EFADO: Progressive Web App installed successfully!');
     };
 
@@ -595,10 +603,13 @@ function AppContent() {
   const isJambStandaloneLaunch = (() => {
     try {
       const sp = new URLSearchParams(window.location.search);
+      const appParam = sp.get('app')?.toLowerCase();
       return (
         Capacitor.isNativePlatform() ||
         sp.get('hub')?.toUpperCase() === 'EDUCATION' ||
-        sp.get('app') === 'jamb-cbt'
+        appParam === 'jamb-cbt' ||
+        appParam === 'efado-cbt' ||
+        appParam === 'job-cbt'
       );
     } catch {
       return Capacitor.isNativePlatform();
@@ -606,6 +617,18 @@ function AppContent() {
   })();
   const [showEducationHub, setShowEducationHub] = useState<boolean>(isJambStandaloneLaunch);
   const [eduSectionId, setEduSectionId] = useState<string | undefined>(undefined);
+  const [eduSubHub, setEduSubHub] = useState<'JOB_CBT' | undefined>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (
+        sp.get('section')?.toUpperCase() === 'JOB_CBT' ||
+        sp.get('app')?.toLowerCase() === 'job-cbt'
+      ) {
+        return 'JOB_CBT';
+      }
+    } catch {}
+    return undefined;
+  });
   const parseAdminControlSection = (rawPathname: string): AdminControlSection | null => {
     const clean = String(rawPathname || '').toLowerCase().replace(/\/+$/, '');
     if (clean === '/admin' || clean === '/admin/dashboard') return 'dashboard';
@@ -1824,13 +1847,23 @@ function AppContent() {
           setHubItemId(deepItem);
           setShowModernMarket(true);
         }
+        const appParam = searchParams.get('app')?.toLowerCase();
+        const sectionParam = searchParams.get('section')?.toUpperCase();
         if (
           searchParams.get('hub')?.toUpperCase() === 'EDUCATION' ||
-          searchParams.get('app') === 'jamb-cbt' ||
+          appParam === 'jamb-cbt' ||
+          appParam === 'efado-cbt' ||
+          appParam === 'job-cbt' ||
           Capacitor.isNativePlatform()
         ) {
           setShowEducationHub(true);
+          if (sectionParam === 'JOB_CBT' || appParam === 'job-cbt') {
+            setEduSubHub('JOB_CBT');
+          } else {
+            setEduSubHub(undefined);
+          }
         }
+        applyHubManifestMeta(detectActiveHubPwaId());
       } catch {
         // ignore URLSearchParams error
       }
@@ -2212,6 +2245,14 @@ function AppContent() {
       }
     }
     setPendingDestination(null);
+
+    if (dest === 'EDUCATION_CBT') {
+      setVerticalHubSlug(null);
+      setHubItemId(null);
+      setShowVerticalHubsDirectory(false);
+      setShowEducationHub(true);
+      return;
+    }
 
     if (dest && dest.startsWith('/hub/')) {
       navigateToVerticalHub(dest);
@@ -3122,7 +3163,7 @@ function AppContent() {
           </div>
           
           <div className="text-center space-y-1">
-            <h3 className="text-xs font-bold tracking-widest text-indigo-400 uppercase">EFADO Hubs Connect</h3>
+            <h3 className="text-xs font-bold tracking-widest text-indigo-400 uppercase">EFADO Super App</h3>
             <p className="text-xs text-slate-400">Loading your account...</p>
           </div>
         </div>
@@ -3846,11 +3887,35 @@ function AppContent() {
         onClose={() => {
           setShowEducationHub(false);
           setEduSectionId(undefined);
+          setEduSubHub(undefined);
         }}
         user={offlinePracticeGuest}
         onUpdateMining={handleMiningUpdate}
         onNavigate={handleNavigate}
         initialSectionId={eduSectionId}
+        initialSubHub={eduSubHub}
+        isStandaloneCbtMode={isJambStandaloneLaunch}
+        onOpenLogin={() => {
+          setPendingDestination('EDUCATION_CBT', 'EFADO CBT - JAMB, Post-UTME');
+          setShowEducationHub(false);
+        }}
+        onOpenSuperApp={() => {
+          if (Capacitor.isNativePlatform()) {
+            window.open('https://e-fado.com', '_blank', 'noopener,noreferrer');
+            return;
+          }
+          setShowEducationHub(false);
+          navigate('/');
+        }}
+        onOpenNexusHub={() => {
+          if (Capacitor.isNativePlatform()) {
+            window.open('https://e-fado.com/hub/nexus-hub', '_blank', 'noopener,noreferrer');
+            return;
+          }
+          setPendingDestination('/hub/nexus-hub', 'Nexus Hub');
+          setShowEducationHub(false);
+          navigate('/hub/nexus-hub');
+        }}
         onOpenAdminPinGenerator={() => {
           setShowEducationHub(false);
           setAdminRouteSection('pin-generator');
@@ -4196,16 +4261,34 @@ function AppContent() {
           
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto lg:justify-end relative z-10 pointer-events-auto">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              {/* PWA Install Button */}
-              {(isInstallable || isIOS) && (
-                <button
-                  type="button"
-                  onClick={isInstallable ? handleInstallClick : () => setShowIosInstallGuide(true)}
-                  className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase cursor-pointer shrink-0"
-                >
-                  <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>Install App</span>
-                </button>
+              {/* PWA Install Button for EFADO Super App */}
+              {!Capacitor.isNativePlatform() && (
+                isInstallable ? (
+                  <button
+                    type="button"
+                    onClick={handleInstallClick}
+                    className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase cursor-pointer shrink-0"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>Install App</span>
+                  </button>
+                ) : isIOS ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowIosInstallGuide(true)}
+                    className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase cursor-pointer shrink-0"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>Install App</span>
+                  </button>
+                ) : (
+                  <HubPwaInstallButton
+                    hubId="super-app"
+                    compact
+                    labelOverride="Install App"
+                    className="relative z-10 pointer-events-auto min-h-[36px] text-[9px] sm:text-[10px] tracking-widest uppercase"
+                  />
+                )
               )}
 
               <button
@@ -5003,12 +5086,32 @@ function AppContent() {
                 onClose={() => {
                   setShowEducationHub(false);
                   setEduSectionId(undefined);
+                  setEduSubHub(undefined);
                 }} 
                 user={user}
                 onUpdateMining={handleMiningUpdate}
                 onNavigate={handleNavigate}
                 onOpenMining={() => setShowEfadoMining(true)}
                 initialSectionId={eduSectionId}
+                initialSubHub={eduSubHub}
+                isStandaloneCbtMode={isJambStandaloneLaunch}
+                onOpenLogin={() => openWalletWithTab('profile')}
+                onOpenSuperApp={() => {
+                  if (Capacitor.isNativePlatform()) {
+                    window.open('https://e-fado.com', '_blank', 'noopener,noreferrer');
+                    return;
+                  }
+                  setShowEducationHub(false);
+                  handleNavigateHome();
+                }}
+                onOpenNexusHub={() => {
+                  if (Capacitor.isNativePlatform()) {
+                    window.open('https://e-fado.com/hub/nexus-hub', '_blank', 'noopener,noreferrer');
+                    return;
+                  }
+                  setShowEducationHub(false);
+                  handleNavigate('nexus-hub');
+                }}
                 onOpenAdminPinGenerator={() => {
                   setShowEducationHub(false);
                   setAdminRouteSection('pin-generator');
@@ -5402,6 +5505,8 @@ function AppContent() {
               <IosInstallGuideModal 
                 isOpen={showIosInstallGuide}
                 onClose={() => setShowIosInstallGuide(false)}
+                appName="EFADO Super App"
+                iconUrl="/efado_super_app_192.png"
               />
             </AnimatePresence>
 
@@ -6089,8 +6194,8 @@ function AppContent() {
                 <Zap className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h2 className="text-xl font-black text-white tracking-tighter">EFADO HUBS</h2>
-                <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest">One World. One Ecosystem.</p>
+                <h2 className="text-xl font-black text-white tracking-tighter">EFADO SUPER APP</h2>
+                <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest">One App For Everything.</p>
               </div>
             </div>
             
@@ -6102,7 +6207,7 @@ function AppContent() {
             </div>
 
             <div className="text-sm text-slate-500 font-medium font-mono uppercase tracking-widest">
-              © 2026 EFADO Hubs Connect. All rights reserved.
+              © 2026 EFADO Super App. All rights reserved.
             </div>
           </div>
         </div>

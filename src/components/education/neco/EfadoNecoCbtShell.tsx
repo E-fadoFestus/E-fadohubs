@@ -153,16 +153,16 @@ export const EfadoNecoResultAdvertBanner: React.FC<{
             }}
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] hover:from-[#D97706] hover:to-[#F59E0B] text-[#2E1065] text-sm font-black tracking-wide shadow-md transition-all cursor-pointer"
           >
-            <span>OPEN EFADO HUBS</span>
+            <span>OPEN EFADO SUPER APP</span>
             <ExternalLink className="w-4 h-4" />
           </a>
         ) : (
           <button
             type="button"
-            onClick={() => setOfflineMsg('Connect to internet to open EFADO Hubs Connect.')}
+            onClick={() => setOfflineMsg('Connect to internet to open EFADO Super App.')}
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#2E1065] text-sm font-black tracking-wide shadow-md transition-all cursor-pointer"
           >
-            <span>OPEN EFADO HUBS</span>
+            <span>OPEN EFADO SUPER APP</span>
             <ExternalLink className="w-4 h-4" />
           </button>
         )}
@@ -235,7 +235,7 @@ export const EfadoNecoCornerMenus: React.FC<{
           type="button"
           onClick={() => {
             if (!isOnline) {
-              onNotice('Connect to internet to open EFADO Hubs Connect.');
+              onNotice('Connect to internet to open EFADO Super App.');
               return;
             }
             setShowEfadoConnectCard(true);
@@ -243,7 +243,7 @@ export const EfadoNecoCornerMenus: React.FC<{
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#5B21B6] to-[#6D28D9] hover:from-[#4C1D95] hover:to-[#5B21B6] text-white border border-[#F59E0B] text-[11px] font-black shadow-sm transition-colors cursor-pointer"
         >
           <Globe className="w-3.5 h-3.5 text-[#FDE047] shrink-0" />
-          <span>EFADO HUBS CONNECT</span>
+          <span>EFADO SUPER APP</span>
         </button>
       </div>
 
@@ -253,12 +253,12 @@ export const EfadoNecoCornerMenus: React.FC<{
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
-                  src="/efado_logo_192.jpg"
-                  alt="EFADO Hubs Connect"
+                  src="/efado_super_app_192.png"
+                  alt="EFADO Super App"
                   className="w-11 h-11 rounded-xl object-cover border border-violet-200"
                 />
                 <div>
-                  <h3 className="text-base font-black text-[#2E1065]">EFADO HUBS CONNECT</h3>
+                  <h3 className="text-base font-black text-[#2E1065]">EFADO Super App</h3>
                   <p className="text-xs font-bold text-[#6D28D9]">https://e-fado.com</p>
                 </div>
               </div>
@@ -266,7 +266,7 @@ export const EfadoNecoCornerMenus: React.FC<{
                 type="button"
                 onClick={() => setShowEfadoConnectCard(false)}
                 className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                aria-label="Close EFADO Hubs Connect dialog"
+                aria-label="Close EFADO Super App dialog"
               >
                 <X className="w-4 h-4" />
               </button>

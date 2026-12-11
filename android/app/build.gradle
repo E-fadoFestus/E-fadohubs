@@ -16,8 +16,30 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    def keystorePropertiesFile = rootProject.file("keystore.properties")
+    def hasKeystoreProps = keystorePropertiesFile.exists()
+    def keystoreProperties = new Properties()
+    if (hasKeystoreProps) {
+        keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    }
+
+    signingConfigs {
+        release {
+            def storePath = hasKeystoreProps ? keystoreProperties.getProperty('storeFile') : System.getenv('EFADO_KEYSTORE_FILE')
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword hasKeystoreProps ? keystoreProperties.getProperty('storePassword') : System.getenv('EFADO_KEYSTORE_PASSWORD')
+                keyAlias hasKeystoreProps ? keystoreProperties.getProperty('keyAlias') : System.getenv('EFADO_KEY_ALIAS')
+                keyPassword hasKeystoreProps ? keystoreProperties.getProperty('keyPassword') : System.getenv('EFADO_KEY_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

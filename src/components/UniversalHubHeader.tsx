@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { HUBS, HubConfig } from '../config/hubs';
 import { UserProfile } from '../types';
+import { HubPwaInstallButton } from './HubPwaInstallButton';
 
 interface UniversalHubHeaderProps {
   currentHub?: HubConfig;
@@ -179,6 +180,13 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
               WALLET
             </span>
           </button>
+
+          {(currentHub?.slug === 'nexus-hub' || currentHub?.slug === 'arena') && (
+            <HubPwaInstallButton
+              hubId={currentHub.slug === 'arena' ? 'game-arena' : 'nexus-hub'}
+              compact
+            />
+          )}
 
           {/* Launch in New Tab */}
           <button

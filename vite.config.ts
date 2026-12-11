@@ -25,51 +25,65 @@ export default defineConfig(({mode}) => {
           skipWaiting: true
         },
         manifest: {
-          id: '/?app=jamb-cbt',
-          name: 'EFADO JAMB CBT',
-          short_name: 'EFADO CBT',
-          description: 'EFADO JAMB CBT - Practice. Pass. Excel. Full Mock Exam + Yearly Repeated Questions + Answers.',
+          id: '/?app=efado-super-app',
+          name: 'EFADO Super App',
+          short_name: 'EFADO',
+          description: 'EFADO Super App — JAMB, Post-UTME, Job CBT, Nexus Hub, Marketplace, Game Arena, and Services.',
           theme_color: '#065F46',
-          background_color: '#022C22',
+          background_color: '#020617',
           display: 'standalone',
           orientation: 'portrait',
           scope: '/',
-          start_url: '/?hub=EDUCATION',
+          start_url: '/',
           icons: [
             {
-              src: '/efado_jamb_cbt_192.png',
+              src: '/efado_super_app_192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any'
             },
             {
-              src: '/efado_jamb_cbt_512.png',
+              src: '/efado_super_app_512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any'
             },
             {
-              src: '/efado_jamb_cbt_maskable_512.png',
+              src: '/efado_super_app_maskable_512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable'
             }
           ],
-          categories: ['education', 'books', 'reference'],
+          categories: ['education', 'shopping', 'social'],
           shortcuts: [
             {
-              name: 'Start Practice CBT',
-              short_name: 'Practice',
-              description: 'Practice 4,800 JAMB questions offline',
+              name: 'EFADO CBT - JAMB, Post-UTME',
+              short_name: 'EFADO CBT',
+              description: 'Practice 4800+ JAMB & Post-UTME questions offline',
               url: '/?hub=EDUCATION',
               icons: [{ src: '/efado_jamb_cbt_192.png', sizes: '192x192', type: 'image/png' }]
             },
             {
-              name: 'EFADO Hubs Connect',
-              short_name: 'EFADO Hubs',
-              description: 'Explore EFADO Main App',
-              url: '/',
-              icons: [{ src: '/efado_logo_192.jpg', sizes: '192x192', type: 'image/jpeg' }]
+              name: 'Nexus Hub',
+              short_name: 'Nexus Hub',
+              description: 'Live classes, chat, and community',
+              url: '/hub/nexus-hub',
+              icons: [{ src: '/efado_super_app_192.png', sizes: '192x192', type: 'image/png' }]
+            },
+            {
+              name: 'Job CBT',
+              short_name: 'Job CBT',
+              description: 'Job Interview & Aptitude CBT Practice',
+              url: '/?hub=EDUCATION&section=JOB_CBT',
+              icons: [{ src: '/efado_jamb_cbt_192.png', sizes: '192x192', type: 'image/png' }]
+            },
+            {
+              name: 'Game Arena',
+              short_name: 'Game Arena',
+              description: 'Play interactive EFADO games',
+              url: '/hub/arena',
+              icons: [{ src: '/efado_super_app_192.png', sizes: '192x192', type: 'image/png' }]
             }
           ]
         }

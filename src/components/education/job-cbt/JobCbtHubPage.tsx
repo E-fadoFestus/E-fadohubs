@@ -29,6 +29,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { UserProfile } from '../../../types';
+import { HubPwaInstallButton } from '../../HubPwaInstallButton';
 import {
   CORE_CBT_TOPICS,
   JOB_CBT_MODES,
@@ -799,7 +800,8 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <HubPwaInstallButton hubId="job-cbt" compact />
             <button
               type="button"
               onClick={onOpenMyPinsPage}

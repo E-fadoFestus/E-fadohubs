@@ -18,17 +18,63 @@
       })();
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>EFADO Hubs Connect | All-in-One Ecosystem</title>
-    <meta name="description" content="The ultimate community-powered commerce, education, and finance ecosystem." />
+    <title>EFADO Super App | All-in-One Ecosystem</title>
+    <meta name="description" content="EFADO Super App — JAMB CBT, Post-UTME, Job Interview CBT, Nexus Hub, Marketplace, Game Arena, and Services. One App For Everything." />
+    <meta property="og:title" content="EFADO Super App | All-in-One Ecosystem" />
+    <meta property="og:description" content="EFADO Super App — JAMB CBT, Post-UTME, Job Interview CBT, Nexus Hub, Marketplace, Game Arena, and Services." />
     <meta name="theme-color" content="#065F46" />
-    <link rel="icon" type="image/png" href="/efado_jamb_cbt_192.png" />
-    <link rel="shortcut icon" type="image/png" href="/efado_jamb_cbt_192.png" />
+    <link rel="icon" type="image/png" href="/efado_super_app_192.png" />
+    <link rel="shortcut icon" type="image/png" href="/efado_super_app_192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="EFADO CBT" />
+    <meta name="apple-mobile-web-app-title" content="EFADO Super App" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="manifest" href="/manifest.json" />
+    <link id="efado-manifest-link" rel="manifest" href="/manifest.json" />
+    <script>
+      (function() {
+        try {
+          var p = (window.location.pathname || '').toLowerCase().replace(/\/+$/, '');
+          var sp = new URLSearchParams(window.location.search || '');
+          var ih = (sp.get('installHub') || '').toLowerCase();
+          var app = (sp.get('app') || '').toLowerCase();
+          var hub = (sp.get('hub') || '').toUpperCase();
+          var sec = (sp.get('section') || '').toUpperCase();
+          var m = '/manifest.json';
+          var title = 'EFADO Super App | All-in-One Ecosystem';
+          var shortTitle = 'EFADO Super App';
+          var icon = '/efado_super_app_192.png';
+          if (ih === 'efado-cbt' || app === 'efado-cbt' || app === 'jamb-cbt' || (hub === 'EDUCATION' && sec !== 'JOB_CBT')) {
+            m = '/manifests/cbt.json';
+            title = 'EFADO CBT - JAMB, Post-UTME';
+            shortTitle = 'EFADO CBT';
+            icon = '/efado_jamb_cbt_192.png';
+          } else if (ih === 'job-cbt' || app === 'job-cbt' || sec === 'JOB_CBT') {
+            m = '/manifests/job-cbt.json';
+            title = 'Job CBT - EFADO Super App';
+            shortTitle = 'Job CBT';
+            icon = '/efado_jamb_cbt_192.png';
+          } else if (ih === 'nexus-hub' || app === 'nexus-hub' || p === '/hub/nexus-hub') {
+            m = '/manifests/nexus-hub.json';
+            title = 'Nexus Hub - EFADO Super App';
+            shortTitle = 'Nexus Hub';
+          } else if (ih === 'game-arena' || app === 'game-arena' || p === '/hub/arena') {
+            m = '/manifests/game-arena.json';
+            title = 'Game Arena - EFADO Super App';
+            shortTitle = 'Game Arena';
+          }
+          var linkEl = document.getElementById('efado-manifest-link');
+          if (linkEl && m !== '/manifest.json') linkEl.setAttribute('href', m);
+          if (shortTitle !== 'EFADO Super App') {
+            document.title = title;
+            var metaTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+            if (metaTitle) metaTitle.setAttribute('content', shortTitle);
+            var appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+            if (appleIcon) appleIcon.setAttribute('href', icon);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">

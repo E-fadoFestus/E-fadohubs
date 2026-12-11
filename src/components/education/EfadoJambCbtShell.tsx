@@ -17,6 +17,7 @@ import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { IosInstallGuideModal } from '../IosInstallGuideModal';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { HubPwaInstallButton } from '../HubPwaInstallButton';
 import type { OfflineVaultStatus } from '../../utils/offlineQuestionBank';
 
 export const EFADO_EXACT_FULL_CAPTION =
@@ -43,23 +44,23 @@ export const EfadoJambSplashScreen: React.FC<{ onDone: () => void }> = ({ onDone
     <div
       className="fixed inset-0 z-[150] flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#022C22] via-[#064E3B] to-[#065F46] text-white"
       role="dialog"
-      aria-label="EFADO JAMB CBT Splash Screen"
+      aria-label="EFADO CBT - JAMB, Post-UTME Splash Screen"
     >
       <div className="max-w-sm w-full flex flex-col items-center gap-5">
         <div className="w-28 h-28 rounded-3xl overflow-hidden shadow-2xl border-2 border-[#F59E0B]/70 bg-[#022C22]">
           <img
             src="/efado_jamb_cbt_512.png"
-            alt="EFADO JAMB CBT Icon"
+            alt="EFADO CBT - JAMB, Post-UTME Icon"
             className="w-full h-full object-cover"
           />
         </div>
 
         <div className="space-y-2">
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            EFADO JAMB CBT
+            EFADO CBT - JAMB, Post-UTME
           </h1>
           <p className="text-sm sm:text-base font-extrabold tracking-wide text-[#FDE68A]">
-            EFADO JAMB CBT - Practice. Pass. Excel.
+            JAMB, Post-UTME, Job CBT &amp; Interview Practice
           </p>
         </div>
 
@@ -206,16 +207,16 @@ export const EfadoJambResultAdvertBanner: React.FC<{
             }}
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] hover:from-[#D97706] hover:to-[#F59E0B] text-[#022C22] text-sm font-black tracking-wide shadow-md transition-all cursor-pointer"
           >
-            <span>OPEN EFADO HUBS</span>
+            <span>OPEN EFADO SUPER APP</span>
             <ExternalLink className="w-4 h-4" />
           </a>
         ) : (
           <button
             type="button"
-            onClick={() => setOfflineMsg('Connect to internet to open EFADO Hubs Connect.')}
+            onClick={() => setOfflineMsg('Connect to internet to open EFADO Super App.')}
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#022C22] text-sm font-black tracking-wide shadow-md transition-all cursor-pointer"
           >
-            <span>OPEN EFADO HUBS</span>
+            <span>OPEN EFADO SUPER APP</span>
             <ExternalLink className="w-4 h-4" />
           </button>
         )}
@@ -246,24 +247,22 @@ export const EfadoJambCornerMenus: React.FC<{
     setShowInstallModal(true);
   };
 
+  const isNativePlayStoreApp = Capacitor.isNativePlatform();
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-        {/* Small visible Download / Install App button */}
-        {!isInstalled && (
-          <button
-            type="button"
-            onClick={handleInstallClick}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#065F46] hover:bg-[#064E3B] text-[#FDE68A] border border-[#F59E0B]/60 text-[11px] font-black shadow-sm transition-colors cursor-pointer"
-            title="Download / Install EFADO JAMB CBT App"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{compact ? 'Install App' : 'Download App'}</span>
-          </button>
+        {/* Small visible Install EFADO CBT button (Web PWA only — hidden inside Play Store app) */}
+        {!isNativePlayStoreApp && (
+          <HubPwaInstallButton
+            hubId="efado-cbt"
+            compact
+            labelOverride={compact ? 'Install CBT' : 'Install EFADO CBT'}
+          />
         )}
 
-        {/* Small visible PLAY GAMES - RELAX menu item */}
-        {isOnline ? (
+        {/* Small visible PLAY GAMES - RELAX link (Web PWA only — kept out of Play Store binary) */}
+        {!isNativePlayStoreApp && (isOnline ? (
           <a
             href="https://e-fado.com/?hub=GAMES"
             target="_blank"
@@ -277,21 +276,21 @@ export const EfadoJambCornerMenus: React.FC<{
           <button
             type="button"
             onClick={() =>
-              onNotice('Games need internet. Practice JAMB offline, play games when online.')
+              onNotice('Games need internet. Practice CBT offline, play games when online.')
             }
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/60 text-[11px] font-black shadow-sm transition-colors cursor-pointer"
           >
             <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
             <span>PLAY GAMES - RELAX</span>
           </button>
-        )}
+        ))}
 
-        {/* Top-right corner small visible EFADO HUBS CONNECT menu */}
+        {/* Top-right corner visible EFADO SUPER APP menu */}
         <button
           type="button"
           onClick={() => {
             if (!isOnline) {
-              onNotice('Connect to internet to open EFADO Hubs Connect.');
+              onNotice('Connect to internet to open EFADO Super App.');
               return;
             }
             setShowEfadoConnectCard(true);
@@ -299,23 +298,23 @@ export const EfadoJambCornerMenus: React.FC<{
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#065F46] to-[#047857] hover:from-[#064E3B] hover:to-[#065F46] text-white border border-[#F59E0B] text-[11px] font-black shadow-sm transition-colors cursor-pointer"
         >
           <Globe className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
-          <span>EFADO HUBS CONNECT</span>
+          <span>EFADO SUPER APP</span>
         </button>
       </div>
 
-      {/* EFADO HUBS CONNECT Panel when Online */}
+      {/* EFADO Super App Panel when Online */}
       {showEfadoConnectCard && (
         <div className="fixed inset-0 z-[130] bg-slate-950/70 backdrop-blur-sm p-4 flex items-center justify-center">
           <div className="max-w-md w-full rounded-3xl bg-white border-2 border-[#065F46] shadow-2xl p-6 space-y-4 text-[#064E3B]">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
-                  src="/efado_logo_192.jpg"
-                  alt="EFADO Hubs Connect"
+                  src="/efado_super_app_192.png"
+                  alt="EFADO Super App"
                   className="w-11 h-11 rounded-xl object-cover border border-emerald-200"
                 />
                 <div>
-                  <h3 className="text-base font-black text-[#022C22]">EFADO HUBS CONNECT</h3>
+                  <h3 className="text-base font-black text-[#022C22]">EFADO Super App</h3>
                   <p className="text-xs font-bold text-[#059669]">https://e-fado.com</p>
                 </div>
               </div>
@@ -323,14 +322,14 @@ export const EfadoJambCornerMenus: React.FC<{
                 type="button"
                 onClick={() => setShowEfadoConnectCard(false)}
                 className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                aria-label="Close EFADO Hubs Connect dialog"
+                aria-label="Close EFADO Super App dialog"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <p className="text-sm font-bold text-slate-700 leading-relaxed">
-              Go to EFADO Main App - Market, Games, Education, Jobs, Social, Everything in One Place.
+              Open Full EFADO Super App — use the same EFADO account for Market, Nexus Hub Live Classes, Education, Job CBT, Game Arena &amp; Services.
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -345,21 +344,21 @@ export const EfadoJambCornerMenus: React.FC<{
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <a
-                href="https://e-fado.com/?hub=GAMES"
+                href="https://e-fado.com/hub/nexus-hub"
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setShowEfadoConnectCard(false)}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#022C22] text-xs font-black transition-colors"
               >
-                <Gamepad2 className="w-3.5 h-3.5" />
-                <span>Play Games</span>
+                <Globe className="w-3.5 h-3.5" />
+                <span>Open Nexus Hub</span>
               </a>
             </div>
           </div>
         </div>
       )}
 
-      {/* Install / Download App (PWA + Android APK) Sheet */}
+      {/* Install / Download App (PWA + Android Play Store) Sheet */}
       {showInstallModal && (
         <div className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center">
           <div className="max-w-md w-full rounded-3xl bg-white border-2 border-[#065F46] shadow-2xl p-6 space-y-4 text-[#022C22]">
@@ -367,11 +366,11 @@ export const EfadoJambCornerMenus: React.FC<{
               <div className="flex items-center gap-3">
                 <img
                   src="/efado_jamb_cbt_192.png"
-                  alt="EFADO JAMB CBT"
+                  alt="EFADO CBT - JAMB, Post-UTME"
                   className="w-12 h-12 rounded-xl border border-[#F59E0B]"
                 />
                 <div>
-                  <h3 className="text-lg font-black text-[#022C22]">Install EFADO JAMB CBT</h3>
+                  <h3 className="text-lg font-black text-[#022C22]">Install EFADO CBT - JAMB, Post-UTME</h3>
                   <p className="text-xs font-bold text-[#059669]">com.efado.jambcbt • Offline Ready</p>
                 </div>
               </div>

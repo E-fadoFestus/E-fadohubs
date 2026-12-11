@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.efado.jambcbt',
-  appName: 'EFADO JAMB CBT',
+  appName: 'EFADO CBT - JAMB, Post-UTME',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

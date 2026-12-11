@@ -1,37 +1,39 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Capacitor } from '@capacitor/core';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
+import {
+  getStoredInstallPrompt,
+  setStoredInstallPrompt,
+  subscribeInstallPrompt,
+  isRunningStandalonePwa,
+  isAppleIosDevice,
+  type BeforeInstallPromptEventLike,
+} from '../utils/hubPwaInstall';
 
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as any).standalone === true ||
-      Capacitor.isNativePlatform()
-    );
-  });
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEventLike | null>(() =>
+    getStoredInstallPrompt()
+  );
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => isRunningStandalonePwa());
 
-  const isIOS =
-    typeof navigator !== 'undefined' &&
-    /iPad|iPhone|iPod/.test(navigator.userAgent) &&
-    !(window as any).MSStream;
-
+  const isIOS = isAppleIosDevice();
   const isNativeAndroid = typeof window !== 'undefined' && Capacitor.isNativePlatform();
 
   useEffect(() => {
+    const syncFromStore = () => {
+      setDeferredPrompt(getStoredInstallPrompt());
+    };
+    const unsubscribeStore = subscribeInstallPrompt(syncFromStore);
+
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+      const promptEv = e as BeforeInstallPromptEventLike;
+      setStoredInstallPrompt(promptEv);
+      setDeferredPrompt(promptEv);
     };
 
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      setStoredInstallPrompt(null);
       setDeferredPrompt(null);
     };
 
@@ -39,24 +41,27 @@ export function usePWAInstall() {
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
+      unsubscribeStore();
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
 
   const triggerInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
+    const promptToUse = deferredPrompt || getStoredInstallPrompt();
+    if (!promptToUse) return 'unavailable';
+    await promptToUse.prompt();
+    const { outcome } = await promptToUse.userChoice;
     if (outcome === 'accepted') {
       setIsInstalled(true);
+      setStoredInstallPrompt(null);
       setDeferredPrompt(null);
     }
     return outcome;
   }, [deferredPrompt]);
 
   return {
-    canInstallNativePrompt: Boolean(deferredPrompt),
+    canInstallNativePrompt: Boolean(deferredPrompt || getStoredInstallPrompt()),
     isInstalled,
     isIOS,
     isNativeAndroid,

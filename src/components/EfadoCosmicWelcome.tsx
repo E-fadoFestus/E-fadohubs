@@ -419,10 +419,10 @@ export const EfadoCosmicWelcome: React.FC<EfadoCosmicWelcomeProps> = ({
         {/* Main Title: EFADO HUBS CONNECT */}
         <h1 className="text-3xl sm:text-5xl md:text-6xl font-black tracking-tight text-center flex items-center justify-center gap-2 sm:gap-3 flex-wrap drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-200 to-cyan-400 drop-shadow-[0_0_20px_rgba(56,189,248,0.5)] uppercase">
-            EFADO HUBS
+            EFADO
           </span>
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 drop-shadow-[0_0_20px_rgba(245,158,11,0.6)] uppercase">
-            CONNECT
+            SUPER APP
           </span>
         </h1>
 
@@ -542,7 +542,7 @@ export const EfadoCosmicWelcome: React.FC<EfadoCosmicWelcomeProps> = ({
       {/* Footer Branding Line */}
       <div className="relative z-20 w-full py-3 text-center border-t border-white/10 bg-slate-950/70 backdrop-blur-md">
         <p className="text-xs text-slate-400 m-0">
-          EFADO Hubs Connect &copy; 2026 • One Account for All Services
+          EFADO Super App &copy; 2026 • One Account for All Services
         </p>
       </div>
 

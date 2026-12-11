@@ -40,6 +40,9 @@ import { OFFICE_ADDRESSES, PHONE_NUMBERS, SUPPORT_EMAILS } from '../constants/bu
 import { AmlPolicyModal } from './AmlPolicyModal';
 import { AdSenseBanner } from './AdSenseBanner';
 import { AdvertCard } from './AdvertCard';
+import { Capacitor } from '@capacitor/core';
+import { HubPwaInstallButton } from './HubPwaInstallButton';
+import { INSTALLABLE_MINI_HUBS } from '../utils/hubPwaInstall';
 
 import heroEcosystemImg from '../assets/images/home_hero_ecosystem_1796495229351.jpg';
 import bentoEducationImg from '../assets/images/home_bento_education_1796495229261.jpg';
@@ -610,6 +613,27 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
         </div>
       </section>
 
+      {/* 3A. Install Standalone Mini-Hubs (Web PWA Only — Hidden inside Play Store App) */}
+      {!Capacitor.isNativePlatform() && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-emerald-950/50 to-slate-900 border border-emerald-500/25 px-5 py-4 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-300 uppercase tracking-wider">
+                <span>EFADO Super App • Installable Hubs</span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-200 font-medium">
+                Install individual hubs directly to your phone or laptop home screen for one-tap access (Android Chrome, Chrome/Edge &amp; iPhone Safari).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {INSTALLABLE_MINI_HUBS.map((hub) => (
+                <HubPwaInstallButton key={hub.id} hubId={hub.id} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 3B. EFADO CONNECT — NORMAL MODE + OFFLINE CONNECT MODE FOR EFADO HUB */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="rounded-3xl bg-[#FFFDF7] text-[#0A1D4E] border-2 border-[#0A4D2E]/25 shadow-2xl overflow-hidden">
@@ -757,7 +781,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => onNavigate('EDUCATION')}
@@ -766,6 +790,8 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                   <Briefcase className="w-4 h-4 text-[#1D4ED8]" />
                   <span>Open Education &amp; Job CBT</span>
                 </button>
+                <HubPwaInstallButton hubId="efado-cbt" compact />
+                <HubPwaInstallButton hubId="job-cbt" compact />
               </div>
             </div>
 
@@ -845,7 +871,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
               </div>
             </div>
 
-            <div>
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => onNavigate('GAMES')}
@@ -854,6 +880,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                 <span>Enter Game Arena</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              <HubPwaInstallButton hubId="game-arena" compact />
             </div>
           </div>
 
@@ -889,6 +916,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                   <Video className="w-4 h-4 text-amber-300" />
                   <span>Live Classes</span>
                 </button>
+                <HubPwaInstallButton hubId="nexus-hub" compact />
               </div>
             </div>
 
@@ -1146,7 +1174,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
             <div className="space-y-4">
               <div className="flex items-center gap-3">
                 <EfadoLogo size="sm" />
-                <h3 className="text-lg font-bold text-white">EFADO Hubs Connect</h3>
+                <h3 className="text-lg font-bold text-white">EFADO Super App</h3>
               </div>
               <p className="text-sm text-slate-400 leading-relaxed">
                 One connected platform for shopping, games, bill payments, education, job CBTs, and business services.
@@ -1229,7 +1257,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
           </div>
 
           <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-            <p>&copy; {new Date().getFullYear()} EFADO Hubs Connect. All rights reserved.</p>
+            <p>&copy; {new Date().getFullYear()} EFADO Super App. All rights reserved.</p>
             <div className="flex flex-wrap items-center gap-6">
               <button
                 type="button"

@@ -90,6 +90,8 @@ import {
   readOfflineSyncMeta,
   syncAllJambQuestionsToDevice,
 } from '../utils/offlineQuestionBank';
+import { Capacitor } from '@capacitor/core';
+import { EfadoCbtWelcomePage } from './education/EfadoCbtWelcomePage';
 import {
   EfadoJambSplashScreen,
   EfadoOfflineStatusBar,
@@ -387,7 +389,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null, subSector?: PostUtmeSubSector) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; initialSubHub?: 'JOB_CBT'; isStandaloneCbtMode?: boolean; onOpenLogin?: () => void; onOpenSuperApp?: () => void; onOpenNexusHub?: () => void; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null, subSector?: PostUtmeSubSector) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, initialSubHub, isStandaloneCbtMode = false, onOpenLogin, onOpenSuperApp, onOpenNexusHub, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -512,6 +514,12 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     })).filter(section => section.subCategories.length > 0);
   }, [searchQuery]);
 
+  React.useEffect(() => {
+    if (initialSubHub === 'JOB_CBT') {
+      setShowJobCbtHub(true);
+    }
+  }, [initialSubHub]);
+
   const [comingSoonNotice, setComingSoonNotice] = useState<string | null>(null);
   const [showStudentScheduleModal, setShowStudentScheduleModal] = useState(false);
   const [showFacilitatorModal, setShowFacilitatorModal] = useState(false);
@@ -521,6 +529,23 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem('efado_jamb_cbt_splash_shown') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showWelcomePage, setShowWelcomePage] = useState<boolean>(() => {
+    if (initialSubHub === 'JOB_CBT') return false;
+    try {
+      const shouldShow = Capacitor.isNativePlatform() || isStandaloneCbtMode;
+      if (!shouldShow) return false;
+      const dismissedThisSession = sessionStorage.getItem('efado_cbt_welcome_dismissed') === '1';
+      if (dismissedThisSession) return false;
+      const completedFirstSetup = localStorage.getItem('efado_cbt_welcome_completed') === '1';
+      // Never block offline practice once first setup is completed
+      if (typeof navigator !== 'undefined' && !navigator.onLine && completedFirstSetup) {
+        return false;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -771,6 +796,48 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
     void handleSyncVaultNow();
   }, [handleSyncVaultNow]);
 
+  const markWelcomeHandled = React.useCallback(() => {
+    setShowWelcomePage(false);
+    try {
+      localStorage.setItem('efado_cbt_welcome_completed', '1');
+      sessionStorage.setItem('efado_cbt_welcome_dismissed', '1');
+    } catch {}
+  }, []);
+
+  const handleOpenSuperAppLink = React.useCallback(() => {
+    if (onOpenSuperApp) {
+      onOpenSuperApp();
+      return;
+    }
+    if (Capacitor.isNativePlatform()) {
+      window.open('https://e-fado.com', '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (onNavigate) {
+      onClose();
+      return;
+    }
+    window.open('https://e-fado.com', '_blank', 'noopener,noreferrer');
+  }, [onOpenSuperApp, onNavigate, onClose]);
+
+  const handleOpenNexusHubLink = React.useCallback(() => {
+    if (onOpenNexusHub) {
+      onOpenNexusHub();
+      return;
+    }
+    if (Capacitor.isNativePlatform()) {
+      window.open('https://e-fado.com/hub/nexus-hub', '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (onNavigate) {
+      onClose();
+      onNavigate('nexus-hub');
+      return;
+    }
+    window.history.pushState({}, '', '/hub/nexus-hub');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, [onOpenNexusHub, onNavigate, onClose]);
+
   const handleDismissSplash = React.useCallback(() => {
     setShowSplash(false);
     try {
@@ -886,11 +953,31 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   return (
     <div className="fixed inset-0 z-[55] overflow-y-auto bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
       {showSplash && <EfadoJambSplashScreen onDone={handleDismissSplash} />}
+      {!showSplash && showWelcomePage && (
+        <EfadoCbtWelcomePage
+          user={user}
+          isOnline={isOnline}
+          onContinue={markWelcomeHandled}
+          onBuyPin={() => {
+            markWelcomeHandled();
+            setShowGeneralBuyPinSelector(true);
+          }}
+          onLogin={() => {
+            if (onOpenLogin) {
+              onOpenLogin();
+            } else {
+              markWelcomeHandled();
+            }
+          }}
+          onOpenSuperApp={handleOpenSuperAppLink}
+          onOpenNexusHub={handleOpenNexusHubLink}
+        />
+      )}
 
-      {/* Minimal Clean Top Bar + Top-Right EFADO HUBS CONNECT & PLAY GAMES Menus */}
+      {/* Minimal Clean Top Bar + Top-Right EFADO SUPER APP Menu */}
       <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-2 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -899,6 +986,14 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowWelcomePage(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[#065F46] hover:bg-emerald-100 text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
+            >
+              <span>Welcome</span>
             </button>
 
             <button
@@ -927,7 +1022,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           </div>
         </div>
 
-        {/* Small visible Top-Right Corner Menu: Download App, PLAY GAMES - RELAX, EFADO HUBS CONNECT */}
+        {/* Small visible Top-Right Corner Menu: Install CBT, PLAY GAMES (Web only), EFADO SUPER APP */}
         <EfadoJambCornerMenus
           isOnline={isOnline}
           onNotice={(msg) => setComingSoonNotice(msg)}
@@ -1138,12 +1233,75 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         <div className="text-center space-y-1">
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#0A1D4E]">
-            EFADO JAMB CBT - Pass Your Exam
+            EFADO CBT - JAMB, Post-UTME
           </h1>
           <p className="text-sm sm:text-base font-medium text-slate-600">
-            What exam are you preparing for?
+            JAMB, Post-UTME, Job CBT &amp; Interview Practice
           </p>
         </div>
+
+        {/* Play Store App Quick Actions: 3 Exam Buttons + 2 Ecosystem Links */}
+        <section
+          aria-label="CBT Quick Modes and EFADO Ecosystem Links"
+          className="w-full rounded-2xl bg-white border border-slate-200 p-3.5 sm:p-4 shadow-sm space-y-3"
+        >
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setComingSoonNotice(null);
+                setActiveExam({ type: 'JAMB', view: 'mode' });
+              }}
+              className="min-h-[46px] px-2.5 py-2.5 rounded-xl bg-[#065F46] hover:bg-[#064E3B] text-white text-xs sm:text-sm font-black shadow-sm flex items-center justify-center text-center cursor-pointer transition-colors"
+            >
+              JAMB CBT
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComingSoonNotice(null);
+                setPostUtmeGroupFilter('ALL');
+                setPostUtmeSubSector('POSTUTME_UNI');
+                try {
+                  sessionStorage.setItem('efado_post_utme_buy_sub_sector', 'POSTUTME_UNI');
+                } catch {}
+                setShowPostUtmeHub(true);
+              }}
+              className="min-h-[46px] px-2.5 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-black shadow-sm flex items-center justify-center text-center cursor-pointer transition-colors"
+            >
+              Post-UTME CBT
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComingSoonNotice(null);
+                setShowJobCbtHub(true);
+              }}
+              className="min-h-[46px] px-2.5 py-2.5 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs sm:text-sm font-black shadow-sm flex items-center justify-center text-center cursor-pointer transition-colors"
+            >
+              Job Interview CBT
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={handleOpenSuperAppLink}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#064E3B] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+              <span>Open Full &ldquo;EFADO Super App&rdquo;</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenNexusHubLink}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[#312E81] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Users className="w-3.5 h-3.5 text-[#4F46E5] shrink-0" />
+              <span>Open Nexus Hub</span>
+            </button>
+          </div>
+        </section>
 
         {comingSoonNotice && (
           <div className="w-full px-4 py-3 rounded-2xl bg-amber-50 border border-amber-300 text-[#78350F] text-xs sm:text-sm font-bold flex items-center justify-between gap-2 shadow-sm">

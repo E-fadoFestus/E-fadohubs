@@ -151,7 +151,7 @@ export const EcosystemStats: React.FC<EcosystemStatsProps> = ({ stats }) => {
 
             <div className="p-4 bg-slate-800/50 rounded-2xl border border-white/5">
               <p className="text-xs text-slate-400 leading-relaxed">
-                EFADO Hubs Connect is a fully transparent ecosystem. All game outcomes are provably fair, and multi-currency reserves are segregated to ensure instant, frictionless payouts for all players worldwide.
+                EFADO Super App is a fully transparent ecosystem. All game outcomes are provably fair, and multi-currency reserves are segregated to ensure instant, frictionless payouts for all players worldwide.
               </p>
             </div>
           </div>

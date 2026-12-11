@@ -1,1 +1,161 @@
-if(!self.define){let s,e={};const i=(i,n)=>(i=new URL(i+".js",n).href,e[i]||new Promise(e=>{if("document"in self){const s=document.createElement("script");s.src=i,s.onload=e,document.head.appendChild(s)}else s=i,importScripts(i),e()}).then(()=>{let s=e[i];if(!s)throw new Error(`Module ${i} didn’t register its module`);return s}));self.define=(n,l)=>{const r=s||("document"in self?document.currentScript.src:"")||location.href;if(e[r])return;let a={};const o=s=>i(s,r),u={module:{uri:r},exports:a,require:o};e[r]=Promise.all(n.map(s=>u[s]||o(s))).then(s=>(l(...s),a))}}define(["./workbox-9c191d2f"],function(s){"use strict";self.skipWaiting(),s.clientsClaim(),s.precacheAndRoute([{url:"index.html",revision:"2f94b30c09ef2c4e1ce095dfbd5d86f4"},{url:"favicon.ico",revision:"7e72d2f444893e54a5314282bb517072"},{url:"efado_logo_512.jpg",revision:"7e72d2f444893e54a5314282bb517072"},{url:"efado_logo_192.jpg",revision:"7e72d2f444893e54a5314282bb517072"},{url:"efado_jamb_cbt_maskable_512.png",revision:"fafb0c004d723d7856295887ab3a8045"},{url:"efado_jamb_cbt_512.png",revision:"017973c9f5434d2ca6cedd411c8915fd"},{url:"efado_jamb_cbt_192.png",revision:"96834f64a4f96492858a8a04a1b8e881"},{url:"apple-touch-icon.png",revision:"2506dcbd5b648d7b096358c29e1569c6"},{url:"assets/workbox-window.prod.es5-BBnX5xw4.js",revision:null},{url:"assets/web-BWO1yR8q.js",revision:null},{url:"assets/student-ify.png",revision:null},{url:"assets/student-hauwa.png",revision:null},{url:"assets/student-emeka.png",revision:null},{url:"assets/student-chuks.png",revision:null},{url:"assets/student-amina.png",revision:null},{url:"assets/shops_business_group_1795528310576-CjZa4TY1.jpg",revision:null},{url:"assets/services_work_group_1795528312729-DzVfr69b.jpg",revision:null},{url:"assets/real_estate_group_1795528311876-XF8HfiK_.jpg",revision:null},{url:"assets/purify.es-CAi2OJFm.js",revision:null},{url:"assets/others_custom_group_1795528312914-CniE7MZ7.jpg",revision:null},{url:"assets/index.es-CIXBW0BE.js",revision:null},{url:"assets/index-C4SG434k.css",revision:null},{url:"assets/index-BTg8yfmw.js",revision:null},{url:"assets/food_hotels_travel_group_1795528312922-rcEjXm-3.jpg",revision:null},{url:"assets/events_entertainment_group_1795528312444-BAbVomjm.jpg",revision:null},{url:"assets/efado_logo_1781368963212-CzY0ArVW.jpg",revision:null},{url:"assets/efado-zoom-stage.png",revision:null},{url:"assets/efado-facilitator.png",revision:null},{url:"assets/deepsea-jet.png",revision:null},{url:"assets/deepsea-jet.jpg",revision:null},{url:"assets/cosmic_nebula_bg_1790256346563-BNUb4qnt.jpg",revision:null},{url:"assets/ceo_exact_attached_1779365508172-BGGznuk8.png",revision:null},{url:"assets/market/sony_headphones.jpg",revision:null},{url:"assets/market/smartwatch_ultra.jpg",revision:null},{url:"assets/market/ps5_console.jpg",revision:null},{url:"assets/market/macbook_pro_14.jpg",revision:null},{url:"assets/market/iphone_13_pro_max.jpg",revision:null},{url:"assets/market/fashion_sneakers.jpg",revision:null},{url:"assets/market/espresso_maker.jpg",revision:null},{url:"assets/market/beauty_skincare.jpg",revision:null},{url:"assets/aistudio/image_ed9e8d3e.png",revision:null},{url:"assets/aistudio/image_cfa3b58d.png",revision:null},{url:"assets/aistudio/image_bdb22595.png",revision:null},{url:"assets/aistudio/image_a9796216.png",revision:null},{url:"assets/aistudio/image_97fb8fd1.png",revision:null},{url:"assets/aistudio/image_84e3cde8.png",revision:null},{url:"assets/aistudio/image_6e873fe4.png",revision:null},{url:"assets/aistudio/image_1b3e83bc.png",revision:null},{url:"assets/aistudio/image_05c0bd10.png",revision:null},{url:"assets/aistudio/17956219406145940639770537197992_32f90cde.jpg",revision:null},{url:"assets/aistudio/17956215342744604293660185823882_c44584d6.jpg",revision:null},{url:"assets/aistudio/17956126281281448338619219940129_066a8d16.jpg",revision:null},{url:"assets/aistudio/17952850918921392327833503631354_543e2ad0.jpg",revision:null},{url:"assets/aistudio/17951689297642916495356821412599_e4cd86f3.jpg",revision:null},{url:"efado_jamb_cbt_192.png",revision:"96834f64a4f96492858a8a04a1b8e881"},{url:"efado_jamb_cbt_512.png",revision:"017973c9f5434d2ca6cedd411c8915fd"},{url:"efado_jamb_cbt_maskable_512.png",revision:"fafb0c004d723d7856295887ab3a8045"},{url:"efado_logo_192.jpg",revision:"7e72d2f444893e54a5314282bb517072"},{url:"manifest.webmanifest",revision:"3f96437124d6f9bceddea94f3658c96a"}],{}),s.cleanupOutdatedCaches(),s.registerRoute(new s.NavigationRoute(s.createHandlerBoundToURL("index.html")))});
+/**
+ * Copyright 2018 Google Inc. All Rights Reserved.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// If the loader is already loaded, just stop.
+if (!self.define) {
+  let registry = {};
+
+  // Used for `eval` and `importScripts` where we can't get script URL by other means.
+  // In both cases, it's safe to use a global var because those functions are synchronous.
+  let nextDefineUri;
+
+  const singleRequire = (uri, parentUri) => {
+    uri = new URL(uri + ".js", parentUri).href;
+    return registry[uri] || (
+      
+        new Promise(resolve => {
+          if ("document" in self) {
+            const script = document.createElement("script");
+            script.src = uri;
+            script.onload = resolve;
+            document.head.appendChild(script);
+          } else {
+            nextDefineUri = uri;
+            importScripts(uri);
+            resolve();
+          }
+        })
+      
+      .then(() => {
+        let promise = registry[uri];
+        if (!promise) {
+          throw new Error(`Module ${uri} didn’t register its module`);
+        }
+        return promise;
+      })
+    );
+  };
+
+  self.define = (depsNames, factory) => {
+    const uri = nextDefineUri || ("document" in self ? document.currentScript.src : "") || location.href;
+    if (registry[uri]) {
+      // Module is already loading or loaded.
+      return;
+    }
+    let exports = {};
+    const require = depUri => singleRequire(depUri, uri);
+    const specialDeps = {
+      module: { uri },
+      exports,
+      require
+    };
+    registry[uri] = Promise.all(depsNames.map(
+      depName => specialDeps[depName] || require(depName)
+    )).then(deps => {
+      factory(...deps);
+      return exports;
+    });
+  };
+}
+define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
+
+  self.skipWaiting();
+  workbox.clientsClaim();
+  /**
+   * The precacheAndRoute() method efficiently caches and responds to
+   * requests for URLs in the manifest.
+   * See https://goo.gl/S9QRab
+   */
+  workbox.precacheAndRoute([{
+    "url": "index.html",
+    "revision": "6b7063e65d5e41836da22361005255bb"
+  }, {
+    "url": "favicon.ico",
+    "revision": "7e72d2f444893e54a5314282bb517072"
+  }, {
+    "url": "assets/workbox-window.prod.es5-BBnX5xw4.js",
+    "revision": null
+  }, {
+    "url": "assets/web-CBVEyPgk.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-react-C-nel6-6.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-pdf-DieyORuV.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-motion-BS8VB9He.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-icons-DAugHqjk.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-firebase-CjrtaRc6.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-charts-CPjaT_g1.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-ai-BpRkNtKl.js",
+    "revision": null
+  }, {
+    "url": "assets/purify.es-CAi2OJFm.js",
+    "revision": null
+  }, {
+    "url": "assets/index.es-BICjczUa.js",
+    "revision": null
+  }, {
+    "url": "assets/index-DmaptHQr.js",
+    "revision": null
+  }, {
+    "url": "assets/index-Btaw5PxO.css",
+    "revision": null
+  }, {
+    "url": "assets/data-waec-BZl2xkfL.js",
+    "revision": null
+  }, {
+    "url": "assets/data-postutme-C2edk7pF.js",
+    "revision": null
+  }, {
+    "url": "assets/data-neco-C8jkRChr.js",
+    "revision": null
+  }, {
+    "url": "assets/data-jamb-DxxMNo2Z.js",
+    "revision": null
+  }, {
+    "url": "assets/app-hubs-BwR8aU0P.js",
+    "revision": null
+  }, {
+    "url": "assets/app-education-DgO8fPBS.js",
+    "revision": null
+  }, {
+    "url": "efado_jamb_cbt_192.png",
+    "revision": "ae51fe6ca0c859756f7c2d3ae5d94e63"
+  }, {
+    "url": "efado_super_app_192.png",
+    "revision": "42686f186abace64fa4389bfa4e057b5"
+  }, {
+    "url": "efado_super_app_512.png",
+    "revision": "50bd110d892bef312d6c77bb9bbbcbd7"
+  }, {
+    "url": "efado_super_app_maskable_512.png",
+    "revision": "ebc039301c622646ad3aa73b9b9375eb"
+  }, {
+    "url": "manifest.webmanifest",
+    "revision": "b86915d2503efe8841f5aa518b4ca95b"
+  }], {});
+  workbox.cleanupOutdatedCaches();
+  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));
+
+}));

@@ -232,7 +232,7 @@ export const PublicAdvertPage: React.FC<PublicAdvertPageProps> = ({
           <div className="flex items-center gap-2">
             <EfadoLogo size="sm" />
             <span className="font-bold text-slate-900 text-sm sm:text-base hidden sm:inline">
-              EFADO Hubs Connect
+              EFADO Super App
             </span>
           </div>
 

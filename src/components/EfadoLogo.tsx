@@ -110,11 +110,11 @@ export const EfadoLogo: React.FC<EfadoLogoProps> = ({
         <div className="flex flex-col select-none min-w-0">
           <h1 className={`${currentSize.text} font-black text-white tracking-tighter leading-none flex flex-wrap items-center gap-1 uppercase italic`}>
             EFADO
-            <span className="text-amber-500">Hubs Connect</span>
+            <span className="text-amber-500">Super App</span>
             <span className="text-[10px] font-bold text-slate-500 self-start mt-0.5">™</span>
           </h1>
           <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.14em] sm:tracking-[0.32em] mt-1 ml-0.5 leading-tight break-words">
-            All-In-One Digital Ecosystem
+            One App For Everything
           </span>
         </div>
       )}

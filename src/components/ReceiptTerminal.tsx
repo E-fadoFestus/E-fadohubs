@@ -123,7 +123,7 @@ export const ReceiptTerminal: React.FC<ReceiptTerminalProps> = ({ receipt, onClo
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.03] select-none rotate-[-30deg]">
                 <div className="text-center font-display">
                   <h1 className="text-6xl sm:text-8xl font-black text-indigo-900 leading-none">EFADO</h1>
-                  <h2 className="text-2xl sm:text-3xl font-black text-indigo-900 tracking-[0.5em] uppercase">Hubs Connect</h2>
+                  <h2 className="text-2xl sm:text-3xl font-black text-indigo-900 tracking-[0.5em] uppercase">Super App</h2>
                 </div>
               </div>
 
@@ -132,9 +132,9 @@ export const ReceiptTerminal: React.FC<ReceiptTerminalProps> = ({ receipt, onClo
                 {/* Logo & Info Header */}
                 <div className="flex justify-between items-start mb-12 border-b border-gray-100 pb-8">
                   <div>
-                    <h1 className="text-2xl font-black text-indigo-900 tracking-tighter italic mb-1">EFADO Hubs Connect</h1>
+                    <h1 className="text-2xl font-black text-indigo-900 tracking-tighter italic mb-1">EFADO Super App</h1>
                     <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">Official Digital Receipt</p>
-                    <p className="text-[9px] text-gray-400 font-medium mt-2">www.efado.connect</p>
+                    <p className="text-[9px] text-gray-400 font-medium mt-2">https://e-fado.com</p>
                   </div>
                   <div className="text-right">
                     <div className="bg-emerald-500/10 text-emerald-600 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5 border border-emerald-500/20">

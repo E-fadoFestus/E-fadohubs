@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">EFADO JAMB CBT</string>
-    <string name="title_activity_main">EFADO JAMB CBT</string>
+    <string name="app_name">EFADO CBT - JAMB, Post-UTME</string>
+    <string name="title_activity_main">EFADO CBT - JAMB, Post-UTME</string>
     <string name="package_name">com.efado.jambcbt</string>
     <string name="custom_url_scheme">com.efado.jambcbt</string>
 </resources>

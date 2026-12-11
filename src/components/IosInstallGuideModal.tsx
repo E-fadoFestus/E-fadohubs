@@ -5,13 +5,22 @@ import { X, Share2, Smartphone } from 'lucide-react';
 interface IosInstallGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
+  appName?: string;
+  iconUrl?: string;
+  launchNote?: string;
 }
 
-export const IosInstallGuideModal: React.FC<IosInstallGuideModalProps> = ({ isOpen, onClose }) => {
+export const IosInstallGuideModal: React.FC<IosInstallGuideModalProps> = ({
+  isOpen,
+  onClose,
+  appName = 'EFADO Super App',
+  iconUrl = '/efado_super_app_192.png',
+  launchNote,
+}) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[160] flex items-center justify-center p-4">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
@@ -37,33 +46,45 @@ export const IosInstallGuideModal: React.FC<IosInstallGuideModalProps> = ({ isOp
 
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+          className="absolute top-4 right-4 p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
           id="ios-install-close"
+          aria-label="Close iPhone install guide"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-2xl text-white shadow-lg shadow-indigo-500/20">
-            <Smartphone className="w-6 h-6 animate-pulse" />
+          <div className="w-12 h-12 rounded-2xl overflow-hidden border border-white/20 bg-slate-950 shrink-0 flex items-center justify-center shadow-lg">
+            {iconUrl ? (
+              <img src={iconUrl} alt={appName} className="w-full h-full object-cover" />
+            ) : (
+              <Smartphone className="w-6 h-6 text-indigo-400" />
+            )}
           </div>
-          <div>
-            <h3 className="text-xl font-black text-white tracking-tight uppercase">Install EFADO Hubs</h3>
-            <p className="text-xs text-slate-400">Add EFADO to your iOS Home Screen in seconds</p>
+          <div className="min-w-0 pr-6">
+            <h3 className="text-lg font-black text-white tracking-tight leading-tight">
+              Install {appName}
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Add to your iPhone / iPad Home Screen in 3 quick taps
+            </p>
           </div>
         </div>
 
         {/* Content / Steps */}
-        <div className="space-y-6 text-left">
+        <div className="space-y-5 text-left">
           <div className="flex gap-4 items-start">
             <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 text-sm font-bold">
               1
             </div>
             <div>
-              <p className="text-sm font-bold text-slate-200">Open Safari browser</p>
-              <p className="text-xs text-slate-400 mt-0.5">Please verify you are viewing this app directly in Safari, as other browsers do not support adding apps to the iOS Home Screen.</p>
+              <p className="text-sm font-bold text-slate-200">Open in Safari browser</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Make sure you are viewing this page directly in Safari on your iPhone or iPad.
+              </p>
             </div>
           </div>
 
@@ -73,9 +94,11 @@ export const IosInstallGuideModal: React.FC<IosInstallGuideModalProps> = ({ isOp
             </div>
             <div>
               <p className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
-                Tap the Share icon <Share2 className="w-4 h-4 text-indigo-400 inline" />
+                Tap the Share button <Share2 className="w-4 h-4 text-indigo-400 inline" />
               </p>
-              <p className="text-xs text-slate-400 mt-0.5">Look for the share button in Safari's bottom toolbar (on iPhones) or top toolbar (on iPads).</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Look for the Share icon in Safari&apos;s bottom toolbar (iPhone) or top toolbar (iPad).
+              </p>
             </div>
           </div>
 
@@ -84,16 +107,25 @@ export const IosInstallGuideModal: React.FC<IosInstallGuideModalProps> = ({ isOp
               3
             </div>
             <div>
-              <p className="text-sm font-bold text-slate-200">Select "Add to Home Screen"</p>
-              <p className="text-xs text-slate-400 mt-0.5">Scroll down the options menu and select the <strong className="text-indigo-400">"Add to Home Screen"</strong> option, then tap "Add" in the top-right corner.</p>
+              <p className="text-sm font-bold text-slate-200">Tap &ldquo;Add to Home Screen&rdquo;</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Scroll down, choose <strong className="text-indigo-400">&ldquo;Add to Home Screen&rdquo;</strong>, keep the name{' '}
+                <strong className="text-white">{appName}</strong>, then tap <strong className="text-white">Add</strong>.
+              </p>
             </div>
           </div>
         </div>
 
+        {launchNote && (
+          <div className="mt-5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 font-medium">
+            {launchNote}
+          </div>
+        )}
+
         {/* Footer info */}
-        <div className="mt-8 pt-6 border-t border-white/5 text-center">
-          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-            📱 Enjoy Native App features & Offline access!
+        <div className="mt-6 pt-5 border-t border-white/5 text-center">
+          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+            Opens directly as its own Home Screen icon
           </p>
         </div>
       </motion.div>
