@@ -1159,9 +1159,9 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
       <button
         type="button"
         onClick={() => setShowUniversalSearch(true)}
-        aria-label="Search EFADO Hubs"
+        aria-label="Search EFADO Super App"
         className="fixed bottom-6 right-6 z-40 w-14 h-14 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl shadow-2xl flex items-center justify-center border border-white/20 transition-colors cursor-pointer"
-        title="Search EFADO Hubs"
+        title="Search EFADO Super App"
       >
         <Search className="w-6 h-6" />
       </button>

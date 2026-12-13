@@ -9,6 +9,8 @@
 
 - **App Name**: `EFADO CBT - JAMB, Post-UTME`
 - **Package Name**: `com.efado.jambcbt` *(Locked — do not alter)*
+- **Version (New App)**: `versionCode 1`, `versionName "1.0.0"` *(Default in `android/app/build.gradle`)*
+- **Version (Updating Existing `EFADO JAMB CBT` in Play Console)**: `versionCode 5`, `versionName "1.0.4"` *(Pass `-PefadoVersionCode=5 -PefadoVersionName=1.0.4` to Gradle)*
 - **Minimum Android Version**: Android 8.0 (`minSdkVersion = 26`)
 - **App Category**: `Education`
 - **Content Rating**: `Everyone` / `3+`

@@ -78,7 +78,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "6b7063e65d5e41836da22361005255bb"
+    "revision": "b0e67469289b54449a7e7530658f50cf"
   }, {
     "url": "favicon.ico",
     "revision": "7e72d2f444893e54a5314282bb517072"
@@ -86,7 +86,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-BBnX5xw4.js",
     "revision": null
   }, {
-    "url": "assets/web-CBVEyPgk.js",
+    "url": "assets/web-DVzoYzPp.js",
     "revision": null
   }, {
     "url": "assets/vendor-react-C-nel6-6.js",
@@ -98,7 +98,7 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/vendor-motion-BS8VB9He.js",
     "revision": null
   }, {
-    "url": "assets/vendor-icons-DAugHqjk.js",
+    "url": "assets/vendor-icons-DsHLnNcn.js",
     "revision": null
   }, {
     "url": "assets/vendor-firebase-CjrtaRc6.js",
@@ -116,10 +116,10 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/index.es-BICjczUa.js",
     "revision": null
   }, {
-    "url": "assets/index-DmaptHQr.js",
+    "url": "assets/index-Dxlrk8zl.css",
     "revision": null
   }, {
-    "url": "assets/index-Btaw5PxO.css",
+    "url": "assets/index-CktTbL0T.js",
     "revision": null
   }, {
     "url": "assets/data-waec-BZl2xkfL.js",
@@ -134,10 +134,10 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "assets/data-jamb-DxxMNo2Z.js",
     "revision": null
   }, {
-    "url": "assets/app-hubs-BwR8aU0P.js",
+    "url": "assets/app-hubs-DJ_a6Tdd.js",
     "revision": null
   }, {
-    "url": "assets/app-education-DgO8fPBS.js",
+    "url": "assets/app-education-B7FiB6-b.js",
     "revision": null
   }, {
     "url": "efado_jamb_cbt_192.png",

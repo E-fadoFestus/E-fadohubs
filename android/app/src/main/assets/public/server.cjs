@@ -1555,7 +1555,7 @@ var init_wallet_security = __esm({
 var import_express = __toESM(require("express"), 1);
 var import_path3 = __toESM(require("path"), 1);
 var import_fs3 = __toESM(require("fs"), 1);
-var import_crypto19 = __toESM(require("crypto"), 1);
+var import_crypto20 = __toESM(require("crypto"), 1);
 var import_vite = require("vite");
 
 // src/firebase.ts
@@ -6917,6 +6917,1061 @@ async function POST7(req) {
   }
 }
 
+// src/lib/game-auth.ts
+init_server_firestore();
+function extractBearerFromRequest(req) {
+  if (req?.headers && typeof req.headers.get === "function") {
+    const hdr2 = String(req.headers.get("Authorization") || req.headers.get("authorization") || "").trim();
+    return hdr2.startsWith("Bearer ") ? hdr2.slice(7).trim() : "";
+  }
+  const hdr = String(req?.headers?.authorization || req?.headers?.Authorization || "").trim();
+  return hdr.startsWith("Bearer ") ? hdr.slice(7).trim() : "";
+}
+async function verifyGameCaller(req) {
+  const token = extractBearerFromRequest(req);
+  if (!token) return null;
+  let decoded;
+  try {
+    decoded = await auth2().verifyIdToken(token);
+  } catch (err) {
+    console.warn("[Game Auth] verifyIdToken failed:", err?.message || err);
+    return null;
+  }
+  if (!decoded?.uid) return null;
+  const authUid = String(decoded.uid);
+  const rawEmail = String(decoded.email || "").trim();
+  const emailLower = rawEmail.toLowerCase();
+  const fallbackName = String(decoded.name || (rawEmail ? rawEmail.split("@")[0] : "EFADO Pilot")).trim();
+  let canonicalUid = authUid;
+  let displayName = fallbackName;
+  try {
+    const directSnap = await authedDocGet(`users/${authUid}`, token);
+    if (directSnap?.exists) {
+      const data = directSnap.data() || {};
+      canonicalUid = authUid;
+      displayName = String(data.displayName || data.fullName || fallbackName);
+      return { authUid, canonicalUid, email: rawEmail, displayName, idToken: token };
+    }
+    if (emailLower) {
+      const byLower = await authedColWhereEq("users", [{ field: "emailLower", value: emailLower }], token, 1);
+      if (byLower.length > 0 && byLower[0]) {
+        const d = byLower[0];
+        const data = d.data() || {};
+        canonicalUid = d.id;
+        displayName = String(data.displayName || data.fullName || fallbackName);
+        return { authUid, canonicalUid, email: rawEmail, displayName, idToken: token };
+      }
+      if (rawEmail) {
+        const byExact = await authedColWhereEq("users", [{ field: "email", value: rawEmail }], token, 1);
+        if (byExact.length > 0 && byExact[0]) {
+          const d = byExact[0];
+          const data = d.data() || {};
+          canonicalUid = d.id;
+          displayName = String(data.displayName || data.fullName || fallbackName);
+          return { authUid, canonicalUid, email: rawEmail, displayName, idToken: token };
+        }
+      }
+    }
+  } catch (lookupErr) {
+    console.warn("[Game Auth] canonicalUid lookup fallback to authUid:", lookupErr?.message || lookupErr);
+  }
+  return {
+    authUid,
+    canonicalUid,
+    email: rawEmail,
+    displayName,
+    idToken: token
+  };
+}
+function roundNgn(val) {
+  if (!Number.isFinite(val)) return 0;
+  return Math.round(val * 100) / 100;
+}
+async function applyServerGameLedgerDelta(gameId, stakeDelta, payoutDelta) {
+  const delta = roundNgn(stakeDelta - payoutDelta);
+  if (delta === 0) return;
+  if (!hasAdminServiceAccount()) {
+    return;
+  }
+  const db2 = getServerDb();
+  if (!db2) return;
+  try {
+    await db2.runTransaction(async (tx) => {
+      const adminRef = db2.doc("adminStats/global");
+      const snap = await tx.get(adminRef);
+      const cur = snap?.exists ? snap.data() || {} : {};
+      const curGw = cur.gameWallets || {};
+      const nextGameWallets = {
+        spinGame: roundNgn(Number(curGw.spinGame || 0)),
+        moneyCard: roundNgn(Number(curGw.moneyCard || 0)),
+        tradingGame: roundNgn(Number(curGw.tradingGame || 0)),
+        equilibrium: roundNgn(Number(curGw.equilibrium || 0)),
+        deepSeaJet: roundNgn(Number(curGw.deepSeaJet || 0)),
+        moneyQuiz: roundNgn(Number(curGw.moneyQuiz || 0))
+      };
+      nextGameWallets[gameId] = roundNgn(nextGameWallets[gameId] + delta);
+      const nextAdminWallet = roundNgn(Number(cur.adminWallet || 0) + delta);
+      const nextTotalHouseGain = roundNgn(Number(cur.totalHouseGain || 0) + delta);
+      tx.set(
+        adminRef,
+        {
+          adminWallet: nextAdminWallet,
+          totalHouseGain: nextTotalHouseGain,
+          totalPlayers: Number(cur.totalPlayers || 0),
+          pendingPayouts: Number(cur.pendingPayouts || 0),
+          gameWallets: nextGameWallets,
+          lastUpdated: getServerTimestamp()
+        },
+        { merge: true }
+      );
+    });
+  } catch (err) {
+    console.error(`[Game Ledger] Admin stats update error for ${gameId}:`, err?.message || err);
+  }
+}
+
+// src/lib/dsj-engine.ts
+var import_crypto6 = __toESM(require("crypto"), 1);
+init_server_firestore();
+var DSJ_MIN_STAKE = 100;
+var DSJ_MAX_STAKE = 2e4;
+var DSJ_MAX_WIN_CAP = 5e5;
+var DSJ_GROWTH_RATE = 0.14;
+function generateProvablyFairCrash(serverSeed, clientSeed, nonce) {
+  const hash = import_crypto6.default.createHmac("sha256", serverSeed).update(`${clientSeed}:${nonce}`).digest("hex");
+  const h = parseInt(hash.slice(0, 13), 16);
+  const e = Math.pow(2, 52);
+  const random = Math.min(0.999, Math.max(0, h / e));
+  const hashEdge = import_crypto6.default.createHmac("sha256", serverSeed).update(`${clientSeed}:${nonce}:edge`).digest("hex");
+  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
+  const houseEdgeRoll = hEdge / e;
+  let crashPoint = houseEdgeRoll < 0.02 ? 1 : 0.99 / (1 - random);
+  if (crashPoint < 1) crashPoint = 1;
+  if (crashPoint > 1e3) crashPoint = 1e3;
+  return Number(crashPoint.toFixed(2));
+}
+function computeDsjDurationMs(crashMultiplier) {
+  if (crashMultiplier <= 1) return 180;
+  const sec = Math.max(0.08, Math.log(crashMultiplier) / DSJ_GROWTH_RATE);
+  return Math.round(sec * 1e3);
+}
+function computeAutoCashoutAtMs(startTime, targetMult) {
+  const safeMult = Math.min(1e3, Math.max(1.05, targetMult));
+  const sec = Math.log(safeMult) / DSJ_GROWTH_RATE;
+  return startTime + Math.round(sec * 1e3);
+}
+function computeDsjMultiplierAt(nowMs, startTimeMs, crashMultiplier) {
+  const elapsedSec = Math.max(0, (nowMs - startTimeMs) / 1e3);
+  const raw = Math.exp(DSJ_GROWTH_RATE * elapsedSec);
+  const rounded = Math.max(1, Number(raw.toFixed(2)));
+  if (crashMultiplier <= 1) return 1;
+  return Math.min(rounded, Number(Math.max(1, crashMultiplier - 0.01).toFixed(2)));
+}
+function sanitizeBetsInput(rawBets) {
+  if (!Array.isArray(rawBets) || rawBets.length === 0) return [];
+  const seenConsoles = /* @__PURE__ */ new Set();
+  const clean = [];
+  for (const item of rawBets) {
+    const consoleId = Number(item?.consoleId);
+    if (consoleId !== 1 && consoleId !== 2) {
+      throw new Error("Invalid helm consoleId (must be 1 or 2).");
+    }
+    if (seenConsoles.has(consoleId)) {
+      throw new Error(`Duplicate bet for console ${consoleId}.`);
+    }
+    seenConsoles.add(consoleId);
+    const amount = roundNgn(Number(item?.betAmount));
+    if (!Number.isFinite(amount) || amount < DSJ_MIN_STAKE || amount > DSJ_MAX_STAKE) {
+      throw new Error(`Stake must be between \u20A6${DSJ_MIN_STAKE.toLocaleString()} and \u20A6${DSJ_MAX_STAKE.toLocaleString()}.`);
+    }
+    const isAutoCashout = Boolean(item?.isAutoCashout);
+    const rawAuto = Number(item?.autoCashoutMultiplier ?? 2);
+    const autoCashoutMultiplier = isAutoCashout ? Number(Math.min(1e3, Math.max(1.05, Number.isFinite(rawAuto) ? rawAuto : 2)).toFixed(2)) : 2;
+    clean.push({
+      consoleId,
+      betAmount: amount,
+      isAutoCashout,
+      autoCashoutMultiplier
+    });
+  }
+  return clean;
+}
+function sanitizePublicBets(bets) {
+  const out = {};
+  for (const [k, b] of Object.entries(bets || {})) {
+    out[k] = {
+      betId: b.betId,
+      consoleId: b.consoleId,
+      betAmount: b.betAmount,
+      currency: b.currency,
+      isAutoCashout: b.isAutoCashout,
+      autoCashoutMultiplier: b.autoCashoutMultiplier,
+      status: b.status,
+      ...b.cashoutMultiplier !== void 0 ? { cashoutMultiplier: b.cashoutMultiplier } : {},
+      ...b.winAmount !== void 0 ? { winAmount: b.winAmount } : {},
+      ...b.settledAtMs !== void 0 ? { settledAtMs: b.settledAtMs } : {}
+    };
+  }
+  return out;
+}
+function isFirestoreContentionError(err) {
+  const msg = String(err?.message || err || "");
+  return msg.includes("409") || msg.includes("412") || msg.includes("FAILED_PRECONDITION") || msg.includes("ABORTED");
+}
+async function validateDsjBetPlacement(caller, body) {
+  const consoleId = Number(body?.consoleId) === 2 ? 2 : 1;
+  const rawAmt = roundNgn(Number(body?.betAmount));
+  if (!Number.isFinite(rawAmt) || rawAmt < DSJ_MIN_STAKE || rawAmt > DSJ_MAX_STAKE) {
+    throw new Error(`Stake must be between \u20A6${DSJ_MIN_STAKE.toLocaleString()} and \u20A6${DSJ_MAX_STAKE.toLocaleString()}.`);
+  }
+  const [pocketSnap, userSnap] = await Promise.all([
+    authedDocGet(`wallets/${caller.canonicalUid}/NGN/depositWallet`, caller.idToken),
+    authedDocGet(`users/${caller.canonicalUid}`, caller.idToken)
+  ]);
+  const pocketBal = pocketSnap?.exists ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0 : 0;
+  const userData = userSnap?.exists ? userSnap.data() || {} : {};
+  const userDeposit = Number(userData.depositWallet ?? 0) || 0;
+  const curDeposit = pocketSnap?.exists ? pocketBal : userDeposit;
+  const curPlayer = Number(userData.playerWallet || 0) || 0;
+  if (roundNgn(curDeposit + curPlayer) < rawAmt) {
+    throw new Error("Insufficient NGN wallet balance for this stake.");
+  }
+  const isAutoCashout = Boolean(body?.isAutoCashout);
+  const autoMult = Number(body?.autoCashoutMultiplier ?? 2);
+  const safeAutoMult = Number(Math.min(1e3, Math.max(1.05, Number.isFinite(autoMult) ? autoMult : 2)).toFixed(2));
+  return {
+    success: true,
+    betId: `bet-${Date.now()}-${consoleId}`,
+    betAmount: rawAmt,
+    currency: "NGN",
+    consoleId,
+    status: "placed",
+    isAutoCashout,
+    autoCashoutMultiplier: safeAutoMult
+  };
+}
+async function startDsjRound(caller, body) {
+  const betsInput = sanitizeBetsInput(body?.bets);
+  const clientSeedRaw = typeof body?.clientSeed === "string" ? body.clientSeed.trim() : "";
+  const clientSeed = (clientSeedRaw || `pilot_${caller.canonicalUid.slice(0, 8)}`).slice(0, 64);
+  const nonceNum = Number(body?.nonce);
+  const nonce = Number.isFinite(nonceNum) && nonceNum > 0 ? Math.floor(nonceNum) : Math.floor(Date.now() % 1e6);
+  const launchTokenRaw = typeof body?.launchToken === "string" ? body.launchToken.trim() : "";
+  const launchToken = launchTokenRaw ? launchTokenRaw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) : "";
+  const serverSeed = import_crypto6.default.randomBytes(32).toString("hex");
+  const serverSeedHash = import_crypto6.default.createHash("sha256").update(serverSeed).digest("hex");
+  const crashMultiplier = generateProvablyFairCrash(serverSeed, clientSeed, nonce);
+  const roundId = `dsj_${Date.now()}_${import_crypto6.default.randomBytes(6).toString("hex")}`;
+  const durationMs = computeDsjDurationMs(crashMultiplier);
+  const totalStake = roundNgn(betsInput.reduce((sum, b) => sum + b.betAmount, 0));
+  const buildBetsAndRound = (startTime, serverTs) => {
+    const crashAtMs = startTime + durationMs;
+    const nowIso = new Date(startTime).toISOString();
+    const betsMap = {};
+    for (const b of betsInput) {
+      betsMap[String(b.consoleId)] = {
+        betId: `${roundId}-helm${b.consoleId}`,
+        consoleId: b.consoleId,
+        betAmount: b.betAmount,
+        currency: "NGN",
+        isAutoCashout: Boolean(b.isAutoCashout),
+        autoCashoutMultiplier: b.autoCashoutMultiplier || 2,
+        autoCashoutAtMs: b.isAutoCashout ? computeAutoCashoutAtMs(startTime, b.autoCashoutMultiplier || 2) : null,
+        status: "diving"
+      };
+    }
+    const roundDoc = {
+      roundId,
+      gameId: "deepSeaJet",
+      userId: caller.canonicalUid,
+      authUid: caller.authUid,
+      serverSeed,
+      serverSeedHash,
+      clientSeed,
+      nonce,
+      crashMultiplier,
+      growthRate: DSJ_GROWTH_RATE,
+      startTime,
+      crashAtMs,
+      status: "flying",
+      totalStake,
+      totalPayout: 0,
+      bets: betsMap,
+      createdAtIso: nowIso,
+      createdAt: serverTs,
+      updatedAt: serverTs
+    };
+    return { betsMap, roundDoc, nowIso };
+  };
+  let newDepositBalance = 0;
+  let newPlayerBalance = 0;
+  let finalStartTime = Date.now();
+  let finalBetsMap = {};
+  if (hasAdminServiceAccount()) {
+    const db2 = getServerDb();
+    const serverTs = getServerTimestamp();
+    await db2.runTransaction(async (tx) => {
+      const roundRef = db2.doc(`game_rounds/${roundId}`);
+      const userRef = db2.doc(`users/${caller.canonicalUid}`);
+      const pocketRef = db2.doc(`wallets/${caller.canonicalUid}/NGN/depositWallet`);
+      const adminRef = db2.doc("adminStats/global");
+      const reads = [tx.get(userRef), tx.get(pocketRef)];
+      if (totalStake > 0) reads.push(tx.get(adminRef));
+      const [userSnap, pocketSnap, adminSnap] = await Promise.all(reads);
+      const userData = userSnap?.exists ? userSnap.data() || {} : {};
+      if (launchToken && userData.lastDsjLaunchToken === launchToken) {
+        throw new Error("Round already started for this launch.");
+      }
+      const curPocket = pocketSnap?.exists ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0 : Number(userData.depositWallet || 0) || 0;
+      const curPlayer = Number(userData.playerWallet || 0) || 0;
+      const startTime = Date.now() + 100;
+      finalStartTime = startTime;
+      const { betsMap, roundDoc, nowIso } = buildBetsAndRound(startTime, serverTs);
+      finalBetsMap = betsMap;
+      if (totalStake > 0) {
+        if (roundNgn(curPocket + curPlayer) < totalStake) {
+          throw new Error("INSUFFICIENT FUNDS in NGN Wallet");
+        }
+        const deductDeposit = roundNgn(Math.min(curPocket, totalStake));
+        const deductPlayer = roundNgn(totalStake - deductDeposit);
+        newDepositBalance = roundNgn(curPocket - deductDeposit);
+        newPlayerBalance = roundNgn(curPlayer - deductPlayer);
+        tx.set(
+          pocketRef,
+          {
+            balance: newDepositBalance,
+            depositWallet: newDepositBalance,
+            currency: "NGN",
+            userId: caller.canonicalUid,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+        tx.set(
+          userRef,
+          {
+            depositWallet: newDepositBalance,
+            playerWallet: newPlayerBalance,
+            ...launchToken ? { lastDsjLaunchToken: launchToken } : {},
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+        const betTxId = `${roundId}-BET`;
+        const betTx = {
+          id: betTxId,
+          userId: caller.canonicalUid,
+          type: "game_bet",
+          amount: totalStake,
+          currency: "NGN",
+          status: "completed",
+          hub: "GAME_ARENA",
+          gameId: "deepSeaJet",
+          roundId,
+          reference: betTxId,
+          purpose: `Deep Sea Jet Stake (${betsInput.length} helm${betsInput.length > 1 ? "s" : ""})`,
+          createdAtIso: nowIso,
+          timestamp: serverTs
+        };
+        tx.set(db2.doc(`transactions/${betTxId}`), betTx, { merge: true });
+        tx.set(db2.doc(`wallets/${caller.canonicalUid}/transactions/${betTxId}`), betTx, { merge: true });
+        if (adminSnap) {
+          const cur = adminSnap.exists ? adminSnap.data() || {} : {};
+          const curGw = cur.gameWallets || {};
+          tx.set(
+            adminRef,
+            {
+              adminWallet: roundNgn(Number(cur.adminWallet || 0) + totalStake),
+              totalHouseGain: roundNgn(Number(cur.totalHouseGain || 0) + totalStake),
+              totalPlayers: Number(cur.totalPlayers || 0),
+              pendingPayouts: Number(cur.pendingPayouts || 0),
+              gameWallets: {
+                spinGame: roundNgn(Number(curGw.spinGame || 0)),
+                moneyCard: roundNgn(Number(curGw.moneyCard || 0)),
+                tradingGame: roundNgn(Number(curGw.tradingGame || 0)),
+                equilibrium: roundNgn(Number(curGw.equilibrium || 0)),
+                deepSeaJet: roundNgn(Number(curGw.deepSeaJet || 0) + totalStake),
+                moneyQuiz: roundNgn(Number(curGw.moneyQuiz || 0))
+              },
+              lastUpdated: serverTs
+            },
+            { merge: true }
+          );
+        }
+      } else {
+        newDepositBalance = curPocket;
+        newPlayerBalance = curPlayer;
+        if (launchToken) {
+          tx.set(
+            userRef,
+            {
+              lastDsjLaunchToken: launchToken,
+              updatedAt: serverTs
+            },
+            { merge: true }
+          );
+        }
+      }
+      tx.set(roundRef, roundDoc);
+    });
+  } else {
+    const nowDate = /* @__PURE__ */ new Date();
+    const [userSnap, pocketSnap] = await Promise.all([
+      authedDocGet(`users/${caller.canonicalUid}`, caller.idToken),
+      authedDocGet(`wallets/${caller.canonicalUid}/NGN/depositWallet`, caller.idToken)
+    ]);
+    const userData = userSnap?.exists ? userSnap.data() || {} : {};
+    if (launchToken && userData.lastDsjLaunchToken === launchToken) {
+      throw new Error("Round already started for this launch.");
+    }
+    const curPocket = pocketSnap?.exists ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0 : Number(userData.depositWallet || 0) || 0;
+    const curPlayer = Number(userData.playerWallet || 0) || 0;
+    if (totalStake > 0 && roundNgn(curPocket + curPlayer) < totalStake) {
+      throw new Error("INSUFFICIENT FUNDS in NGN Wallet");
+    }
+    const startTime = Date.now() + 120;
+    finalStartTime = startTime;
+    const { betsMap, roundDoc, nowIso } = buildBetsAndRound(startTime, nowDate);
+    finalBetsMap = betsMap;
+    if (totalStake > 0) {
+      const deductDeposit = roundNgn(Math.min(curPocket, totalStake));
+      const deductPlayer = roundNgn(totalStake - deductDeposit);
+      newDepositBalance = roundNgn(curPocket - deductDeposit);
+      newPlayerBalance = roundNgn(curPlayer - deductPlayer);
+      await authedDocPatch(
+        `users/${caller.canonicalUid}`,
+        {
+          depositWallet: newDepositBalance,
+          playerWallet: newPlayerBalance,
+          ...launchToken ? { lastDsjLaunchToken: launchToken } : {},
+          updatedAt: nowDate
+        },
+        caller.idToken,
+        userSnap.exists ? userSnap.updateTime : void 0
+      );
+      await Promise.all([
+        authedDocPatch(
+          `wallets/${caller.canonicalUid}/NGN/depositWallet`,
+          {
+            balance: newDepositBalance,
+            depositWallet: newDepositBalance,
+            currency: "NGN",
+            userId: caller.canonicalUid,
+            updatedAt: nowDate
+          },
+          caller.idToken
+        ),
+        authedDocCreate(`game_rounds/${roundId}`, roundDoc, caller.idToken)
+      ]);
+      const betTxId = `${roundId}-BET`;
+      const betTx = {
+        id: betTxId,
+        userId: caller.canonicalUid,
+        type: "game_bet",
+        amount: totalStake,
+        currency: "NGN",
+        status: "completed",
+        hub: "GAME_ARENA",
+        gameId: "deepSeaJet",
+        roundId,
+        reference: betTxId,
+        purpose: `Deep Sea Jet Stake (${betsInput.length} helm${betsInput.length > 1 ? "s" : ""})`,
+        createdAtIso: nowIso,
+        timestamp: nowDate
+      };
+      await Promise.allSettled([
+        authedDocCreate(`transactions/${betTxId}`, betTx, caller.idToken),
+        authedDocCreate(`wallets/${caller.canonicalUid}/transactions/${betTxId}`, betTx, caller.idToken)
+      ]);
+      void applyServerGameLedgerDelta("deepSeaJet", totalStake, 0);
+    } else {
+      newDepositBalance = curPocket;
+      newPlayerBalance = curPlayer;
+      if (launchToken) {
+        await authedDocPatch(
+          `users/${caller.canonicalUid}`,
+          { lastDsjLaunchToken: launchToken, updatedAt: nowDate },
+          caller.idToken,
+          userSnap.exists ? userSnap.updateTime : void 0
+        );
+      }
+      await authedDocCreate(`game_rounds/${roundId}`, roundDoc, caller.idToken);
+    }
+  }
+  return {
+    success: true,
+    roundId,
+    serverSeedHash,
+    clientSeed,
+    nonce,
+    startTime: finalStartTime,
+    serverTime: Date.now(),
+    growthRate: DSJ_GROWTH_RATE,
+    status: "flying",
+    totalStake,
+    bets: sanitizePublicBets(finalBetsMap),
+    newDepositBalance,
+    newPlayerBalance
+  };
+}
+function evaluateRoundTransition(round, now, manualCashoutConsoleId) {
+  const updatedBets = { ...round.bets || {} };
+  let runningTotalPayout = roundNgn(Number(round.totalPayout || 0));
+  let newlyPaidOutTotal = 0;
+  let roundDirty = false;
+  const payoutCredits = [];
+  for (const key of Object.keys(updatedBets)) {
+    const bet = { ...updatedBets[key] };
+    if (bet.status === "diving" && bet.isAutoCashout && round.crashMultiplier > 1 && bet.autoCashoutMultiplier <= round.crashMultiplier && typeof bet.autoCashoutAtMs === "number" && now >= bet.autoCashoutAtMs) {
+      const capRemaining = roundNgn(Math.max(0, DSJ_MAX_WIN_CAP - runningTotalPayout));
+      const rawWin = roundNgn(bet.betAmount * bet.autoCashoutMultiplier);
+      const winPayout = roundNgn(Math.min(capRemaining, rawWin));
+      bet.status = "cashed_out";
+      bet.cashoutMultiplier = bet.autoCashoutMultiplier;
+      bet.winAmount = winPayout;
+      bet.settledAtMs = bet.autoCashoutAtMs;
+      updatedBets[key] = bet;
+      runningTotalPayout = roundNgn(runningTotalPayout + winPayout);
+      newlyPaidOutTotal = roundNgn(newlyPaidOutTotal + winPayout);
+      payoutCredits.push({
+        consoleId: bet.consoleId,
+        winPayout,
+        mult: bet.autoCashoutMultiplier,
+        betAmount: bet.betAmount
+      });
+      roundDirty = true;
+    }
+  }
+  let manualSettledBet;
+  let manualAlreadySettled = false;
+  let manualMissedCrash = false;
+  if (manualCashoutConsoleId === 1 || manualCashoutConsoleId === 2) {
+    const key = String(manualCashoutConsoleId);
+    const target = updatedBets[key] ? { ...updatedBets[key] } : void 0;
+    if (!target) {
+      throw new Error(`No active stake on Helm ${manualCashoutConsoleId} for this round.`);
+    }
+    if (target.status === "cashed_out") {
+      manualAlreadySettled = true;
+      manualSettledBet = target;
+    } else if (target.status === "crashed" || now >= round.crashAtMs || round.status === "crashed") {
+      manualMissedCrash = true;
+    } else {
+      const serverMult = computeDsjMultiplierAt(now, round.startTime, round.crashMultiplier);
+      const capRemaining = roundNgn(Math.max(0, DSJ_MAX_WIN_CAP - runningTotalPayout));
+      const rawWin = roundNgn(target.betAmount * serverMult);
+      const winPayout = roundNgn(Math.min(capRemaining, rawWin));
+      target.status = "cashed_out";
+      target.cashoutMultiplier = serverMult;
+      target.winAmount = winPayout;
+      target.settledAtMs = now;
+      updatedBets[key] = target;
+      runningTotalPayout = roundNgn(runningTotalPayout + winPayout);
+      newlyPaidOutTotal = roundNgn(newlyPaidOutTotal + winPayout);
+      payoutCredits.push({
+        consoleId: target.consoleId,
+        winPayout,
+        mult: serverMult,
+        betAmount: target.betAmount
+      });
+      manualSettledBet = target;
+      roundDirty = true;
+    }
+  }
+  let nextStatus = round.status;
+  if (now >= round.crashAtMs && round.status !== "crashed") {
+    nextStatus = "crashed";
+    for (const key of Object.keys(updatedBets)) {
+      if (updatedBets[key].status === "diving") {
+        updatedBets[key] = { ...updatedBets[key], status: "crashed" };
+      }
+    }
+    roundDirty = true;
+  }
+  return {
+    updatedBets,
+    runningTotalPayout,
+    newlyPaidOutTotal,
+    roundDirty,
+    payoutCredits,
+    nextStatus,
+    manualSettledBet,
+    manualAlreadySettled,
+    manualMissedCrash
+  };
+}
+async function syncAndEvaluateRound(caller, roundId, manualCashoutConsoleId) {
+  if (hasAdminServiceAccount()) {
+    const db2 = getServerDb();
+    const roundRef = db2.doc(`game_rounds/${roundId}`);
+    const adminRef = db2.doc("adminStats/global");
+    const serverTs = getServerTimestamp();
+    let txResult = null;
+    await db2.runTransaction(async (tx) => {
+      const snap = await tx.get(roundRef);
+      if (!snap?.exists) {
+        throw new Error("Round not found.");
+      }
+      const round = snap.data();
+      if (round.gameId !== "deepSeaJet" || round.userId !== caller.canonicalUid) {
+        throw new Error("Unauthorized access to this round.");
+      }
+      const now = Date.now();
+      const evalRes = evaluateRoundTransition(round, now, manualCashoutConsoleId);
+      let newPlayerWallet;
+      if (evalRes.newlyPaidOutTotal > 0) {
+        const userRef = db2.doc(`users/${caller.canonicalUid}`);
+        const [userSnap, adminSnap] = await Promise.all([tx.get(userRef), tx.get(adminRef)]);
+        const userData = userSnap?.exists ? userSnap.data() || {} : {};
+        const curPlayer = Number(userData.playerWallet || 0) || 0;
+        newPlayerWallet = roundNgn(curPlayer + evalRes.newlyPaidOutTotal);
+        tx.set(
+          userRef,
+          {
+            playerWallet: newPlayerWallet,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+        const nowIso = new Date(now).toISOString();
+        for (const credit of evalRes.payoutCredits) {
+          if (credit.winPayout <= 0) continue;
+          const winTxId = `${roundId}-WIN-${credit.consoleId}`;
+          const winTx = {
+            id: winTxId,
+            userId: caller.canonicalUid,
+            type: "game_win",
+            amount: credit.winPayout,
+            currency: "NGN",
+            status: "completed",
+            hub: "GAME_ARENA",
+            gameId: "deepSeaJet",
+            roundId,
+            consoleId: credit.consoleId,
+            multiplier: credit.mult,
+            reference: winTxId,
+            purpose: `Deep Sea Jet Cashout @ ${credit.mult.toFixed(2)}x (Helm ${credit.consoleId})`,
+            createdAtIso: nowIso,
+            timestamp: serverTs
+          };
+          tx.set(db2.doc(`transactions/${winTxId}`), winTx, { merge: true });
+          tx.set(db2.doc(`wallets/${caller.canonicalUid}/transactions/${winTxId}`), winTx, { merge: true });
+        }
+        if (adminSnap) {
+          const cur = adminSnap.exists ? adminSnap.data() || {} : {};
+          const curGw = cur.gameWallets || {};
+          tx.set(
+            adminRef,
+            {
+              adminWallet: roundNgn(Number(cur.adminWallet || 0) - evalRes.newlyPaidOutTotal),
+              totalHouseGain: roundNgn(Number(cur.totalHouseGain || 0) - evalRes.newlyPaidOutTotal),
+              totalPlayers: Number(cur.totalPlayers || 0),
+              pendingPayouts: Number(cur.pendingPayouts || 0),
+              gameWallets: {
+                spinGame: roundNgn(Number(curGw.spinGame || 0)),
+                moneyCard: roundNgn(Number(curGw.moneyCard || 0)),
+                tradingGame: roundNgn(Number(curGw.tradingGame || 0)),
+                equilibrium: roundNgn(Number(curGw.equilibrium || 0)),
+                deepSeaJet: roundNgn(Number(curGw.deepSeaJet || 0) - evalRes.newlyPaidOutTotal),
+                moneyQuiz: roundNgn(Number(curGw.moneyQuiz || 0))
+              },
+              lastUpdated: serverTs
+            },
+            { merge: true }
+          );
+        }
+      }
+      if (evalRes.roundDirty) {
+        tx.set(
+          roundRef,
+          {
+            status: evalRes.nextStatus,
+            bets: evalRes.updatedBets,
+            totalPayout: evalRes.runningTotalPayout,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+      }
+      txResult = {
+        round: {
+          ...round,
+          status: evalRes.nextStatus,
+          bets: evalRes.updatedBets,
+          totalPayout: evalRes.runningTotalPayout
+        },
+        manualSettledBet: evalRes.manualSettledBet,
+        manualAlreadySettled: evalRes.manualAlreadySettled,
+        manualMissedCrash: evalRes.manualMissedCrash,
+        newlyPaidOutTotal: evalRes.newlyPaidOutTotal,
+        newPlayerWallet
+      };
+    });
+    if (!txResult) {
+      throw new Error("Failed to evaluate Deep Sea Jet round state.");
+    }
+    return txResult;
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const snap = await authedDocGet(`game_rounds/${roundId}`, caller.idToken);
+    if (!snap?.exists) {
+      throw new Error("Round not found.");
+    }
+    const round = snap.data();
+    if (round.gameId !== "deepSeaJet" || round.userId !== caller.canonicalUid) {
+      throw new Error("Unauthorized access to this round.");
+    }
+    const now = Date.now();
+    const evalRes = evaluateRoundTransition(round, now, manualCashoutConsoleId);
+    const nowDate = new Date(now);
+    if (evalRes.roundDirty) {
+      try {
+        await authedDocPatch(
+          `game_rounds/${roundId}`,
+          {
+            status: evalRes.nextStatus,
+            bets: evalRes.updatedBets,
+            totalPayout: evalRes.runningTotalPayout,
+            updatedAt: nowDate
+          },
+          caller.idToken,
+          snap.updateTime
+        );
+      } catch (patchErr) {
+        if (isFirestoreContentionError(patchErr) && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 25 + attempt * 20));
+          continue;
+        }
+        throw patchErr;
+      }
+    }
+    let newPlayerWallet;
+    if (evalRes.newlyPaidOutTotal > 0) {
+      for (let uAttempt = 0; uAttempt < 4; uAttempt++) {
+        const userSnap = await authedDocGet(`users/${caller.canonicalUid}`, caller.idToken);
+        const userData = userSnap?.exists ? userSnap.data() || {} : {};
+        const curPlayer = Number(userData.playerWallet || 0) || 0;
+        newPlayerWallet = roundNgn(curPlayer + evalRes.newlyPaidOutTotal);
+        try {
+          await authedDocPatch(
+            `users/${caller.canonicalUid}`,
+            { playerWallet: newPlayerWallet, updatedAt: nowDate },
+            caller.idToken,
+            userSnap.exists ? userSnap.updateTime : void 0
+          );
+          break;
+        } catch (uErr) {
+          if (isFirestoreContentionError(uErr) && uAttempt < 3) {
+            await new Promise((r) => setTimeout(r, 25 + uAttempt * 20));
+            continue;
+          }
+          throw uErr;
+        }
+      }
+      const nowIso = nowDate.toISOString();
+      await Promise.allSettled(
+        evalRes.payoutCredits.filter((c) => c.winPayout > 0).flatMap((credit) => {
+          const winTxId = `${roundId}-WIN-${credit.consoleId}`;
+          const winTx = {
+            id: winTxId,
+            userId: caller.canonicalUid,
+            type: "game_win",
+            amount: credit.winPayout,
+            currency: "NGN",
+            status: "completed",
+            hub: "GAME_ARENA",
+            gameId: "deepSeaJet",
+            roundId,
+            consoleId: credit.consoleId,
+            multiplier: credit.mult,
+            reference: winTxId,
+            purpose: `Deep Sea Jet Cashout @ ${credit.mult.toFixed(2)}x (Helm ${credit.consoleId})`,
+            createdAtIso: nowIso,
+            timestamp: nowDate
+          };
+          return [
+            authedDocCreate(`transactions/${winTxId}`, winTx, caller.idToken),
+            authedDocCreate(`wallets/${caller.canonicalUid}/transactions/${winTxId}`, winTx, caller.idToken)
+          ];
+        })
+      );
+      void applyServerGameLedgerDelta("deepSeaJet", 0, evalRes.newlyPaidOutTotal);
+    }
+    return {
+      round: {
+        ...round,
+        status: evalRes.nextStatus,
+        bets: evalRes.updatedBets,
+        totalPayout: evalRes.runningTotalPayout
+      },
+      manualSettledBet: evalRes.manualSettledBet,
+      manualAlreadySettled: evalRes.manualAlreadySettled,
+      manualMissedCrash: evalRes.manualMissedCrash,
+      newlyPaidOutTotal: evalRes.newlyPaidOutTotal,
+      newPlayerWallet
+    };
+  }
+  throw new Error("Failed to evaluate Deep Sea Jet round state.");
+}
+async function getDsjRoundState(caller, roundId) {
+  const cleanId = String(roundId || "").trim();
+  if (!cleanId) throw new Error("roundId is required.");
+  const snap = await authedDocGet(`game_rounds/${cleanId}`, caller.idToken);
+  if (!snap?.exists) {
+    throw new Error("Round not found.");
+  }
+  const preRound = snap.data();
+  if (preRound.gameId !== "deepSeaJet" || preRound.userId !== caller.canonicalUid) {
+    throw new Error("Unauthorized access to this round.");
+  }
+  const now = Date.now();
+  const hasDueAutoCashout = Object.values(preRound.bets || {}).some(
+    (b) => b.status === "diving" && b.isAutoCashout && preRound.crashMultiplier > 1 && b.autoCashoutMultiplier <= preRound.crashMultiplier && typeof b.autoCashoutAtMs === "number" && now >= b.autoCashoutAtMs
+  );
+  if (preRound.status !== "crashed" && now < preRound.crashAtMs && !hasDueAutoCashout) {
+    const serverMultiplier2 = computeDsjMultiplierAt(now, preRound.startTime, preRound.crashMultiplier);
+    return {
+      success: true,
+      crashed: false,
+      status: "flying",
+      roundId: preRound.roundId,
+      serverSeedHash: preRound.serverSeedHash,
+      clientSeed: preRound.clientSeed,
+      nonce: preRound.nonce,
+      startTime: preRound.startTime,
+      growthRate: preRound.growthRate || DSJ_GROWTH_RATE,
+      serverMultiplier: serverMultiplier2,
+      bets: sanitizePublicBets(preRound.bets),
+      serverTime: now
+    };
+  }
+  if (preRound.status === "crashed") {
+    return {
+      success: true,
+      crashed: true,
+      status: "crashed",
+      roundId: preRound.roundId,
+      crashMultiplier: preRound.crashMultiplier,
+      serverSeed: preRound.serverSeed,
+      serverSeedHash: preRound.serverSeedHash,
+      clientSeed: preRound.clientSeed,
+      nonce: preRound.nonce,
+      bets: sanitizePublicBets(preRound.bets),
+      serverTime: now
+    };
+  }
+  const evaluated = await syncAndEvaluateRound(caller, cleanId);
+  const { round, newPlayerWallet } = evaluated;
+  const settledNow = Date.now();
+  if (round.status === "crashed") {
+    return {
+      success: true,
+      crashed: true,
+      status: "crashed",
+      roundId: round.roundId,
+      crashMultiplier: round.crashMultiplier,
+      serverSeed: round.serverSeed,
+      serverSeedHash: round.serverSeedHash,
+      clientSeed: round.clientSeed,
+      nonce: round.nonce,
+      bets: sanitizePublicBets(round.bets),
+      ...newPlayerWallet !== void 0 ? { newPlayerWallet } : {},
+      serverTime: settledNow
+    };
+  }
+  const serverMultiplier = computeDsjMultiplierAt(settledNow, round.startTime, round.crashMultiplier);
+  return {
+    success: true,
+    crashed: false,
+    status: "flying",
+    roundId: round.roundId,
+    serverSeedHash: round.serverSeedHash,
+    clientSeed: round.clientSeed,
+    nonce: round.nonce,
+    startTime: round.startTime,
+    growthRate: round.growthRate || DSJ_GROWTH_RATE,
+    serverMultiplier,
+    bets: sanitizePublicBets(round.bets),
+    ...newPlayerWallet !== void 0 ? { newPlayerWallet } : {},
+    serverTime: settledNow
+  };
+}
+async function cashoutDsjHelm(caller, roundId, consoleId) {
+  const cleanId = String(roundId || "").trim();
+  if (!cleanId) throw new Error("roundId is required.");
+  const evaluated = await syncAndEvaluateRound(caller, cleanId, consoleId);
+  const { round, manualSettledBet, manualAlreadySettled, manualMissedCrash, newPlayerWallet } = evaluated;
+  const now = Date.now();
+  if (manualMissedCrash) {
+    return {
+      success: false,
+      crashed: true,
+      error: "Hull breached before cashout completed.",
+      roundId: round.roundId,
+      crashMultiplier: round.crashMultiplier,
+      serverSeed: round.serverSeed,
+      serverSeedHash: round.serverSeedHash,
+      clientSeed: round.clientSeed,
+      nonce: round.nonce,
+      bets: sanitizePublicBets(round.bets),
+      serverTime: now
+    };
+  }
+  if (manualAlreadySettled && manualSettledBet) {
+    return {
+      success: false,
+      alreadySettled: true,
+      error: `Helm ${consoleId} already cashed out in this round.`,
+      roundId: round.roundId,
+      consoleId,
+      cashoutMultiplier: manualSettledBet.cashoutMultiplier || 1,
+      winPayout: manualSettledBet.winAmount || 0,
+      bets: sanitizePublicBets(round.bets),
+      serverTime: now
+    };
+  }
+  if (!manualSettledBet) {
+    throw new Error("Unable to settle cashout.");
+  }
+  const winPayout = manualSettledBet.winAmount || 0;
+  const mult = manualSettledBet.cashoutMultiplier || 1;
+  const profit = roundNgn(winPayout - manualSettledBet.betAmount);
+  return {
+    success: true,
+    roundId: round.roundId,
+    consoleId,
+    cashoutMultiplier: mult,
+    multiplier: mult,
+    winPayout,
+    profit,
+    isMaxWinCapped: roundNgn(manualSettledBet.betAmount * mult) > winPayout,
+    status: "cashed_out",
+    bets: sanitizePublicBets(round.bets),
+    ...newPlayerWallet !== void 0 ? { newPlayerWallet } : {},
+    serverTime: now
+  };
+}
+async function crashDsjRound(caller, roundId) {
+  const cleanId = String(roundId || "").trim();
+  if (!cleanId) throw new Error("roundId is required.");
+  const evaluated = await syncAndEvaluateRound(caller, cleanId);
+  const { round, newPlayerWallet } = evaluated;
+  const now = Date.now();
+  if (round.status !== "crashed") {
+    const serverMultiplier = computeDsjMultiplierAt(now, round.startTime, round.crashMultiplier);
+    return {
+      success: true,
+      crashed: false,
+      status: "flying",
+      roundId: round.roundId,
+      serverMultiplier,
+      bets: sanitizePublicBets(round.bets),
+      serverTime: now
+    };
+  }
+  return {
+    success: true,
+    crashed: true,
+    status: "crashed",
+    roundId: round.roundId,
+    serverSeed: round.serverSeed,
+    serverSeedHash: round.serverSeedHash,
+    clientSeed: round.clientSeed,
+    nonce: round.nonce,
+    crashMultiplier: round.crashMultiplier,
+    bets: sanitizePublicBets(round.bets),
+    ...newPlayerWallet !== void 0 ? { newPlayerWallet } : {},
+    timestamp: now,
+    serverTime: now
+  };
+}
+
+// src/app/api/game/dsj/route.ts
+async function POST_START(req) {
+  try {
+    const caller = await verifyGameCaller(req);
+    if (!caller) {
+      return Response.json({ success: false, error: "Please sign in to launch Deep Sea Jet." }, { status: 401 });
+    }
+    const body = await req.json().catch(() => ({}));
+    const res = await startDsjRound(caller, body);
+    return Response.json(res);
+  } catch (err) {
+    const msg = err?.message || "Failed to launch Deep Sea Jet round.";
+    const status = msg.includes("INSUFFICIENT") ? 400 : 400;
+    return Response.json({ success: false, error: msg }, { status });
+  }
+}
+async function POST_BET(req) {
+  try {
+    const caller = await verifyGameCaller(req);
+    if (!caller) {
+      return Response.json({ success: false, error: "Please sign in to place a stake." }, { status: 401 });
+    }
+    const body = await req.json().catch(() => ({}));
+    const res = await validateDsjBetPlacement(caller, body);
+    return Response.json(res);
+  } catch (err) {
+    return Response.json({ success: false, error: err?.message || "Invalid bet placement." }, { status: 400 });
+  }
+}
+async function HANDLE_STATE(req) {
+  try {
+    const caller = await verifyGameCaller(req);
+    if (!caller) {
+      return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+    const url = new URL(req.url);
+    let roundId = url.searchParams.get("roundId") || "";
+    if (!roundId && req.method !== "GET") {
+      const body = await req.json().catch(() => ({}));
+      roundId = String(body?.roundId || "");
+    }
+    const res = await getDsjRoundState(caller, roundId);
+    return Response.json(res);
+  } catch (err) {
+    const msg = err?.message || "Failed to read round state.";
+    const status = msg.includes("Unauthorized") ? 403 : msg.includes("not found") ? 404 : 400;
+    return Response.json({ success: false, error: msg }, { status });
+  }
+}
+async function POST_CASHOUT(req) {
+  try {
+    const caller = await verifyGameCaller(req);
+    if (!caller) {
+      return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+    const body = await req.json().catch(() => ({}));
+    const roundId = String(body?.roundId || "").trim();
+    const consoleId = Number(body?.consoleId) === 2 ? 2 : 1;
+    const res = await cashoutDsjHelm(caller, roundId, consoleId);
+    if (!res.success && res.alreadySettled) {
+      return Response.json(res, { status: 409 });
+    }
+    return Response.json(res);
+  } catch (err) {
+    const msg = err?.message || "Cashout failed.";
+    const status = msg.includes("Unauthorized") ? 403 : msg.includes("not found") ? 404 : 400;
+    return Response.json({ success: false, error: msg }, { status });
+  }
+}
+async function POST_CRASH(req) {
+  try {
+    const caller = await verifyGameCaller(req);
+    if (!caller) {
+      return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+    const body = await req.json().catch(() => ({}));
+    const roundId = String(body?.roundId || "").trim();
+    const res = await crashDsjRound(caller, roundId);
+    return Response.json(res);
+  } catch (err) {
+    const msg = err?.message || "Failed to conclude round.";
+    const status = msg.includes("Unauthorized") ? 403 : msg.includes("not found") ? 404 : 400;
+    return Response.json({ success: false, error: msg }, { status });
+  }
+}
+
 // api/payments/initialize.ts
 init_server_firestore();
 var ACTIVE_CURRENCIES2 = ["NGN", "USD", "GBP", "EUR", "CAD", "AUD", "GHS", "ZAR", "XOF"];
@@ -8123,7 +9178,7 @@ function injectAdvertMetaIntoHtml(html, ad, pageUrl) {
 }
 
 // src/lib/wallet-routes.ts
-var import_crypto6 = __toESM(require("crypto"), 1);
+var import_crypto7 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_walletCurrencies();
 
@@ -8419,7 +9474,7 @@ function registerWalletRoutes(app3) {
       const db2 = getServerDb();
       const serverTime = getServerTimestamp();
       const normalizedMethod = String(method).toLowerCase();
-      const reference = `EFD-${normalizedMethod.slice(0, 3).toUpperCase()}-${user.uid.slice(0, 6).toUpperCase()}-${Date.now()}-${import_crypto6.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const reference = `EFD-${normalizedMethod.slice(0, 3).toUpperCase()}-${user.uid.slice(0, 6).toUpperCase()}-${Date.now()}-${import_crypto7.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const pendingRecord = {
         userId: user.uid,
         email: user.email,
@@ -8657,7 +9712,7 @@ function registerWalletRoutes(app3) {
       }
       const db2 = getServerDb();
       const serverTime = getServerTimestamp();
-      const ref = String(reference || `EFD-CRYPTO-${import_crypto6.default.createHash("sha1").update(`${user.uid}:${cleanHash}`).digest("hex").slice(0, 12).toUpperCase()}`).trim();
+      const ref = String(reference || `EFD-CRYPTO-${import_crypto7.default.createHash("sha1").update(`${user.uid}:${cleanHash}`).digest("hex").slice(0, 12).toUpperCase()}`).trim();
       const existingSnap = await db2.doc(`transactions/${ref}`).get();
       if (existingSnap.exists) {
         return res.status(409).json({
@@ -9178,7 +10233,7 @@ function registerWalletRoutes(app3) {
       const fee = getWithdrawalFee(cleanCurrency);
       const grossDebit = fromMinorUnits(toMinorUnits(numAmount) + toMinorUnits(fee));
       const cleanIdemKey = idempotencyKey ? String(idempotencyKey).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) : "";
-      const ref = cleanIdemKey || `EFD-WD-${user.uid.slice(0, 6).toUpperCase()}-${Date.now()}-${import_crypto6.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const ref = cleanIdemKey || `EFD-WD-${user.uid.slice(0, 6).toUpperCase()}-${Date.now()}-${import_crypto7.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const serverTime = getServerTimestamp();
       const maskedAcc = maskAccountNumber(targetAccNumber);
       const idemRef = db2.doc(`wallets/${user.uid}/idempotency/${ref}`);
@@ -9653,7 +10708,7 @@ function registerWalletRoutes(app3) {
       const db2 = getServerDb();
       const serverTime = getServerTimestamp();
       const cleanIdem = idempotencyKey ? String(idempotencyKey).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) : "";
-      const refBase = cleanIdem || `EFD-SWAP-${Date.now()}-${import_crypto6.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const refBase = cleanIdem || `EFD-SWAP-${Date.now()}-${import_crypto7.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const idemRef = db2.doc(`wallets/${user.uid}/idempotency/${refBase}`);
       await db2.runTransaction(async (tx) => {
         const uRef = db2.doc(`users/${user.uid}`);
@@ -10238,7 +11293,7 @@ function registerWalletRoutes(app3) {
       }
       const masked = type === "credit_card" ? maskCardNumber(rawDetails) : type === "crypto" ? maskCryptoAddress(rawDetails) : type === "mobile_money" ? maskPhoneNumber(rawDetails) : maskAccountNumber(rawDetails);
       const db2 = getServerDb();
-      const methodId = `pm_${Date.now()}_${import_crypto6.default.randomBytes(2).toString("hex")}`;
+      const methodId = `pm_${Date.now()}_${import_crypto7.default.randomBytes(2).toString("hex")}`;
       const record = {
         id: methodId,
         type,
@@ -10546,7 +11601,7 @@ function registerWalletRoutes(app3) {
       const rateExpiresAtMs = nowMs + 10 * 60 * 1e3;
       const nowIso = new Date(nowMs).toISOString();
       const rateExpiresAtIso = new Date(rateExpiresAtMs).toISOString();
-      const swapId = `SWP-${nowMs}-${import_crypto6.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const swapId = `SWP-${nowMs}-${import_crypto7.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const serverTime = getServerTimestamp();
       const swapDoc = {
         userId: user.uid,
@@ -11012,7 +12067,7 @@ function registerWalletRoutes(app3) {
       if (!Number.isFinite(numAmt) || numAmt < 1 || numAmt > 5e7) {
         return res.status(400).json({ success: false, message: "Enter a valid exchange amount." });
       }
-      const cleanReqId = String(request_id || `FX-${Date.now()}-${import_crypto6.default.randomBytes(2).toString("hex")}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      const cleanReqId = String(request_id || `FX-${Date.now()}-${import_crypto7.default.randomBytes(2).toString("hex")}`).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
       lockKey = `fiat-ex:${user.uid}:${cleanReqId}`;
       if (!acquireInFlightLock(lockKey)) {
         return res.status(409).json({ success: false, message: "Exchange request is already processing." });
@@ -11041,7 +12096,7 @@ function registerWalletRoutes(app3) {
       const maskedPayout = cleanAcc ? `${String(payoutBank || "Bank").trim()} ${maskBankLast4(cleanAcc)} - ${String(payoutName || resolved.accountName || "").trim()}` : resolved.bankSummary || "Profile Wallet Fiat Account";
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const serverTime = getServerTimestamp();
-      const swapId = `FXS-${Date.now()}-${import_crypto6.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const swapId = `FXS-${Date.now()}-${import_crypto7.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const idToken = extractBearerToken(req);
       await db2.runTransaction(async (tx) => {
         const idSnap = await tx.get(idemRef);
@@ -11116,7 +12171,7 @@ function registerWalletRoutes(app3) {
 }
 
 // src/lib/marketplace-routes.ts
-var import_crypto7 = __toESM(require("crypto"), 1);
+var import_crypto8 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 var ADMIN_EMAILS3 = /* @__PURE__ */ new Set([
@@ -11141,13 +12196,13 @@ function formatNairaPlain(n) {
   })}`;
 }
 function generatePickupCode() {
-  return String(import_crypto7.default.randomInt(1e5, 999999));
+  return String(import_crypto8.default.randomInt(1e5, 999999));
 }
 function getAuthTokenSecret() {
   return process.env.ENCRYPTION_KEY || process.env.PAYSTACK_SECRET_KEY || "efado-modern-market-session-key";
 }
 function signOrderAuthToken(orderId, buyerId, expiresAtIso) {
-  return import_crypto7.default.createHmac("sha256", getAuthTokenSecret()).update(`${orderId}:${buyerId}:${expiresAtIso}`).digest("hex");
+  return import_crypto8.default.createHmac("sha256", getAuthTokenSecret()).update(`${orderId}:${buyerId}:${expiresAtIso}`).digest("hex");
 }
 function stripSellerSensitiveFields(seller) {
   if (!seller) return null;
@@ -11206,7 +12261,7 @@ function sanitizeProductForPublic(docData, uid) {
 async function createMarketAlert(params) {
   try {
     const db2 = getServerDb();
-    const id = `MALT-${Date.now()}-${import_crypto7.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const id = `MALT-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex").toUpperCase()}`;
     await db2.doc(`modern_market_alerts/${id}`).set({
       id,
       userId: params.userId,
@@ -11226,7 +12281,7 @@ async function createMarketAlert(params) {
 async function writeAuditLog(action, actorId, details) {
   try {
     const db2 = getServerDb();
-    const id = `MAUD-${Date.now()}-${import_crypto7.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const id = `MAUD-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex").toUpperCase()}`;
     await db2.doc(`modern_market_audit_logs/${id}`).set({
       id,
       action,
@@ -12416,7 +13471,7 @@ function registerMarketplaceRoutes(app3) {
         colorsAvailable.push(specColor);
       }
       const sizesAvailable = parseList(body.specs?.sizesAvailable);
-      const id = `prod_${Date.now()}_${import_crypto7.default.randomBytes(3).toString("hex")}`;
+      const id = `prod_${Date.now()}_${import_crypto8.default.randomBytes(3).toString("hex")}`;
       const productDoc = {
         id,
         sellerId: user.uid,
@@ -12811,7 +13866,7 @@ function registerMarketplaceRoutes(app3) {
       const serviceChargeKobo = Math.round(subtotalKobo * SERVICE_CHARGE_RATE);
       const grandTotalKobo = subtotalKobo + serviceChargeKobo + deliveryFeeKobo;
       const primary = resolvedItems[0];
-      const orderId = `ORD-${import_crypto7.default.randomInt(1e5, 999999)}`;
+      const orderId = `ORD-${import_crypto8.default.randomInt(1e5, 999999)}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const pickupLocationLabel = deliveryMethod === "PICKUP_OFFICE" ? "EFADO Official Delivery & Pick-Up Station (Warri / Regional Hub)" : deliveryMethod === "PICKUP_SELLER" ? `${primary.sellerName} Store Pickup Point` : `${address.street}, ${address.city}, ${address.state}`;
       const orderDoc = {
@@ -13027,7 +14082,7 @@ function registerMarketplaceRoutes(app3) {
       const authToken = signOrderAuthToken(cleanOrderId, user.uid, expiresAtIso);
       await orderRef.set(
         {
-          authTokenHash: import_crypto7.default.createHash("sha256").update(authToken).digest("hex"),
+          authTokenHash: import_crypto8.default.createHash("sha256").update(authToken).digest("hex"),
           authTokenExpiresAt: expiresAtIso,
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         },
@@ -13084,7 +14139,7 @@ function registerMarketplaceRoutes(app3) {
         }
         return res.status(409).json({ success: false, message: "This order has already been paid." });
       }
-      const providedHash = import_crypto7.default.createHash("sha256").update(String(authToken || "")).digest("hex");
+      const providedHash = import_crypto8.default.createHash("sha256").update(String(authToken || "")).digest("hex");
       if (!authToken || !order.authTokenHash || providedHash !== order.authTokenHash || Date.now() > new Date(order.authTokenExpiresAt || 0).getTime()) {
         return res.status(403).json({
           success: false,
@@ -14053,7 +15108,7 @@ function registerMarketplaceRoutes(app3) {
       const receiverId = isSellerActing ? resolvedBuyerId : cleanSellerId;
       const threadId = `${cleanProductId}__${resolvedBuyerId}__${cleanSellerId}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const msgId = `MMSG-${Date.now()}-${import_crypto7.default.randomBytes(3).toString("hex")}`;
+      const msgId = `MMSG-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex")}`;
       const messageDoc = {
         id: msgId,
         threadId,
@@ -14107,7 +15162,7 @@ function registerMarketplaceRoutes(app3) {
       const db2 = getServerDb();
       const uSnap = await db2.doc(`users/${user.uid}`).get();
       const uData = uSnap.exists ? uSnap.data() || {} : {};
-      const id = `MREV-${Date.now()}-${import_crypto7.default.randomBytes(2).toString("hex")}`;
+      const id = `MREV-${Date.now()}-${import_crypto8.default.randomBytes(2).toString("hex")}`;
       const reviewDoc = {
         id,
         productId: cleanProductId,
@@ -14542,7 +15597,7 @@ function registerMarketplaceRoutes(app3) {
 
 // src/lib/fairly-used-routes.ts
 var import_node_async_hooks = require("node:async_hooks");
-var import_crypto8 = __toESM(require("crypto"), 1);
+var import_crypto9 = __toESM(require("crypto"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
 init_server_firestore();
@@ -14748,11 +15803,11 @@ function wrapCollectionQuery(colPath, rawQuery, eqFilters = []) {
       return wrapCollectionQuery(colPath, rawQuery.limit(n), eqFilters);
     },
     doc(docId) {
-      const generatedId = docId || `doc_${Date.now()}_${import_crypto8.default.randomBytes(3).toString("hex")}`;
+      const generatedId = docId || `doc_${Date.now()}_${import_crypto9.default.randomBytes(3).toString("hex")}`;
       return wrapDocRef(`${colPath}/${generatedId}`, rawQuery.doc(generatedId));
     },
     async add(data) {
-      const generatedId = `doc_${Date.now()}_${import_crypto8.default.randomBytes(4).toString("hex")}`;
+      const generatedId = `doc_${Date.now()}_${import_crypto9.default.randomBytes(4).toString("hex")}`;
       await wrapDocRef(`${colPath}/${generatedId}`, getServerDb().doc(`${colPath}/${generatedId}`)).set(data);
       return { id: generatedId, path: `${colPath}/${generatedId}` };
     },
@@ -14884,15 +15939,15 @@ function formatNairaPlain2(n) {
   })}`;
 }
 function generatePickupCode2() {
-  return String(import_crypto8.default.randomInt(1e5, 999999));
+  return String(import_crypto9.default.randomInt(1e5, 999999));
 }
 function generateEfadoId(seedHint) {
   if (seedHint) {
-    const hash = import_crypto8.default.createHash("sha1").update(seedHint).digest();
+    const hash = import_crypto9.default.createHash("sha1").update(seedHint).digest();
     const num = 1e3 + hash.readUInt16BE(0) % 9e3;
     return `EFADO-${num}`;
   }
-  return `EFADO-${import_crypto8.default.randomInt(1e3, 9999)}`;
+  return `EFADO-${import_crypto9.default.randomInt(1e3, 9999)}`;
 }
 function isSellerOnline(lastSeenAt, sellerId) {
   if (sellerId === SEED_SELLER_ID2 || sellerId === CEO_OFFICIAL_STORE_ID) return true;
@@ -14905,7 +15960,7 @@ function getAuthTokenSecret2() {
   return process.env.ENCRYPTION_KEY || process.env.PAYSTACK_SECRET_KEY || "efado-fairly-used-market-session-key";
 }
 function signOrderAuthToken2(orderId, buyerId, expiresAtIso) {
-  return import_crypto8.default.createHmac("sha256", getAuthTokenSecret2()).update(`${orderId}:${buyerId}:${expiresAtIso}`).digest("hex");
+  return import_crypto9.default.createHmac("sha256", getAuthTokenSecret2()).update(`${orderId}:${buyerId}:${expiresAtIso}`).digest("hex");
 }
 function stripSellerSensitiveFields2(seller) {
   if (!seller) return null;
@@ -14997,7 +16052,7 @@ function sanitizeProductForPublic2(docData, uid) {
 async function createFairlyUsedAlert(params) {
   try {
     const db2 = getServerDb2();
-    const id = `FUALT-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const id = `FUALT-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex").toUpperCase()}`;
     await db2.doc(`fairly_used_alerts/${id}`).set({
       id,
       userId: params.userId,
@@ -15017,7 +16072,7 @@ async function createFairlyUsedAlert(params) {
 async function writeAuditLog2(action, actorId, details) {
   try {
     const db2 = getServerDb2();
-    const id = `FUAUD-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const id = `FUAUD-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex").toUpperCase()}`;
     await db2.doc(`fairly_used_audit_logs/${id}`).set({
       id,
       action,
@@ -16409,7 +17464,7 @@ function registerFairlyUsedRoutes(app3) {
         payoutPreference: "wallet"
       };
       await db2.doc(`fairly_used_sellers/${user.uid}`).set(sellerData, { merge: true });
-      const id = `fu_${Date.now()}_${import_crypto8.default.randomBytes(3).toString("hex")}`;
+      const id = `fu_${Date.now()}_${import_crypto9.default.randomBytes(3).toString("hex")}`;
       let storedVideoUrl = rawVideo;
       if (rawVideo.startsWith("data:")) {
         await db2.doc(`fairly_used_media/${id}`).set({
@@ -16856,7 +17911,7 @@ function registerFairlyUsedRoutes(app3) {
       });
       if (chatSaveInfo) {
         const c = chatSaveInfo;
-        const msgId = `FUMS-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex")}`;
+        const msgId = `FUMS-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
         const messageDoc = {
           id: msgId,
           threadId: c.threadId,
@@ -17201,7 +18256,7 @@ function registerFairlyUsedRoutes(app3) {
       const serviceChargeKobo = Math.round(subtotalKobo * SERVICE_CHARGE_RATE2);
       const grandTotalKobo = subtotalKobo + serviceChargeKobo + deliveryFeeKobo;
       const primary = resolvedItems[0];
-      const orderId = `FU-ORD-${import_crypto8.default.randomInt(1e5, 999999)}`;
+      const orderId = `FU-ORD-${import_crypto9.default.randomInt(1e5, 999999)}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const pickupLocationLabel = deliveryMethod === "PICKUP_OFFICE" ? "EFADO Office - Delta State, Warri (Safe Exchange Point)" : deliveryMethod === "PICKUP_SELLER" ? `${primary.sellerName} Store Pickup Point` : `${address.street}, ${address.city}, ${address.state}`;
       const orderDoc = {
@@ -17418,7 +18473,7 @@ function registerFairlyUsedRoutes(app3) {
       const authToken = signOrderAuthToken2(cleanOrderId, user.uid, expiresAtIso);
       await orderRef.set(
         {
-          authTokenHash: import_crypto8.default.createHash("sha256").update(authToken).digest("hex"),
+          authTokenHash: import_crypto9.default.createHash("sha256").update(authToken).digest("hex"),
           authTokenExpiresAt: expiresAtIso,
           updatedAt: (/* @__PURE__ */ new Date()).toISOString()
         },
@@ -17475,7 +18530,7 @@ function registerFairlyUsedRoutes(app3) {
         }
         return res.status(409).json({ success: false, message: "This order has already been paid." });
       }
-      const providedHash = import_crypto8.default.createHash("sha256").update(String(authToken || "")).digest("hex");
+      const providedHash = import_crypto9.default.createHash("sha256").update(String(authToken || "")).digest("hex");
       if (!authToken || !order.authTokenHash || providedHash !== order.authTokenHash || Date.now() > new Date(order.authTokenExpiresAt || 0).getTime()) {
         return res.status(403).json({
           success: false,
@@ -18470,7 +19525,7 @@ function registerFairlyUsedRoutes(app3) {
       const receiverId = isSellerActing ? resolvedBuyerId : cleanSellerId;
       const threadId = `${cleanProductId}__${resolvedBuyerId}__${cleanSellerId}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const msgId = `FUMS-${Date.now()}-${import_crypto8.default.randomBytes(3).toString("hex")}`;
+      const msgId = `FUMS-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
       const displayFallback = cleanType === "voice" ? "Voice Note" : cleanType === "photo" ? "Sent a photo" : cleanType === "video_call" ? "Started EFADO Video Inspection Call" : "";
       const finalText = cleanText || displayFallback;
       const messageDoc = {
@@ -18533,7 +19588,7 @@ function registerFairlyUsedRoutes(app3) {
       const db2 = getServerDb2();
       const uSnap = await db2.doc(`users/${user.uid}`).get();
       const uData = uSnap.exists ? uSnap.data() || {} : {};
-      const id = `FUREV-${Date.now()}-${import_crypto8.default.randomBytes(2).toString("hex")}`;
+      const id = `FUREV-${Date.now()}-${import_crypto9.default.randomBytes(2).toString("hex")}`;
       const reviewDoc = {
         id,
         productId: cleanProductId,
@@ -19005,7 +20060,7 @@ function registerFairlyUsedRoutes(app3) {
 
 // src/lib/service-corps-routes.ts
 var import_node_async_hooks2 = require("node:async_hooks");
-var import_crypto9 = __toESM(require("crypto"), 1);
+var import_crypto10 = __toESM(require("crypto"), 1);
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_path2 = __toESM(require("node:path"), 1);
 init_server_firestore();
@@ -19282,11 +20337,11 @@ function wrapCollectionQuery2(colPath, rawQuery) {
       return wrapCollectionQuery2(colPath, rawQuery.limit(n));
     },
     doc(docId) {
-      const generatedId = docId || `sc_${Date.now()}_${import_crypto9.default.randomBytes(3).toString("hex")}`;
+      const generatedId = docId || `sc_${Date.now()}_${import_crypto10.default.randomBytes(3).toString("hex")}`;
       return wrapDocRef2(`${colPath}/${generatedId}`, rawQuery.doc(generatedId));
     },
     async add(data) {
-      const generatedId = `sc_${Date.now()}_${import_crypto9.default.randomBytes(4).toString("hex")}`;
+      const generatedId = `sc_${Date.now()}_${import_crypto10.default.randomBytes(4).toString("hex")}`;
       await wrapDocRef2(`${colPath}/${generatedId}`, getServerDb().doc(`${colPath}/${generatedId}`)).set(data);
       return { id: generatedId, path: `${colPath}/${generatedId}` };
     },
@@ -19368,12 +20423,12 @@ function formatNairaPlain3(n) {
   })}`;
 }
 function generateEfadoWorkerId(seedHint) {
-  const hash = import_crypto9.default.createHash("sha1").update(seedHint).digest();
+  const hash = import_crypto10.default.createHash("sha1").update(seedHint).digest();
   const num = 1e3 + hash.readUInt16BE(0) % 9e3;
   return `EFADO-SC-${num}`;
 }
 function generateArrivalCode() {
-  return String(import_crypto9.default.randomInt(1e5, 999999));
+  return String(import_crypto10.default.randomInt(1e5, 999999));
 }
 function isWorkerOnline(lastSeenAt) {
   if (!lastSeenAt) return false;
@@ -19395,7 +20450,7 @@ async function createServiceCorpsAlert(params) {
   if (!params.userId) return;
   try {
     const db2 = getServerDb3();
-    const id = `SCA-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
+    const id = `SCA-${Date.now()}-${import_crypto10.default.randomBytes(3).toString("hex")}`;
     await db2.doc(`service_corps_alerts/${id}`).set({
       id,
       userId: params.userId,
@@ -19413,7 +20468,7 @@ async function createServiceCorpsAlert(params) {
 }
 async function writeScAuditLog(action, actorId, details) {
   try {
-    const id = `SCAUD-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
+    const id = `SCAUD-${Date.now()}-${import_crypto10.default.randomBytes(3).toString("hex")}`;
     await getServerDb3().doc(`service_corps_audit_logs/${id}`).set({
       id,
       action,
@@ -19561,7 +20616,7 @@ function registerServiceCorpsRoutes(app3) {
       }
       const cleanFileName = String(fileName || "upload").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
       const cleanCat = String(category || "general").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
-      const fileId = `SCF-${Date.now()}-${import_crypto9.default.randomBytes(5).toString("hex")}`;
+      const fileId = `SCF-${Date.now()}-${import_crypto10.default.randomBytes(5).toString("hex")}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const fileRecord = {
         id: fileId,
@@ -20024,7 +21079,7 @@ function registerServiceCorpsRoutes(app3) {
       const actualWorkerId = existingThread.workerId || resolvedWorkerId;
       const actualCustomerId = existingThread.customerId || resolvedCustomerId;
       const receiverId = user.uid === actualCustomerId ? actualWorkerId || existingThread.employerId || "" : actualCustomerId;
-      const msgId = `SCM-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
+      const msgId = `SCM-${Date.now()}-${import_crypto10.default.randomBytes(3).toString("hex")}`;
       const finalText = cleanText || (cleanType === "voice" ? "Voice Note" : "Photo Attachment");
       const msgDoc = {
         id: msgId,
@@ -20192,7 +21247,7 @@ function registerServiceCorpsRoutes(app3) {
           }
         }
         const effectivePlan = paymentPlan === "MILESTONE_30_40_30" || thread.paymentPlan === "MILESTONE_30_40_30" ? "MILESTONE_30_40_30" : "FULL_ESCROW";
-        const orderId = thread.orderId || `SCORD-${Date.now().toString().slice(-6)}-${import_crypto9.default.randomBytes(2).toString("hex").toUpperCase()}`;
+        const orderId = thread.orderId || `SCORD-${Date.now().toString().slice(-6)}-${import_crypto10.default.randomBytes(2).toString("hex").toUpperCase()}`;
         const milestones = buildMilestones(agreedNgn, effectivePlan);
         const agreedKobo = toMinorUnits(agreedNgn);
         createdOrUpdatedOrder = {
@@ -20264,7 +21319,7 @@ function registerServiceCorpsRoutes(app3) {
           lastMessage: msgText
         };
       }
-      const msgId = `SCM-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
+      const msgId = `SCM-${Date.now()}-${import_crypto10.default.randomBytes(3).toString("hex")}`;
       const msgDoc = {
         id: msgId,
         threadId,
@@ -20419,7 +21474,7 @@ function registerServiceCorpsRoutes(app3) {
       }
       const effectivePlan = paymentPlan === "MILESTONE_30_40_30" || thread.paymentPlan === "MILESTONE_30_40_30" ? "MILESTONE_30_40_30" : "FULL_ESCROW";
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const orderId = `SCORD-${Date.now().toString().slice(-6)}-${import_crypto9.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const orderId = `SCORD-${Date.now().toString().slice(-6)}-${import_crypto10.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const milestones = buildMilestones(effectivePriceNgn, effectivePlan);
       const orderDoc = {
         id: orderId,
@@ -20524,8 +21579,8 @@ function registerServiceCorpsRoutes(app3) {
       if (!verifyPinHash(cleanPin, sec.pinHash)) {
         return res.status(403).json({ success: false, message: "Incorrect 4-digit Transaction PIN." });
       }
-      const authToken = import_crypto9.default.randomBytes(24).toString("hex");
-      const authTokenHash = import_crypto9.default.createHash("sha256").update(authToken).digest("hex");
+      const authToken = import_crypto10.default.randomBytes(24).toString("hex");
+      const authTokenHash = import_crypto10.default.createHash("sha256").update(authToken).digest("hex");
       const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
       await db2.doc(`service_corps_orders/${cleanOrderId}`).set(
         { authTokenHash, authTokenExpiresAt: expiresAt, updatedAt: (/* @__PURE__ */ new Date()).toISOString() },
@@ -20560,7 +21615,7 @@ function registerServiceCorpsRoutes(app3) {
       if (order.customerId !== user.uid) {
         return res.status(403).json({ success: false, message: "Access denied for this order." });
       }
-      const providedHash = import_crypto9.default.createHash("sha256").update(String(authToken || "")).digest("hex");
+      const providedHash = import_crypto10.default.createHash("sha256").update(String(authToken || "")).digest("hex");
       if (!authToken || !order.authTokenHash || providedHash !== order.authTokenHash || Date.now() > new Date(order.authTokenExpiresAt || 0).getTime()) {
         return res.status(403).json({
           success: false,
@@ -21243,7 +22298,7 @@ function registerServiceCorpsRoutes(app3) {
         return res.status(403).json({ success: false, message: "Access denied." });
       }
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const sosId = `SOS-${Date.now()}-${import_crypto9.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const sosId = `SOS-${Date.now()}-${import_crypto10.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const sosEvents = Array.isArray(ord.sosEvents) ? [...ord.sosEvents] : [];
       sosEvents.push({ id: sosId, by: user.uid, note: cleanNote, at: nowIso });
       const history = Array.isArray(ord.trackingHistory) ? [...ord.trackingHistory] : [];
@@ -21322,7 +22377,7 @@ function registerServiceCorpsRoutes(app3) {
       const uData = uSnap.exists ? uSnap.data() || {} : {};
       const customerName = uData.displayName || user.name || user.email.split("@")[0];
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const reviewId = cleanOrderId ? `SCREV-${cleanOrderId}` : `SCREV-${Date.now()}-${import_crypto9.default.randomBytes(2).toString("hex")}`;
+      const reviewId = cleanOrderId ? `SCREV-${cleanOrderId}` : `SCREV-${Date.now()}-${import_crypto10.default.randomBytes(2).toString("hex")}`;
       const revDoc = {
         id: reviewId,
         workerId: cleanWorkerId,
@@ -21435,7 +22490,7 @@ function registerServiceCorpsRoutes(app3) {
       }
       const db2 = getServerDb3();
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const jobId = `SCJOB-${Date.now().toString().slice(-6)}-${import_crypto9.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const jobId = `SCJOB-${Date.now().toString().slice(-6)}-${import_crypto10.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const jobDoc = {
         id: jobId,
         employerId: user.uid,
@@ -21615,7 +22670,7 @@ function registerServiceCorpsRoutes(app3) {
       let chatThreadId = application.chatThreadId || `JOB_${application.jobId}__${application.applicantId}`;
       if (cleanStatus === "INTERVIEW_INVITED") {
         const inviteText = `INTERVIEW INVITE for ${application.jobTitle} (${application.companyName})${resolvedInterviewDate ? ` \u2022 Date: ${resolvedInterviewDate}` : ""}${resolvedInterviewPlace ? ` \u2022 Venue/Link: ${resolvedInterviewPlace}` : ""}${note ? ` \u2022 Note: ${String(note).trim()}` : ""}`;
-        const msgId = `SCM-${Date.now()}-${import_crypto9.default.randomBytes(3).toString("hex")}`;
+        const msgId = `SCM-${Date.now()}-${import_crypto10.default.randomBytes(3).toString("hex")}`;
         await Promise.all([
           db2.doc(`service_corps_chat_threads/${chatThreadId}`).set(
             {
@@ -21693,7 +22748,7 @@ function registerServiceCorpsRoutes(app3) {
       if (!jobSnap.exists) return res.status(404).json({ success: false, message: "Job not found." });
       const job = jobSnap.data() || {};
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const reportId = `SCREP-${Date.now()}-${import_crypto9.default.randomBytes(2).toString("hex")}`;
+      const reportId = `SCREP-${Date.now()}-${import_crypto10.default.randomBytes(2).toString("hex")}`;
       await Promise.all([
         db2.doc(`service_corps_reports/${reportId}`).set({
           id: reportId,
@@ -22257,7 +23312,7 @@ function registerLiveClassRoutes(app3) {
 }
 
 // src/lib/class-grouping-routes.ts
-var import_crypto10 = __toESM(require("crypto"), 1);
+var import_crypto11 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 var groupBuckets = /* @__PURE__ */ new Map();
@@ -22811,7 +23866,7 @@ function registerClassGroupingRoutes(app3) {
       }
       const db2 = getServerDb();
       const serverTime = getServerTimestamp();
-      const reference = `EFD-WALLET-JAMB-${Date.now()}-${import_crypto10.default.randomBytes(2).toString("hex").toUpperCase()}`;
+      const reference = `EFD-WALLET-JAMB-${Date.now()}-${import_crypto11.default.randomBytes(2).toString("hex").toUpperCase()}`;
       const walletPocketRef = db2.doc(`wallets/${authUser.uid}/${pricing.currency}/depositWallet`);
       const ngnPocketRef = db2.doc(`wallets/${authUser.uid}/NGN/depositWallet`);
       const userDocRef = db2.doc(`users/${authUser.uid}`);
@@ -22984,7 +24039,7 @@ function registerClassGroupingRoutes(app3) {
         });
       }
       const pricing = calculateSeminarCurrencyAmount(minutesPerDay, daysCount, currency, mode);
-      const reference = String(body.reference || "").trim() || `EFD-JAMB-${Date.now()}-${import_crypto10.default.randomBytes(3).toString("hex").toUpperCase()}`;
+      const reference = String(body.reference || "").trim() || `EFD-JAMB-${Date.now()}-${import_crypto11.default.randomBytes(3).toString("hex").toUpperCase()}`;
       const customerEmail = (authUser.email || String(body.email || "").trim() || `${authUser.uid}@efado.com`).trim().toLowerCase();
       const originHeader = req.get("origin") || "https://www.e-fado.com";
       const callbackUrl = `${originHeader.replace(/\/+$/, "")}/payment/callback`;
@@ -23541,12 +24596,12 @@ Meeting Link: ${meetingLink}`,
 }
 
 // src/lib/jamb-pin-routes.ts
-var import_crypto12 = __toESM(require("crypto"), 1);
+var import_crypto13 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 
 // src/lib/boss-admin-session-registry.ts
-var import_crypto11 = __toESM(require("crypto"), 1);
+var import_crypto12 = __toESM(require("crypto"), 1);
 init_wallet_security();
 var registeredVerifiers = [];
 function registerBossAdminSessionVerifier(fn) {
@@ -23598,7 +24653,7 @@ function derivePortalSecret(portal) {
       process.env.PAYSTACK_SECRET_KEY,
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
-    return seed2 ? import_crypto11.default.createHash("sha256").update(`efado_jamb_admin_sess:${seed2}`).digest("hex") : "";
+    return seed2 ? import_crypto12.default.createHash("sha256").update(`efado_jamb_admin_sess:${seed2}`).digest("hex") : "";
   }
   if (portal === "waec") {
     const explicit2 = String(process.env.WAEC_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || "").trim();
@@ -23613,7 +24668,7 @@ function derivePortalSecret(portal) {
       process.env.PAYSTACK_SECRET_KEY,
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
-    return seed2 ? import_crypto11.default.createHash("sha256").update(`efado_waec_admin_sess:${seed2}`).digest("hex") : "";
+    return seed2 ? import_crypto12.default.createHash("sha256").update(`efado_waec_admin_sess:${seed2}`).digest("hex") : "";
   }
   if (portal === "neco") {
     const explicit2 = String(process.env.NECO_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || "").trim();
@@ -23629,7 +24684,7 @@ function derivePortalSecret(portal) {
       process.env.PAYSTACK_SECRET_KEY,
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
-    return seed2 ? import_crypto11.default.createHash("sha256").update(`efado_neco_admin_sess:${seed2}`).digest("hex") : "";
+    return seed2 ? import_crypto12.default.createHash("sha256").update(`efado_neco_admin_sess:${seed2}`).digest("hex") : "";
   }
   if (portal === "job") {
     const explicit2 = String(process.env.JOB_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || "").trim();
@@ -23645,7 +24700,7 @@ function derivePortalSecret(portal) {
       process.env.PAYSTACK_SECRET_KEY,
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
-    return seed2 ? import_crypto11.default.createHash("sha256").update(`efado_job_admin_sess:${seed2}`).digest("hex") : "";
+    return seed2 ? import_crypto12.default.createHash("sha256").update(`efado_job_admin_sess:${seed2}`).digest("hex") : "";
   }
   const explicit = String(
     process.env.POST_UTME_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || ""
@@ -23662,7 +24717,7 @@ function derivePortalSecret(portal) {
     process.env.PAYSTACK_SECRET_KEY,
     process.env.FIREBASE_PROJECT_ID
   ].filter(Boolean).join(":");
-  return seed ? import_crypto11.default.createHash("sha256").update(`efado_putm_admin_sess:${seed}`).digest("hex") : "";
+  return seed ? import_crypto12.default.createHash("sha256").update(`efado_putm_admin_sess:${seed}`).digest("hex") : "";
 }
 function verifyStatelessToken(rawToken) {
   const prefixes = [
@@ -23681,10 +24736,10 @@ function verifyStatelessToken(rawToken) {
     if (dotIdx <= 0) return null;
     const payloadB64 = body.slice(0, dotIdx);
     const sig = body.slice(dotIdx + 1);
-    const expectedSig = import_crypto11.default.createHmac("sha256", secret).update(payloadB64).digest("base64url");
+    const expectedSig = import_crypto12.default.createHmac("sha256", secret).update(payloadB64).digest("base64url");
     const sigBuf = Buffer.from(sig, "utf8");
     const expectedBuf = Buffer.from(expectedSig, "utf8");
-    if (sigBuf.length !== expectedBuf.length || !import_crypto11.default.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length !== expectedBuf.length || !import_crypto12.default.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     try {
@@ -24667,7 +25722,7 @@ function registerJambPinRoutes(app3) {
     return mergeJambPinPricing(DEFAULT_PIN_PRICING);
   }
   function generateServerPinCode() {
-    const bytes = import_crypto12.default.randomBytes(8);
+    const bytes = import_crypto13.default.randomBytes(8);
     let seg1 = "";
     let seg2 = "";
     for (let i = 0; i < 4; i++) {
@@ -24677,7 +25732,7 @@ function registerJambPinRoutes(app3) {
     return `EFADO-JAMB-${seg1}-${seg2}`;
   }
   function hashPhoneLookup(digits) {
-    return import_crypto12.default.createHash("sha256").update(`efado_jamb_pin_phone:${digits}`).digest("hex");
+    return import_crypto13.default.createHash("sha256").update(`efado_jamb_pin_phone:${digits}`).digest("hex");
   }
   function getPhoneLookupHashes2(phoneRaw) {
     const rawDigits = String(phoneRaw || "").replace(/\D/g, "");
@@ -25140,10 +26195,10 @@ function registerJambPinRoutes(app3) {
       if (!secret || !signature || !rawBody) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
-      const computedHash = import_crypto12.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
+      const computedHash = import_crypto13.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
       const hashBuf = Buffer.from(computedHash, "utf8");
       const sigBuf = Buffer.from(signature, "utf8");
-      if (hashBuf.length !== sigBuf.length || !import_crypto12.default.timingSafeEqual(hashBuf, sigBuf)) {
+      if (hashBuf.length !== sigBuf.length || !import_crypto13.default.timingSafeEqual(hashBuf, sigBuf)) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
       let payload = req.body;
@@ -25471,9 +26526,9 @@ function registerJambPinRoutes(app3) {
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
     if (seed) {
-      return import_crypto12.default.createHash("sha256").update(`efado_jamb_admin_sess:${seed}`).digest("hex");
+      return import_crypto13.default.createHash("sha256").update(`efado_jamb_admin_sess:${seed}`).digest("hex");
     }
-    return import_crypto12.default.randomBytes(32).toString("hex");
+    return import_crypto13.default.randomBytes(32).toString("hex");
   })();
   const ADMIN_LOCKOUT_MS = 15 * 60 * 1e3;
   const ADMIN_MAX_FAILED_ATTEMPTS = 3;
@@ -25481,8 +26536,8 @@ function registerJambPinRoutes(app3) {
   const revokedAdminTokenJtis = /* @__PURE__ */ new Set();
   let runtimeClaimedAdminCreds = null;
   function hashSecretScrypt(value) {
-    const salt = import_crypto12.default.randomBytes(16).toString("hex");
-    const derived = import_crypto12.default.scryptSync(value, salt, 64).toString("hex");
+    const salt = import_crypto13.default.randomBytes(16).toString("hex");
+    const derived = import_crypto13.default.scryptSync(value, salt, 64).toString("hex");
     return `scrypt:${salt}:${derived}`;
   }
   function verifySecretScrypt(candidate, storedHash) {
@@ -25491,15 +26546,15 @@ function registerJambPinRoutes(app3) {
     if (parts.length !== 3 || parts[0] !== "scrypt") return false;
     const [, salt, hexDigest] = parts;
     if (!salt || !hexDigest) return false;
-    const candidateBuf = import_crypto12.default.scryptSync(candidate, salt, 64);
+    const candidateBuf = import_crypto13.default.scryptSync(candidate, salt, 64);
     const expectedBuf = Buffer.from(hexDigest, "hex");
     if (candidateBuf.length !== expectedBuf.length) return false;
-    return import_crypto12.default.timingSafeEqual(candidateBuf, expectedBuf);
+    return import_crypto13.default.timingSafeEqual(candidateBuf, expectedBuf);
   }
   function timingSafeEqualString(a, b) {
-    const aBuf = import_crypto12.default.createHash("sha256").update(a).digest();
-    const bBuf = import_crypto12.default.createHash("sha256").update(b).digest();
-    return import_crypto12.default.timingSafeEqual(aBuf, bBuf);
+    const aBuf = import_crypto13.default.createHash("sha256").update(a).digest();
+    const bBuf = import_crypto13.default.createHash("sha256").update(b).digest();
+    return import_crypto13.default.timingSafeEqual(aBuf, bBuf);
   }
   function getEnvAdminCredentials() {
     const password = String(
@@ -25537,11 +26592,11 @@ function registerJambPinRoutes(app3) {
     return Boolean(stored);
   }
   function createAdminSessionToken(email) {
-    const jti = import_crypto12.default.randomBytes(12).toString("hex");
+    const jti = import_crypto13.default.randomBytes(12).toString("hex");
     const exp = Date.now() + 12 * 60 * 60 * 1e3;
     const payloadObj = { email: email.toLowerCase(), exp, jti, role: "jamb_boss_admin" };
     const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
-    const sig = import_crypto12.default.createHmac("sha256", ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const sig = import_crypto13.default.createHmac("sha256", ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     return { token: `efadm_${payloadB64}.${sig}`, exp, jti };
   }
   function parseAndVerifyAdminToken(rawToken) {
@@ -25551,10 +26606,10 @@ function registerJambPinRoutes(app3) {
     if (dotIdx <= 0) return null;
     const payloadB64 = body.slice(0, dotIdx);
     const sig = body.slice(dotIdx + 1);
-    const expectedSig = import_crypto12.default.createHmac("sha256", ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const expectedSig = import_crypto13.default.createHmac("sha256", ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     const sigBuf = Buffer.from(sig, "utf8");
     const expectedBuf = Buffer.from(expectedSig, "utf8");
-    if (sigBuf.length !== expectedBuf.length || !import_crypto12.default.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length !== expectedBuf.length || !import_crypto13.default.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     try {
@@ -26364,8 +27419,8 @@ function registerJambPinRoutes(app3) {
       });
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const vendorId = `vnd_${Date.now()}_${import_crypto12.default.randomBytes(3).toString("hex")}`;
-    const accessCode = `VND-${import_crypto12.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const vendorId = `vnd_${Date.now()}_${import_crypto13.default.randomBytes(3).toString("hex")}`;
+    const accessCode = `VND-${import_crypto13.default.randomBytes(3).toString("hex").toUpperCase()}`;
     const vendorDoc = {
       id: vendorId,
       vendorName,
@@ -26553,7 +27608,7 @@ function registerJambPinRoutes(app3) {
     return null;
   }
   function generateSectorPinCode(prefix, alphabet) {
-    const bytes = import_crypto12.default.randomBytes(8);
+    const bytes = import_crypto13.default.randomBytes(8);
     let seg1 = "";
     let seg2 = "";
     for (let i = 0; i < 4; i++) {
@@ -26838,7 +27893,7 @@ function registerJambPinRoutes(app3) {
 }
 
 // src/lib/waec-pin-routes.ts
-var import_crypto13 = __toESM(require("crypto"), 1);
+var import_crypto14 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 function getClientIp2(req) {
@@ -27308,7 +28363,7 @@ function registerWaecPinRoutes(app3) {
     return mergeWaecPinPricing(DEFAULT_WAEC_PIN_PRICING);
   }
   function generateServerWaecPinCode() {
-    const bytes = import_crypto13.default.randomBytes(8);
+    const bytes = import_crypto14.default.randomBytes(8);
     let seg1 = "";
     let seg2 = "";
     for (let i = 0; i < 4; i++) {
@@ -27322,7 +28377,7 @@ function registerWaecPinRoutes(app3) {
     const y = now.getUTCFullYear();
     const m = String(now.getUTCMonth() + 1).padStart(2, "0");
     const d = String(now.getUTCDate()).padStart(2, "0");
-    const bytes = import_crypto13.default.randomBytes(6);
+    const bytes = import_crypto14.default.randomBytes(6);
     let rand = "";
     for (let i = 0; i < 6; i++) {
       rand += WAEC_PIN_ALPHABET[bytes[i] % WAEC_PIN_ALPHABET.length];
@@ -27330,7 +28385,7 @@ function registerWaecPinRoutes(app3) {
     return `EFADO-WAEC-${y}${m}${d}-${rand}`;
   }
   function hashPhoneLookup(digits) {
-    return import_crypto13.default.createHash("sha256").update(`efado_waec_pin_phone:${digits}`).digest("hex");
+    return import_crypto14.default.createHash("sha256").update(`efado_waec_pin_phone:${digits}`).digest("hex");
   }
   function getPhoneLookupHashes2(phoneRaw) {
     const rawDigits = String(phoneRaw || "").replace(/\D/g, "");
@@ -27813,10 +28868,10 @@ function registerWaecPinRoutes(app3) {
       if (!secret || !signature || !rawBody) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
-      const computedHash = import_crypto13.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
+      const computedHash = import_crypto14.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
       const hashBuf = Buffer.from(computedHash, "utf8");
       const sigBuf = Buffer.from(signature, "utf8");
-      if (hashBuf.length !== sigBuf.length || !import_crypto13.default.timingSafeEqual(hashBuf, sigBuf)) {
+      if (hashBuf.length !== sigBuf.length || !import_crypto14.default.timingSafeEqual(hashBuf, sigBuf)) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
       let payload = req.body;
@@ -28069,9 +29124,9 @@ function registerWaecPinRoutes(app3) {
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
     if (seed) {
-      return import_crypto13.default.createHash("sha256").update(`efado_waec_admin_sess:${seed}`).digest("hex");
+      return import_crypto14.default.createHash("sha256").update(`efado_waec_admin_sess:${seed}`).digest("hex");
     }
-    return import_crypto13.default.randomBytes(32).toString("hex");
+    return import_crypto14.default.randomBytes(32).toString("hex");
   })();
   const WAEC_ADMIN_LOCKOUT_MS = 15 * 60 * 1e3;
   const WAEC_ADMIN_MAX_FAILED_ATTEMPTS = 3;
@@ -28079,8 +29134,8 @@ function registerWaecPinRoutes(app3) {
   const revokedWaecAdminTokenJtis = /* @__PURE__ */ new Set();
   let runtimeClaimedWaecAdminCreds = null;
   function hashSecretScrypt(value) {
-    const salt = import_crypto13.default.randomBytes(16).toString("hex");
-    const derived = import_crypto13.default.scryptSync(value, salt, 64).toString("hex");
+    const salt = import_crypto14.default.randomBytes(16).toString("hex");
+    const derived = import_crypto14.default.scryptSync(value, salt, 64).toString("hex");
     return `scrypt:${salt}:${derived}`;
   }
   function verifySecretScrypt(candidate, storedHash) {
@@ -28089,15 +29144,15 @@ function registerWaecPinRoutes(app3) {
     if (parts.length !== 3 || parts[0] !== "scrypt") return false;
     const [, salt, hexDigest] = parts;
     if (!salt || !hexDigest) return false;
-    const candidateBuf = import_crypto13.default.scryptSync(candidate, salt, 64);
+    const candidateBuf = import_crypto14.default.scryptSync(candidate, salt, 64);
     const expectedBuf = Buffer.from(hexDigest, "hex");
     if (candidateBuf.length !== expectedBuf.length) return false;
-    return import_crypto13.default.timingSafeEqual(candidateBuf, expectedBuf);
+    return import_crypto14.default.timingSafeEqual(candidateBuf, expectedBuf);
   }
   function timingSafeEqualString(a, b) {
-    const aBuf = import_crypto13.default.createHash("sha256").update(a).digest();
-    const bBuf = import_crypto13.default.createHash("sha256").update(b).digest();
-    return import_crypto13.default.timingSafeEqual(aBuf, bBuf);
+    const aBuf = import_crypto14.default.createHash("sha256").update(a).digest();
+    const bBuf = import_crypto14.default.createHash("sha256").update(b).digest();
+    return import_crypto14.default.timingSafeEqual(aBuf, bBuf);
   }
   function getEnvWaecAdminCredentials() {
     const password = String(
@@ -28135,11 +29190,11 @@ function registerWaecPinRoutes(app3) {
     return Boolean(stored);
   }
   function createWaecAdminSessionToken(email) {
-    const jti = import_crypto13.default.randomBytes(12).toString("hex");
+    const jti = import_crypto14.default.randomBytes(12).toString("hex");
     const exp = Date.now() + 12 * 60 * 60 * 1e3;
     const payloadObj = { email: email.toLowerCase(), exp, jti, role: "waec_boss_admin" };
     const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
-    const sig = import_crypto13.default.createHmac("sha256", WAEC_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const sig = import_crypto14.default.createHmac("sha256", WAEC_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     return { token: `efwadm_${payloadB64}.${sig}`, exp, jti };
   }
   function parseAndVerifyWaecAdminToken(rawToken) {
@@ -28149,10 +29204,10 @@ function registerWaecPinRoutes(app3) {
     if (dotIdx <= 0) return null;
     const payloadB64 = body.slice(0, dotIdx);
     const sig = body.slice(dotIdx + 1);
-    const expectedSig = import_crypto13.default.createHmac("sha256", WAEC_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const expectedSig = import_crypto14.default.createHmac("sha256", WAEC_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     const sigBuf = Buffer.from(sig, "utf8");
     const expectedBuf = Buffer.from(expectedSig, "utf8");
-    if (sigBuf.length !== expectedBuf.length || !import_crypto13.default.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length !== expectedBuf.length || !import_crypto14.default.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     try {
@@ -28965,8 +30020,8 @@ function registerWaecPinRoutes(app3) {
       });
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const vendorId = `wvnd_${Date.now()}_${import_crypto13.default.randomBytes(3).toString("hex")}`;
-    const accessCode = `WVND-${import_crypto13.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const vendorId = `wvnd_${Date.now()}_${import_crypto14.default.randomBytes(3).toString("hex")}`;
+    const accessCode = `WVND-${import_crypto14.default.randomBytes(3).toString("hex").toUpperCase()}`;
     const vendorDoc = {
       id: vendorId,
       vendorName,
@@ -29078,7 +30133,7 @@ function registerWaecPinRoutes(app3) {
 }
 
 // src/lib/neco-pin-routes.ts
-var import_crypto14 = __toESM(require("crypto"), 1);
+var import_crypto15 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 function getClientIp3(req) {
@@ -29548,7 +30603,7 @@ function registerNecoPinRoutes(app3) {
     return mergeNecoPinPricing(DEFAULT_NECO_PIN_PRICING);
   }
   function generateServerNecoPinCode() {
-    const bytes = import_crypto14.default.randomBytes(8);
+    const bytes = import_crypto15.default.randomBytes(8);
     let seg1 = "";
     let seg2 = "";
     for (let i = 0; i < 4; i++) {
@@ -29562,7 +30617,7 @@ function registerNecoPinRoutes(app3) {
     const y = now.getUTCFullYear();
     const m = String(now.getUTCMonth() + 1).padStart(2, "0");
     const d = String(now.getUTCDate()).padStart(2, "0");
-    const bytes = import_crypto14.default.randomBytes(6);
+    const bytes = import_crypto15.default.randomBytes(6);
     let rand = "";
     for (let i = 0; i < 6; i++) {
       rand += NECO_PIN_ALPHABET[bytes[i] % NECO_PIN_ALPHABET.length];
@@ -29570,7 +30625,7 @@ function registerNecoPinRoutes(app3) {
     return `EFADO-NECO-${y}${m}${d}-${rand}`;
   }
   function hashPhoneLookup(digits) {
-    return import_crypto14.default.createHash("sha256").update(`efado_neco_pin_phone:${digits}`).digest("hex");
+    return import_crypto15.default.createHash("sha256").update(`efado_neco_pin_phone:${digits}`).digest("hex");
   }
   function getPhoneLookupHashes2(phoneRaw) {
     const rawDigits = String(phoneRaw || "").replace(/\D/g, "");
@@ -30053,10 +31108,10 @@ function registerNecoPinRoutes(app3) {
       if (!secret || !signature || !rawBody) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
-      const computedHash = import_crypto14.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
+      const computedHash = import_crypto15.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
       const hashBuf = Buffer.from(computedHash, "utf8");
       const sigBuf = Buffer.from(signature, "utf8");
-      if (hashBuf.length !== sigBuf.length || !import_crypto14.default.timingSafeEqual(hashBuf, sigBuf)) {
+      if (hashBuf.length !== sigBuf.length || !import_crypto15.default.timingSafeEqual(hashBuf, sigBuf)) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
       let payload = req.body;
@@ -30311,9 +31366,9 @@ function registerNecoPinRoutes(app3) {
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
     if (seed) {
-      return import_crypto14.default.createHash("sha256").update(`efado_neco_admin_sess:${seed}`).digest("hex");
+      return import_crypto15.default.createHash("sha256").update(`efado_neco_admin_sess:${seed}`).digest("hex");
     }
-    return import_crypto14.default.randomBytes(32).toString("hex");
+    return import_crypto15.default.randomBytes(32).toString("hex");
   })();
   const NECO_ADMIN_LOCKOUT_MS = 15 * 60 * 1e3;
   const NECO_ADMIN_MAX_FAILED_ATTEMPTS = 3;
@@ -30321,8 +31376,8 @@ function registerNecoPinRoutes(app3) {
   const revokedNecoAdminTokenJtis = /* @__PURE__ */ new Set();
   let runtimeClaimedNecoAdminCreds = null;
   function hashSecretScrypt(value) {
-    const salt = import_crypto14.default.randomBytes(16).toString("hex");
-    const derived = import_crypto14.default.scryptSync(value, salt, 64).toString("hex");
+    const salt = import_crypto15.default.randomBytes(16).toString("hex");
+    const derived = import_crypto15.default.scryptSync(value, salt, 64).toString("hex");
     return `scrypt:${salt}:${derived}`;
   }
   function verifySecretScrypt(candidate, storedHash) {
@@ -30331,15 +31386,15 @@ function registerNecoPinRoutes(app3) {
     if (parts.length !== 3 || parts[0] !== "scrypt") return false;
     const [, salt, hexDigest] = parts;
     if (!salt || !hexDigest) return false;
-    const candidateBuf = import_crypto14.default.scryptSync(candidate, salt, 64);
+    const candidateBuf = import_crypto15.default.scryptSync(candidate, salt, 64);
     const expectedBuf = Buffer.from(hexDigest, "hex");
     if (candidateBuf.length !== expectedBuf.length) return false;
-    return import_crypto14.default.timingSafeEqual(candidateBuf, expectedBuf);
+    return import_crypto15.default.timingSafeEqual(candidateBuf, expectedBuf);
   }
   function timingSafeEqualString(a, b) {
-    const aBuf = import_crypto14.default.createHash("sha256").update(a).digest();
-    const bBuf = import_crypto14.default.createHash("sha256").update(b).digest();
-    return import_crypto14.default.timingSafeEqual(aBuf, bBuf);
+    const aBuf = import_crypto15.default.createHash("sha256").update(a).digest();
+    const bBuf = import_crypto15.default.createHash("sha256").update(b).digest();
+    return import_crypto15.default.timingSafeEqual(aBuf, bBuf);
   }
   function getEnvNecoAdminCredentials() {
     const password = String(
@@ -30377,11 +31432,11 @@ function registerNecoPinRoutes(app3) {
     return Boolean(stored);
   }
   function createNecoAdminSessionToken(email) {
-    const jti = import_crypto14.default.randomBytes(12).toString("hex");
+    const jti = import_crypto15.default.randomBytes(12).toString("hex");
     const exp = Date.now() + 12 * 60 * 60 * 1e3;
     const payloadObj = { email: email.toLowerCase(), exp, jti, role: "neco_boss_admin" };
     const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
-    const sig = import_crypto14.default.createHmac("sha256", NECO_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const sig = import_crypto15.default.createHmac("sha256", NECO_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     return { token: `efnadm_${payloadB64}.${sig}`, exp, jti };
   }
   function parseAndVerifyNecoAdminToken(rawToken) {
@@ -30391,10 +31446,10 @@ function registerNecoPinRoutes(app3) {
     if (dotIdx <= 0) return null;
     const payloadB64 = body.slice(0, dotIdx);
     const sig = body.slice(dotIdx + 1);
-    const expectedSig = import_crypto14.default.createHmac("sha256", NECO_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const expectedSig = import_crypto15.default.createHmac("sha256", NECO_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     const sigBuf = Buffer.from(sig, "utf8");
     const expectedBuf = Buffer.from(expectedSig, "utf8");
-    if (sigBuf.length !== expectedBuf.length || !import_crypto14.default.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length !== expectedBuf.length || !import_crypto15.default.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     try {
@@ -31207,8 +32262,8 @@ function registerNecoPinRoutes(app3) {
       });
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const vendorId = `nvnd_${Date.now()}_${import_crypto14.default.randomBytes(3).toString("hex")}`;
-    const accessCode = `NVND-${import_crypto14.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const vendorId = `nvnd_${Date.now()}_${import_crypto15.default.randomBytes(3).toString("hex")}`;
+    const accessCode = `NVND-${import_crypto15.default.randomBytes(3).toString("hex").toUpperCase()}`;
     const vendorDoc = {
       id: vendorId,
       vendorName,
@@ -31320,7 +32375,7 @@ function registerNecoPinRoutes(app3) {
 }
 
 // src/lib/post-utme-pin-routes.ts
-var import_crypto15 = __toESM(require("crypto"), 1);
+var import_crypto16 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 function getClientIp4(req) {
@@ -31820,7 +32875,7 @@ function registerPostUtmePinRoutes(app3) {
     return mergePostUtmePinPricing(DEFAULT_POST_UTME_PIN_PRICING);
   }
   function generateServerPostUtmePinCode(subSector = "POSTUTME_UNI") {
-    const bytes = import_crypto15.default.randomBytes(8);
+    const bytes = import_crypto16.default.randomBytes(8);
     let seg1 = "";
     let seg2 = "";
     for (let i = 0; i < 4; i++) {
@@ -31835,7 +32890,7 @@ function registerPostUtmePinRoutes(app3) {
     const y = now.getUTCFullYear();
     const m = String(now.getUTCMonth() + 1).padStart(2, "0");
     const d = String(now.getUTCDate()).padStart(2, "0");
-    const bytes = import_crypto15.default.randomBytes(6);
+    const bytes = import_crypto16.default.randomBytes(6);
     let rand = "";
     for (let i = 0; i < 6; i++) {
       rand += POST_UTME_PIN_ALPHABET[bytes[i] % POST_UTME_PIN_ALPHABET.length];
@@ -31843,7 +32898,7 @@ function registerPostUtmePinRoutes(app3) {
     return `EFADO-POSTUTME-${y}${m}${d}-${rand}`;
   }
   function hashPhoneLookup(digits) {
-    return import_crypto15.default.createHash("sha256").update(`efado_post_utme_pin_phone:${digits}`).digest("hex");
+    return import_crypto16.default.createHash("sha256").update(`efado_post_utme_pin_phone:${digits}`).digest("hex");
   }
   function getPhoneLookupHashes2(phoneRaw) {
     const rawDigits = String(phoneRaw || "").replace(/\D/g, "");
@@ -32344,10 +33399,10 @@ function registerPostUtmePinRoutes(app3) {
       if (!secret || !signature || !rawBody) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
-      const computedHash = import_crypto15.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
+      const computedHash = import_crypto16.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
       const hashBuf = Buffer.from(computedHash, "utf8");
       const sigBuf = Buffer.from(signature, "utf8");
-      if (hashBuf.length !== sigBuf.length || !import_crypto15.default.timingSafeEqual(hashBuf, sigBuf)) {
+      if (hashBuf.length !== sigBuf.length || !import_crypto16.default.timingSafeEqual(hashBuf, sigBuf)) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
       let payload = req.body;
@@ -32600,9 +33655,9 @@ function registerPostUtmePinRoutes(app3) {
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
     if (seed) {
-      return import_crypto15.default.createHash("sha256").update(`efado_putm_admin_sess:${seed}`).digest("hex");
+      return import_crypto16.default.createHash("sha256").update(`efado_putm_admin_sess:${seed}`).digest("hex");
     }
-    return import_crypto15.default.randomBytes(32).toString("hex");
+    return import_crypto16.default.randomBytes(32).toString("hex");
   })();
   const PUTM_ADMIN_LOCKOUT_MS = 15 * 60 * 1e3;
   const PUTM_ADMIN_MAX_FAILED_ATTEMPTS = 3;
@@ -32610,8 +33665,8 @@ function registerPostUtmePinRoutes(app3) {
   const revokedPutmAdminTokenJtis = /* @__PURE__ */ new Set();
   let runtimeClaimedPutmAdminCreds = null;
   function hashSecretScrypt(value) {
-    const salt = import_crypto15.default.randomBytes(16).toString("hex");
-    const derived = import_crypto15.default.scryptSync(value, salt, 64).toString("hex");
+    const salt = import_crypto16.default.randomBytes(16).toString("hex");
+    const derived = import_crypto16.default.scryptSync(value, salt, 64).toString("hex");
     return `scrypt:${salt}:${derived}`;
   }
   function verifySecretScrypt(candidate, storedHash) {
@@ -32620,15 +33675,15 @@ function registerPostUtmePinRoutes(app3) {
     if (parts.length !== 3 || parts[0] !== "scrypt") return false;
     const [, salt, hexDigest] = parts;
     if (!salt || !hexDigest) return false;
-    const candidateBuf = import_crypto15.default.scryptSync(candidate, salt, 64);
+    const candidateBuf = import_crypto16.default.scryptSync(candidate, salt, 64);
     const expectedBuf = Buffer.from(hexDigest, "hex");
     if (candidateBuf.length !== expectedBuf.length) return false;
-    return import_crypto15.default.timingSafeEqual(candidateBuf, expectedBuf);
+    return import_crypto16.default.timingSafeEqual(candidateBuf, expectedBuf);
   }
   function timingSafeEqualString(a, b) {
-    const aBuf = import_crypto15.default.createHash("sha256").update(a).digest();
-    const bBuf = import_crypto15.default.createHash("sha256").update(b).digest();
-    return import_crypto15.default.timingSafeEqual(aBuf, bBuf);
+    const aBuf = import_crypto16.default.createHash("sha256").update(a).digest();
+    const bBuf = import_crypto16.default.createHash("sha256").update(b).digest();
+    return import_crypto16.default.timingSafeEqual(aBuf, bBuf);
   }
   function getEnvPutmAdminCredentials() {
     const password = String(
@@ -32666,11 +33721,11 @@ function registerPostUtmePinRoutes(app3) {
     return Boolean(stored);
   }
   function createPutmAdminSessionToken(email) {
-    const jti = import_crypto15.default.randomBytes(12).toString("hex");
+    const jti = import_crypto16.default.randomBytes(12).toString("hex");
     const exp = Date.now() + 12 * 60 * 60 * 1e3;
     const payloadObj = { email: email.toLowerCase(), exp, jti, role: "post_utme_boss_admin" };
     const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
-    const sig = import_crypto15.default.createHmac("sha256", PUTM_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const sig = import_crypto16.default.createHmac("sha256", PUTM_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     return { token: `efpadm_${payloadB64}.${sig}`, exp, jti };
   }
   function parseAndVerifyPutmAdminToken(rawToken) {
@@ -32680,10 +33735,10 @@ function registerPostUtmePinRoutes(app3) {
     if (dotIdx <= 0) return null;
     const payloadB64 = body.slice(0, dotIdx);
     const sig = body.slice(dotIdx + 1);
-    const expectedSig = import_crypto15.default.createHmac("sha256", PUTM_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const expectedSig = import_crypto16.default.createHmac("sha256", PUTM_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     const sigBuf = Buffer.from(sig, "utf8");
     const expectedBuf = Buffer.from(expectedSig, "utf8");
-    if (sigBuf.length !== expectedBuf.length || !import_crypto15.default.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length !== expectedBuf.length || !import_crypto16.default.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     try {
@@ -33437,8 +34492,8 @@ function registerPostUtmePinRoutes(app3) {
       return res.status(400).json({ ok: false, message: "Enter Vendor Name, Phone, and Location." });
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const vendorId = `pvnd_${Date.now()}_${import_crypto15.default.randomBytes(3).toString("hex")}`;
-    const accessCode = `PVND-${import_crypto15.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const vendorId = `pvnd_${Date.now()}_${import_crypto16.default.randomBytes(3).toString("hex")}`;
+    const accessCode = `PVND-${import_crypto16.default.randomBytes(3).toString("hex").toUpperCase()}`;
     const vendorDoc = {
       id: vendorId,
       vendorName,
@@ -33544,7 +34599,7 @@ function registerPostUtmePinRoutes(app3) {
 }
 
 // src/lib/job-pin-routes.ts
-var import_crypto16 = __toESM(require("crypto"), 1);
+var import_crypto17 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 function getClientIp5(req) {
@@ -34009,7 +35064,7 @@ function registerJobPinRoutes(app3) {
     return mergeJobPinPricing(DEFAULT_JOB_PIN_PRICING);
   }
   function generateServerJobPinCode() {
-    const bytes = import_crypto16.default.randomBytes(8);
+    const bytes = import_crypto17.default.randomBytes(8);
     let seg1 = "";
     let seg2 = "";
     for (let i = 0; i < 4; i++) {
@@ -34023,7 +35078,7 @@ function registerJobPinRoutes(app3) {
     const y = now.getUTCFullYear();
     const m = String(now.getUTCMonth() + 1).padStart(2, "0");
     const d = String(now.getUTCDate()).padStart(2, "0");
-    const bytes = import_crypto16.default.randomBytes(6);
+    const bytes = import_crypto17.default.randomBytes(6);
     let rand = "";
     for (let i = 0; i < 6; i++) {
       rand += JOB_PIN_ALPHABET[bytes[i] % JOB_PIN_ALPHABET.length];
@@ -34031,7 +35086,7 @@ function registerJobPinRoutes(app3) {
     return `EFADO-JOB-${y}${m}${d}-${rand}`;
   }
   function hashPhoneLookup(digits) {
-    return import_crypto16.default.createHash("sha256").update(`efado_job_pin_phone:${digits}`).digest("hex");
+    return import_crypto17.default.createHash("sha256").update(`efado_job_pin_phone:${digits}`).digest("hex");
   }
   function getPhoneLookupHashes2(phoneRaw) {
     const rawDigits = String(phoneRaw || "").replace(/\D/g, "");
@@ -34514,10 +35569,10 @@ function registerJobPinRoutes(app3) {
       if (!secret || !signature || !rawBody) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
-      const computedHash = import_crypto16.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
+      const computedHash = import_crypto17.default.createHmac("sha512", secret).update(typeof rawBody === "string" ? rawBody : Buffer.from(rawBody)).digest("hex");
       const hashBuf = Buffer.from(computedHash, "utf8");
       const sigBuf = Buffer.from(signature, "utf8");
-      if (hashBuf.length !== sigBuf.length || !import_crypto16.default.timingSafeEqual(hashBuf, sigBuf)) {
+      if (hashBuf.length !== sigBuf.length || !import_crypto17.default.timingSafeEqual(hashBuf, sigBuf)) {
         return res.status(401).json({ ok: false, message: "Invalid webhook signature" });
       }
       let payload = req.body;
@@ -34771,9 +35826,9 @@ function registerJobPinRoutes(app3) {
       process.env.FIREBASE_PROJECT_ID
     ].filter(Boolean).join(":");
     if (seed) {
-      return import_crypto16.default.createHash("sha256").update(`efado_job_admin_sess:${seed}`).digest("hex");
+      return import_crypto17.default.createHash("sha256").update(`efado_job_admin_sess:${seed}`).digest("hex");
     }
-    return import_crypto16.default.randomBytes(32).toString("hex");
+    return import_crypto17.default.randomBytes(32).toString("hex");
   })();
   const JOB_ADMIN_LOCKOUT_MS = 15 * 60 * 1e3;
   const JOB_ADMIN_MAX_FAILED_ATTEMPTS = 3;
@@ -34781,8 +35836,8 @@ function registerJobPinRoutes(app3) {
   const revokedJobAdminTokenJtis = /* @__PURE__ */ new Set();
   let runtimeClaimedJobAdminCreds = null;
   function hashSecretScrypt(value) {
-    const salt = import_crypto16.default.randomBytes(16).toString("hex");
-    const derived = import_crypto16.default.scryptSync(value, salt, 64).toString("hex");
+    const salt = import_crypto17.default.randomBytes(16).toString("hex");
+    const derived = import_crypto17.default.scryptSync(value, salt, 64).toString("hex");
     return `scrypt:${salt}:${derived}`;
   }
   function verifySecretScrypt(candidate, storedHash) {
@@ -34791,15 +35846,15 @@ function registerJobPinRoutes(app3) {
     if (parts.length !== 3 || parts[0] !== "scrypt") return false;
     const [, salt, hexDigest] = parts;
     if (!salt || !hexDigest) return false;
-    const candidateBuf = import_crypto16.default.scryptSync(candidate, salt, 64);
+    const candidateBuf = import_crypto17.default.scryptSync(candidate, salt, 64);
     const expectedBuf = Buffer.from(hexDigest, "hex");
     if (candidateBuf.length !== expectedBuf.length) return false;
-    return import_crypto16.default.timingSafeEqual(candidateBuf, expectedBuf);
+    return import_crypto17.default.timingSafeEqual(candidateBuf, expectedBuf);
   }
   function timingSafeEqualString(a, b) {
-    const aBuf = import_crypto16.default.createHash("sha256").update(a).digest();
-    const bBuf = import_crypto16.default.createHash("sha256").update(b).digest();
-    return import_crypto16.default.timingSafeEqual(aBuf, bBuf);
+    const aBuf = import_crypto17.default.createHash("sha256").update(a).digest();
+    const bBuf = import_crypto17.default.createHash("sha256").update(b).digest();
+    return import_crypto17.default.timingSafeEqual(aBuf, bBuf);
   }
   function getEnvJobAdminCredentials() {
     const password = String(
@@ -34837,11 +35892,11 @@ function registerJobPinRoutes(app3) {
     return Boolean(stored);
   }
   function createJobAdminSessionToken(email) {
-    const jti = import_crypto16.default.randomBytes(12).toString("hex");
+    const jti = import_crypto17.default.randomBytes(12).toString("hex");
     const exp = Date.now() + 12 * 60 * 60 * 1e3;
     const payloadObj = { email: email.toLowerCase(), exp, jti, role: "job_boss_admin" };
     const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
-    const sig = import_crypto16.default.createHmac("sha256", JOB_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const sig = import_crypto17.default.createHmac("sha256", JOB_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     return { token: `efjadm_${payloadB64}.${sig}`, exp, jti };
   }
   function parseAndVerifyJobAdminToken(rawToken) {
@@ -34851,10 +35906,10 @@ function registerJobPinRoutes(app3) {
     if (dotIdx <= 0) return null;
     const payloadB64 = body.slice(0, dotIdx);
     const sig = body.slice(dotIdx + 1);
-    const expectedSig = import_crypto16.default.createHmac("sha256", JOB_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
+    const expectedSig = import_crypto17.default.createHmac("sha256", JOB_ADMIN_SESSION_SECRET).update(payloadB64).digest("base64url");
     const sigBuf = Buffer.from(sig, "utf8");
     const expectedBuf = Buffer.from(expectedSig, "utf8");
-    if (sigBuf.length !== expectedBuf.length || !import_crypto16.default.timingSafeEqual(sigBuf, expectedBuf)) {
+    if (sigBuf.length !== expectedBuf.length || !import_crypto17.default.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
     }
     try {
@@ -35658,8 +36713,8 @@ function registerJobPinRoutes(app3) {
       return res.status(400).json({ ok: false, message: "Enter Vendor Name, Phone, and Location." });
     }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const vendorId = `jvnd_${Date.now()}_${import_crypto16.default.randomBytes(3).toString("hex")}`;
-    const accessCode = `JVND-${import_crypto16.default.randomBytes(3).toString("hex").toUpperCase()}`;
+    const vendorId = `jvnd_${Date.now()}_${import_crypto17.default.randomBytes(3).toString("hex")}`;
+    const accessCode = `JVND-${import_crypto17.default.randomBytes(3).toString("hex").toUpperCase()}`;
     const vendorDoc = {
       id: vendorId,
       vendorName,
@@ -35771,7 +36826,7 @@ function registerJobPinRoutes(app3) {
 }
 
 // src/lib/payment-voucher-routes.ts
-var import_crypto17 = __toESM(require("crypto"), 1);
+var import_crypto18 = __toESM(require("crypto"), 1);
 init_server_firestore();
 init_wallet_security();
 function getClientIp6(req) {
@@ -35885,7 +36940,7 @@ function resolveCanonicalAdminSector(rawSector, rawSubSector) {
 }
 function generateFlutterwaveOrderReference() {
   const ts = Date.now().toString(36).toUpperCase();
-  const rnd = import_crypto17.default.randomBytes(3).toString("hex").toUpperCase();
+  const rnd = import_crypto18.default.randomBytes(3).toString("hex").toUpperCase();
   return `EFADO-FLW-${ts}-${rnd}`;
 }
 async function getConfiguredFlutterwaveKeys(db2) {
@@ -35909,7 +36964,7 @@ async function getConfiguredFlutterwaveKeys(db2) {
 }
 function generateExamPinCode(exam, postUtmeSubSector) {
   const cfg2 = getExamCollectionConfig(exam, postUtmeSubSector);
-  const bytes = import_crypto17.default.randomBytes(8);
+  const bytes = import_crypto18.default.randomBytes(8);
   let seg1 = "";
   let seg2 = "";
   for (let i = 0; i < 4; i++) {
@@ -37114,7 +38169,7 @@ function registerPaymentVoucherRoutes(app3) {
 }
 
 // src/lib/offline-connect-routes.ts
-var import_crypto18 = __toESM(require("crypto"), 1);
+var import_crypto19 = __toESM(require("crypto"), 1);
 var import_fs2 = __toESM(require("fs"), 1);
 var import_path2 = __toESM(require("path"), 1);
 init_server_firestore();
@@ -37126,7 +38181,7 @@ try {
   }
 } catch {
 }
-var PROCESS_OFFLINE_HMAC_SECRET = import_crypto18.default.randomBytes(32).toString("hex");
+var PROCESS_OFFLINE_HMAC_SECRET = import_crypto19.default.randomBytes(32).toString("hex");
 function getOfflineLicenseSecret() {
   return String(
     process.env.OFFLINE_CONNECT_LICENSE_SECRET || process.env.ADMIN_SESSION_SECRET || process.env.PAYSTACK_SECRET_KEY || PROCESS_OFFLINE_HMAC_SECRET
@@ -37140,7 +38195,7 @@ function signActivationLicense(payload) {
     payload.activatedAt,
     payload.expiresAt
   ].join("|");
-  return import_crypto18.default.createHmac("sha256", getOfflineLicenseSecret()).update(canonical).digest("hex").slice(0, 32).toUpperCase();
+  return import_crypto19.default.createHmac("sha256", getOfflineLicenseSecret()).update(canonical).digest("hex").slice(0, 32).toUpperCase();
 }
 function getClientIp7(req) {
   return String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
@@ -37172,7 +38227,7 @@ function setAdminCorsHeaders2(req, res) {
   }
 }
 function generateSecureOfflinePin() {
-  const bytes = import_crypto18.default.randomBytes(8);
+  const bytes = import_crypto19.default.randomBytes(8);
   let s1 = "";
   let s2 = "";
   for (let i = 0; i < 4; i++) {
@@ -37183,11 +38238,11 @@ function generateSecureOfflinePin() {
 }
 function generateOfflineOrderReference() {
   const ts = Date.now().toString(36).toUpperCase();
-  const rnd = import_crypto18.default.randomBytes(3).toString("hex").toUpperCase();
+  const rnd = import_crypto19.default.randomBytes(3).toString("hex").toUpperCase();
   return `EFADO-OFF-${ts}-${rnd}`;
 }
 function generateGroupJoinCode() {
-  const bytes = import_crypto18.default.randomBytes(6);
+  const bytes = import_crypto19.default.randomBytes(6);
   let code = "";
   for (let i = 0; i < 6; i++) {
     code += OFFLINE_PIN_ALPHABET[bytes[i] % OFFLINE_PIN_ALPHABET.length];
@@ -38217,7 +39272,7 @@ function registerOfflineConnectRoutes(app3) {
       if (!name || name.length < 2) {
         return res.status(400).json({ ok: false, message: "Group name must be at least 2 characters." });
       }
-      const id = sanitizeId2(`grp_${Date.now().toString(36)}_${import_crypto18.default.randomBytes(3).toString("hex")}`, 64);
+      const id = sanitizeId2(`grp_${Date.now().toString(36)}_${import_crypto19.default.randomBytes(3).toString("hex")}`, 64);
       const joinCode = generateGroupJoinCode();
       const group = {
         id,
@@ -38548,7 +39603,7 @@ data: ${JSON.stringify({ clientId, timestamp: Date.now() })}
       if (buf.length > 25 * 1024 * 1024) {
         return res.status(413).json({ ok: false, message: "File exceeds 25MB Offline Media Vault limit." });
       }
-      const mediaId = `med_${Date.now().toString(36)}_${import_crypto18.default.randomBytes(4).toString("hex")}`;
+      const mediaId = `med_${Date.now().toString(36)}_${import_crypto19.default.randomBytes(4).toString("hex")}`;
       const metaPath = import_path2.default.join(OFFLINE_MEDIA_DIR, `${mediaId}.json`);
       const binPath = import_path2.default.join(OFFLINE_MEDIA_DIR, `${mediaId}.bin`);
       import_fs2.default.writeFileSync(binPath, buf);
@@ -39873,108 +40928,26 @@ app2.get(["/api/opay/verify/:reference", "/api/opay/status/:reference", "/api/op
     return res.status(500).json({ status: false, message: err.message || "Error querying status" });
   }
 });
-var activeGameRound = null;
-var currentNonceCounter = 1;
-function generateProvablyFairCrash(serverSeed, clientSeed, nonce) {
-  const hash = import_crypto19.default.createHmac("sha256", serverSeed).update(`${clientSeed}:${nonce}`).digest("hex");
-  const h = parseInt(hash.slice(0, 13), 16);
-  const e = Math.pow(2, 52);
-  const random = Math.min(0.999, Math.max(0, h / e));
-  const hashEdge = import_crypto19.default.createHmac("sha256", serverSeed).update(`${clientSeed}:${nonce}:edge`).digest("hex");
-  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
-  const houseEdgeRoll = hEdge / e;
-  let crashPoint = houseEdgeRoll < 0.02 ? 1 : 0.99 / (1 - random);
-  if (crashPoint < 1) crashPoint = 1;
-  if (crashPoint > 1e3) crashPoint = 1e3;
-  return Number(crashPoint.toFixed(2));
-}
-var handleGameStart = (req, res) => {
-  const clientSeed = req.body?.clientSeed || "efado-client-" + Math.random().toString(36).slice(2, 10);
-  const nonce = req.body?.nonce || currentNonceCounter++;
-  const serverSeed = import_crypto19.default.randomBytes(32).toString("hex");
-  const serverSeedHash = import_crypto19.default.createHash("sha256").update(serverSeed).digest("hex");
-  const crashMultiplier = generateProvablyFairCrash(serverSeed, clientSeed, nonce);
-  activeGameRound = {
-    roundId: `dsj-${Date.now()}-${Math.floor(Math.random() * 9e3 + 1e3)}`,
-    serverSeed,
-    serverSeedHash,
-    clientSeed,
-    nonce,
-    crashMultiplier,
-    startTime: Date.now(),
-    status: "flying"
-  };
-  return res.json({
-    success: true,
-    roundId: activeGameRound.roundId,
-    serverSeedHash: activeGameRound.serverSeedHash,
-    clientSeed: activeGameRound.clientSeed,
-    nonce: activeGameRound.nonce,
-    crashMultiplier: activeGameRound.crashMultiplier,
-    startTime: activeGameRound.startTime
-  });
-};
-app2.post("/game/start", handleGameStart);
-app2.post("/api/game/start", handleGameStart);
-var handleGameBet = async (req, res) => {
-  let { userId, betAmount, currency, consoleId, isAutoCashout, autoCashoutMultiplier } = req.body;
-  betAmount = Number(betAmount) || 100;
-  if (betAmount < 100) betAmount = 100;
-  if (betAmount > 2e4) betAmount = 2e4;
-  return res.json({
-    success: true,
-    betId: `bet-${Date.now()}-${consoleId || 1}`,
-    betAmount,
-    currency: currency || "NGN",
-    consoleId: consoleId || 1,
-    status: "placed",
-    isAutoCashout: !!isAutoCashout,
-    autoCashoutMultiplier: autoCashoutMultiplier || 2
-  });
-};
-app2.post("/game/bet", handleGameBet);
-app2.post("/api/game/bet", handleGameBet);
-var handleGameCashout = async (req, res) => {
-  const { userId, betAmount, multiplier, consoleId } = req.body;
-  const mult = Number(multiplier) || 1;
-  const stake = Math.min(2e4, Math.max(100, Number(betAmount) || 100));
-  const rawWin = stake * mult;
-  const winPayout = Math.min(5e5, Number(rawWin.toFixed(2)));
-  const profit = Number((winPayout - stake).toFixed(2));
-  return res.json({
-    success: true,
-    winPayout,
-    multiplier: mult,
-    profit,
-    isMaxWinCapped: rawWin > 5e5,
-    status: "cashed_out",
-    consoleId: consoleId || 1
-  });
-};
-app2.post("/game/cashout", handleGameCashout);
-app2.post("/api/game/cashout", handleGameCashout);
-var handleGameCrash = (req, res) => {
-  const round = activeGameRound;
-  if (!round) {
-    return res.json({
-      success: true,
-      message: "No active round to crash"
-    });
-  }
-  round.status = "crashed";
-  return res.json({
-    success: true,
-    roundId: round.roundId,
-    serverSeed: round.serverSeed,
-    serverSeedHash: round.serverSeedHash,
-    clientSeed: round.clientSeed,
-    nonce: round.nonce,
-    crashMultiplier: round.crashMultiplier,
-    timestamp: Date.now()
-  });
-};
-app2.post("/game/crash", handleGameCrash);
-app2.post("/api/game/crash", handleGameCrash);
+app2.post(
+  ["/game/start", "/api/game/start", "/api/game/dsj/start"],
+  (req, res) => handleAppRoute(POST_START, req, res)
+);
+app2.post(
+  ["/game/bet", "/api/game/bet", "/api/game/dsj/bet"],
+  (req, res) => handleAppRoute(POST_BET, req, res)
+);
+app2.all(
+  ["/game/state", "/api/game/state", "/api/game/dsj/state"],
+  (req, res) => handleAppRoute(HANDLE_STATE, req, res)
+);
+app2.post(
+  ["/game/cashout", "/api/game/cashout", "/api/game/dsj/cashout"],
+  (req, res) => handleAppRoute(POST_CASHOUT, req, res)
+);
+app2.post(
+  ["/game/crash", "/api/game/crash", "/api/game/dsj/crash"],
+  (req, res) => handleAppRoute(POST_CRASH, req, res)
+);
 app2.post(["/api/game/ledger", "/api/game/ledger/"], (req, res) => handleAppRoute(POST7, req, res));
 var buzzCooldowns = /* @__PURE__ */ new Map();
 var uploadedFilesStore = /* @__PURE__ */ new Map();
@@ -40032,7 +41005,7 @@ app2.post("/api/users/add", (req, res) => {
   try {
     const { currentUserId, username, phone, email, method = "username", roomId = "general", groupName = "Nexus Circle" } = req.body || {};
     const targetIdentifier = username || phone || email || "Colleague";
-    const inviteToken = import_crypto19.default.randomBytes(6).toString("hex");
+    const inviteToken = import_crypto20.default.randomBytes(6).toString("hex");
     const inviteLink = `https://efado-nexus.com/user/${encodeURIComponent(targetIdentifier)}?invite=${inviteToken}&room=${encodeURIComponent(roomId)}`;
     return res.json({
       success: true,

@@ -389,8 +389,8 @@ export const EfadoCosmicWelcome: React.FC<EfadoCosmicWelcomeProps> = ({
                 <span className="relative z-10 text-[10px] sm:text-[11px] font-black tracking-[0.2em] text-white uppercase drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] -mb-0.5">
                   EFADO
                 </span>
-                <span className="relative z-10 text-[8px] sm:text-[9px] font-extrabold tracking-[0.25em] text-cyan-400 uppercase drop-shadow-[0_0_6px_rgba(34,211,238,0.8)] mb-1">
-                  HUBS
+                <span className="relative z-10 text-[7px] sm:text-[8px] font-extrabold tracking-[0.18em] text-cyan-400 uppercase drop-shadow-[0_0_6px_rgba(34,211,238,0.8)] mb-1">
+                  SUPER APP
                 </span>
                 <div className="relative z-10 w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center">
                   <svg viewBox="0 0 100 100" className="w-full h-full">

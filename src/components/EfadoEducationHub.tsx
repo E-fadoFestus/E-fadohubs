@@ -980,12 +980,18 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                if (Capacitor.isNativePlatform()) {
+                  setShowWelcomePage(true);
+                } else {
+                  onClose();
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold shadow-sm transition-colors cursor-pointer"
               aria-label="Go Back"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back</span>
+              <span>{Capacitor.isNativePlatform() ? 'Home' : 'Back'}</span>
             </button>
 
             <button

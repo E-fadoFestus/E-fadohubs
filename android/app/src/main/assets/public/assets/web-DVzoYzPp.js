@@ -1,0 +1,1 @@
+import{aa as o}from"./app-hubs-DJ_a6Tdd.js";import"./vendor-react-C-nel6-6.js";import"./vendor-motion-BS8VB9He.js";import"./vendor-firebase-CjrtaRc6.js";import"./vendor-icons-DsHLnNcn.js";import"./vendor-pdf-DieyORuV.js";import"./vendor-charts-CPjaT_g1.js";class d extends o{async show(e){}async hide(e){}}export{d as SplashScreenWeb};

@@ -60,6 +60,7 @@ import { EfadoVibesPage } from './nexus/EfadoVibesPage';
 import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
+import { HubPwaInstallButton } from './HubPwaInstallButton';
 
 export interface EfadoNexusHubViewProps {
   user: UserProfile;
@@ -517,8 +518,9 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           </button>
         </div>
 
-        {/* Right: Search, Notifications, Profile */}
+        {/* Right: Install Nexus Hub, Search, Notifications, Profile */}
         <div className="flex items-center gap-2">
+          <HubPwaInstallButton hubId="nexus-hub" compact />
           <button
             onClick={() => setShowSearchBar((s) => !s)}
             className={`min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl ${NEXUS_BTN_PRIMARY} text-sm flex items-center justify-center gap-1.5`}

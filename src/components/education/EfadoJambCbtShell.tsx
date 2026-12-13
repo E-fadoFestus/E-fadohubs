@@ -1,22 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   WifiOff,
-  Download,
   ExternalLink,
   Gamepad2,
   Globe,
-  Smartphone,
-  CheckCircle2,
   X,
   Database,
   RefreshCw,
   ArrowRight,
-  Lock,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
-import { IosInstallGuideModal } from '../IosInstallGuideModal';
-import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { HubPwaInstallButton } from '../HubPwaInstallButton';
 import type { OfflineVaultStatus } from '../../utils/offlineQuestionBank';
 
@@ -230,34 +224,19 @@ export const EfadoJambCornerMenus: React.FC<{
   onNotice: (msg: string) => void;
   compact?: boolean;
 }> = ({ isOnline, onNotice, compact = false }) => {
-  const { canInstallNativePrompt, isInstalled, isIOS, triggerInstall } = usePWAInstall();
   const [showEfadoConnectCard, setShowEfadoConnectCard] = useState(false);
-  const [showInstallModal, setShowInstallModal] = useState(false);
-  const [showIosGuide, setShowIosGuide] = useState(false);
-
-  const handleInstallClick = async () => {
-    if (canInstallNativePrompt) {
-      await triggerInstall();
-      return;
-    }
-    if (isIOS) {
-      setShowIosGuide(true);
-      return;
-    }
-    setShowInstallModal(true);
-  };
 
   const isNativePlayStoreApp = Capacitor.isNativePlatform();
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-        {/* Small visible Install EFADO CBT button (Web PWA only — hidden inside Play Store app) */}
+        {/* Small visible Install EFADO CBT - JAMB, Post-UTME button (Web PWA only — hidden inside Play Store app) */}
         {!isNativePlayStoreApp && (
           <HubPwaInstallButton
             hubId="efado-cbt"
             compact
-            labelOverride={compact ? 'Install CBT' : 'Install EFADO CBT'}
+            labelOverride={compact ? 'Install EFADO CBT' : 'Install EFADO CBT - JAMB, Post-UTME'}
           />
         )}
 
@@ -357,74 +336,6 @@ export const EfadoJambCornerMenus: React.FC<{
           </div>
         </div>
       )}
-
-      {/* Install / Download App (PWA + Android Play Store) Sheet */}
-      {showInstallModal && (
-        <div className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center">
-          <div className="max-w-md w-full rounded-3xl bg-white border-2 border-[#065F46] shadow-2xl p-6 space-y-4 text-[#022C22]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <img
-                  src="/efado_jamb_cbt_192.png"
-                  alt="EFADO CBT - JAMB, Post-UTME"
-                  className="w-12 h-12 rounded-xl border border-[#F59E0B]"
-                />
-                <div>
-                  <h3 className="text-lg font-black text-[#022C22]">Install EFADO CBT - JAMB, Post-UTME</h3>
-                  <p className="text-xs font-bold text-[#059669]">com.efado.jambcbt • Offline Ready</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInstallModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                aria-label="Close install dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs sm:text-sm text-slate-700">
-              <div className="p-3.5 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] space-y-1.5">
-                <div className="font-black text-[#064E3B] flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4 text-[#059669]" />
-                  <span>Option 1: Install App on Phone or Laptop (PWA)</span>
-                </div>
-                <p className="font-medium text-slate-700">
-                  Tap your browser menu (⋮ or Share icon) and choose{' '}
-                  <strong>&ldquo;Install app&rdquo;</strong> or{' '}
-                  <strong>&ldquo;Add to Home screen&rdquo;</strong>. All 4,800 JAMB questions stay cached for offline practice without data!
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] space-y-1.5">
-                <div className="font-black text-[#78350F] flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#D97706]" />
-                  <span>Option 2: Android APK / Play Store Build</span>
-                </div>
-                <p className="font-medium text-slate-700">
-                  Configured via Capacitor (<code className="font-mono font-bold">com.efado.jambcbt</code>) sharing the exact same codebase and 4,800 offline question vault.
-                </p>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-100 text-[11px] font-bold text-slate-700 flex items-center gap-2">
-                <Lock className="w-4 h-4 text-[#065F46] shrink-0" />
-                <span>Offline for practice. Online required when activating PIN, Registering, or Logging in.</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowInstallModal(false)}
-              className="w-full py-3 rounded-xl bg-[#065F46] hover:bg-[#064E3B] text-white text-sm font-black cursor-pointer"
-            >
-              Got It
-            </button>
-          </div>
-        </div>
-      )}
-
-      <IosInstallGuideModal isOpen={showIosGuide} onClose={() => setShowIosGuide(false)} />
     </>
   );
 };

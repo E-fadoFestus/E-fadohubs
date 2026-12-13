@@ -12,8 +12,8 @@ import {
   ArrowRight,
   Lock,
 } from 'lucide-react';
-import { IosInstallGuideModal } from '../../IosInstallGuideModal';
-import { usePWAInstall } from '../../../hooks/usePWAInstall';
+import { Capacitor } from '@capacitor/core';
+import { HubPwaInstallButton } from '../../HubPwaInstallButton';
 import type { PostUtmeOfflineVaultStatus } from '../../../utils/postUtmeOfflineQuestionBank';
 
 export const EFADO_POST_UTME_EXACT_FULL_CAPTION =
@@ -153,16 +153,16 @@ export const EfadoPostUtmeResultAdvertBanner: React.FC<{
             }}
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] hover:from-[#D97706] hover:to-[#F59E0B] text-[#022C22] text-sm font-black tracking-wide shadow-md transition-all cursor-pointer"
           >
-            <span>OPEN EFADO HUBS</span>
+            <span>OPEN EFADO SUPER APP</span>
             <ExternalLink className="w-4 h-4" />
           </a>
         ) : (
           <button
             type="button"
-            onClick={() => setOfflineMsg('Connect to internet to open EFADO Hubs Connect.')}
+            onClick={() => setOfflineMsg('Connect to internet to open EFADO Super App.')}
             className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#022C22] text-sm font-black tracking-wide shadow-md transition-all cursor-pointer"
           >
-            <span>OPEN EFADO HUBS</span>
+            <span>OPEN EFADO SUPER APP</span>
             <ExternalLink className="w-4 h-4" />
           </button>
         )}
@@ -176,39 +176,21 @@ export const EfadoPostUtmeCornerMenus: React.FC<{
   onNotice: (msg: string) => void;
   compact?: boolean;
 }> = ({ isOnline, onNotice, compact = false }) => {
-  const { canInstallNativePrompt, isInstalled, isIOS, triggerInstall } = usePWAInstall();
   const [showEfadoConnectCard, setShowEfadoConnectCard] = useState(false);
-  const [showInstallModal, setShowInstallModal] = useState(false);
-  const [showIosGuide, setShowIosGuide] = useState(false);
-
-  const handleInstallClick = async () => {
-    if (canInstallNativePrompt) {
-      await triggerInstall();
-      return;
-    }
-    if (isIOS) {
-      setShowIosGuide(true);
-      return;
-    }
-    setShowInstallModal(true);
-  };
+  const isNativePlayStoreApp = Capacitor.isNativePlatform();
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-        {!isInstalled && (
-          <button
-            type="button"
-            onClick={handleInstallClick}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#065F46] hover:bg-[#064E3B] text-[#FDE68A] border border-[#F59E0B]/60 text-[11px] font-black shadow-sm transition-colors cursor-pointer"
-            title="Download / Install EFADO Post-UTME CBT App"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{compact ? 'Install App' : 'Download App'}</span>
-          </button>
+        {!isNativePlayStoreApp && (
+          <HubPwaInstallButton
+            hubId="efado-cbt"
+            compact
+            labelOverride={compact ? 'Install CBT' : 'Install EFADO CBT - JAMB, Post-UTME'}
+          />
         )}
 
-        {isOnline ? (
+        {!isNativePlayStoreApp && (isOnline ? (
           <a
             href="https://e-fado.com/?hub=GAMES"
             target="_blank"
@@ -229,13 +211,13 @@ export const EfadoPostUtmeCornerMenus: React.FC<{
             <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
             <span>PLAY GAMES - RELAX</span>
           </button>
-        )}
+        ))}
 
         <button
           type="button"
           onClick={() => {
             if (!isOnline) {
-              onNotice('Connect to internet to open EFADO Hubs Connect.');
+              onNotice('Connect to internet to open EFADO Super App.');
               return;
             }
             setShowEfadoConnectCard(true);
@@ -243,7 +225,7 @@ export const EfadoPostUtmeCornerMenus: React.FC<{
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#065F46] to-[#047857] hover:from-[#064E3B] hover:to-[#065F46] text-white border border-[#F59E0B] text-[11px] font-black shadow-sm transition-colors cursor-pointer"
         >
           <Globe className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
-          <span>EFADO HUBS CONNECT</span>
+          <span>EFADO SUPER APP</span>
         </button>
       </div>
 
@@ -253,12 +235,12 @@ export const EfadoPostUtmeCornerMenus: React.FC<{
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
-                  src="/efado_logo_192.jpg"
-                  alt="EFADO Hubs Connect"
+                  src="/efado_super_app_192.png"
+                  alt="EFADO Super App"
                   className="w-11 h-11 rounded-xl object-cover border border-emerald-200"
                 />
                 <div>
-                  <h3 className="text-base font-black text-[#022C22]">EFADO HUBS CONNECT</h3>
+                  <h3 className="text-base font-black text-[#022C22]">EFADO Super App</h3>
                   <p className="text-xs font-bold text-[#059669]">https://e-fado.com</p>
                 </div>
               </div>
@@ -266,14 +248,14 @@ export const EfadoPostUtmeCornerMenus: React.FC<{
                 type="button"
                 onClick={() => setShowEfadoConnectCard(false)}
                 className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                aria-label="Close EFADO Hubs Connect dialog"
+                aria-label="Close EFADO Super App dialog"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <p className="text-sm font-bold text-slate-700 leading-relaxed">
-              Go to EFADO Main App - Market, Games, Education, Jobs, Nexus Community, Everything in One Place.
+              Open Full EFADO Super App — Market, Nexus Hub Live Classes, Education, Job CBT, Game Arena &amp; Services in one place.
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -288,75 +270,20 @@ export const EfadoPostUtmeCornerMenus: React.FC<{
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <a
-                href="https://e-fado.com/?hub=GAMES"
+                href="https://e-fado.com/hub/nexus-hub"
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setShowEfadoConnectCard(false)}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#022C22] text-xs font-black transition-colors"
               >
-                <Gamepad2 className="w-3.5 h-3.5" />
-                <span>Play Games</span>
+                <Globe className="w-3.5 h-3.5" />
+                <span>Open Nexus Hub</span>
               </a>
             </div>
           </div>
         </div>
       )}
 
-      {showInstallModal && (
-        <div className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center">
-          <div className="max-w-md w-full rounded-3xl bg-white border-2 border-[#065F46] shadow-2xl p-6 space-y-4 text-[#022C22]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <img
-                  src="/efado_jamb_cbt_192.png"
-                  alt="EFADO Post-UTME CBT"
-                  className="w-12 h-12 rounded-xl border border-[#F59E0B]"
-                />
-                <div>
-                  <h3 className="text-lg font-black text-[#022C22]">Install EFADO Post-UTME CBT</h3>
-                  <p className="text-xs font-bold text-[#059669]">36 Schools • 2020-2025 Past Qs • Offline</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInstallModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                aria-label="Close install dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs sm:text-sm text-slate-700">
-              <div className="p-3.5 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] space-y-1.5">
-                <div className="font-black text-[#064E3B] flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4 text-[#059669]" />
-                  <span>Install App on Phone or Laptop (PWA)</span>
-                </div>
-                <p className="font-medium text-slate-700">
-                  Tap your browser menu and choose <strong>&ldquo;Install app&rdquo;</strong> or{' '}
-                  <strong>&ldquo;Add to Home screen&rdquo;</strong>. All Post-UTME questions stay cached offline!
-                </p>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-100 text-[11px] font-bold text-slate-700 flex items-center gap-2">
-                <Lock className="w-4 h-4 text-[#065F46] shrink-0" />
-                <span>Offline for practice. Online required when activating Post-UTME PIN or Buying PIN.</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowInstallModal(false)}
-              className="w-full py-3 rounded-xl bg-[#065F46] hover:bg-[#064E3B] text-white text-sm font-black cursor-pointer"
-            >
-              Got It
-            </button>
-          </div>
-        </div>
-      )}
-
-      <IosInstallGuideModal isOpen={showIosGuide} onClose={() => setShowIosGuide(false)} />
     </>
   );
 };

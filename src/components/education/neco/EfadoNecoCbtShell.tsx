@@ -12,8 +12,8 @@ import {
   ArrowRight,
   Lock,
 } from 'lucide-react';
-import { IosInstallGuideModal } from '../../IosInstallGuideModal';
-import { usePWAInstall } from '../../../hooks/usePWAInstall';
+import { Capacitor } from '@capacitor/core';
+import { HubPwaInstallButton } from '../../HubPwaInstallButton';
 import type { NecoOfflineVaultStatus } from '../../../utils/necoOfflineQuestionBank';
 
 export const EFADO_NECO_EXACT_FULL_CAPTION =
@@ -176,39 +176,21 @@ export const EfadoNecoCornerMenus: React.FC<{
   onNotice: (msg: string) => void;
   compact?: boolean;
 }> = ({ isOnline, onNotice, compact = false }) => {
-  const { canInstallNativePrompt, isInstalled, isIOS, triggerInstall } = usePWAInstall();
   const [showEfadoConnectCard, setShowEfadoConnectCard] = useState(false);
-  const [showInstallModal, setShowInstallModal] = useState(false);
-  const [showIosGuide, setShowIosGuide] = useState(false);
-
-  const handleInstallClick = async () => {
-    if (canInstallNativePrompt) {
-      await triggerInstall();
-      return;
-    }
-    if (isIOS) {
-      setShowIosGuide(true);
-      return;
-    }
-    setShowInstallModal(true);
-  };
+  const isNativePlayStoreApp = Capacitor.isNativePlatform();
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-        {!isInstalled && (
-          <button
-            type="button"
-            onClick={handleInstallClick}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#5B21B6] hover:bg-[#4C1D95] text-[#FDE047] border border-[#F59E0B]/60 text-[11px] font-black shadow-sm transition-colors cursor-pointer"
-            title="Download / Install EFADO NECO CBT App"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>{compact ? 'Install App' : 'Download App'}</span>
-          </button>
+        {!isNativePlayStoreApp && (
+          <HubPwaInstallButton
+            hubId="efado-cbt"
+            compact
+            labelOverride={compact ? 'Install CBT' : 'Install EFADO CBT - JAMB, Post-UTME'}
+          />
         )}
 
-        {isOnline ? (
+        {!isNativePlayStoreApp && (isOnline ? (
           <a
             href="https://e-fado.com/?hub=GAMES"
             target="_blank"
@@ -229,7 +211,7 @@ export const EfadoNecoCornerMenus: React.FC<{
             <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
             <span>PLAY GAMES - RELAX</span>
           </button>
-        )}
+        ))}
 
         <button
           type="button"
@@ -302,62 +284,6 @@ export const EfadoNecoCornerMenus: React.FC<{
         </div>
       )}
 
-      {showInstallModal && (
-        <div className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center">
-          <div className="max-w-md w-full rounded-3xl bg-white border-2 border-[#5B21B6] shadow-2xl p-6 space-y-4 text-[#2E1065]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <img
-                  src="/efado_jamb_cbt_192.png"
-                  alt="EFADO NECO CBT"
-                  className="w-12 h-12 rounded-xl border border-[#F59E0B]"
-                />
-                <div>
-                  <h3 className="text-lg font-black text-[#2E1065]">Install EFADO NECO CBT</h3>
-                  <p className="text-xs font-bold text-[#6D28D9]">18 NECO SSCE Subjects • Offline Ready</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInstallModal(false)}
-                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                aria-label="Close install dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs sm:text-sm text-slate-700">
-              <div className="p-3.5 rounded-2xl bg-[#F5F3FF] border border-[#DDD6FE] space-y-1.5">
-                <div className="font-black text-[#4C1D95] flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4 text-[#6D28D9]" />
-                  <span>Install App on Phone or Laptop (PWA)</span>
-                </div>
-                <p className="font-medium text-slate-700">
-                  Tap your browser menu (⋮ or Share icon) and choose{' '}
-                  <strong>&ldquo;Install app&rdquo;</strong> or{' '}
-                  <strong>&ldquo;Add to Home screen&rdquo;</strong>. All NECO questions stay cached for offline practice without data!
-                </p>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-100 text-[11px] font-bold text-slate-700 flex items-center gap-2">
-                <Lock className="w-4 h-4 text-[#5B21B6] shrink-0" />
-                <span>Offline for practice. Online required when activating NECO PIN, Buying PIN, or Logging in.</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowInstallModal(false)}
-              className="w-full py-3 rounded-xl bg-[#5B21B6] hover:bg-[#4C1D95] text-white text-sm font-black cursor-pointer"
-            >
-              Got It
-            </button>
-          </div>
-        </div>
-      )}
-
-      <IosInstallGuideModal isOpen={showIosGuide} onClose={() => setShowIosGuide(false)} />
     </>
   );
 };

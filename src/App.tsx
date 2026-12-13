@@ -99,7 +99,6 @@ import { EfadoIntelligenceFeed } from './components/EfadoIntelligenceFeed';
 import { UserGuideModal } from './components/UserGuideModal';
 import { LegalHub } from './components/LegalHub';
 import { AboutCeoModal } from './components/AboutCeoModal';
-import { IosInstallGuideModal } from './components/IosInstallGuideModal';
 import { HubPwaInstallButton } from './components/HubPwaInstallButton';
 import {
   applyHubManifestMeta,
@@ -459,12 +458,8 @@ function AppContent() {
     } catch {}
   };
 
-  // Progressive Web App (PWA) Installation, Connectivity, and iOS State Guides
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [isInstallable, setIsInstallable] = useState(false);
+  // Progressive Web App (PWA) Installation & Connectivity Listeners
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const [showIosInstallGuide, setShowIosInstallGuide] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
     const isUserInAppBrowser = () => {
@@ -476,10 +471,6 @@ function AppContent() {
       );
     };
     setIsInAppBrowser(isUserInAppBrowser());
-
-    // Detect iOS
-    const checkIsIOS = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
-    setIsIOS(checkIsIOS);
   }, []);
 
   useAutoRetryPendingPayments();
@@ -487,14 +478,10 @@ function AppContent() {
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
-      setDeferredPrompt(e);
       setStoredInstallPrompt(e as any);
-      setIsInstallable(true);
     };
 
     const handleAppInstalled = () => {
-      setIsInstallable(false);
-      setDeferredPrompt(null);
       setStoredInstallPrompt(null);
       console.log('EFADO: Progressive Web App installed successfully!');
     };
@@ -507,10 +494,6 @@ function AppContent() {
     window.addEventListener('online', handleOnlineStatus);
     window.addEventListener('offline', handleOfflineStatus);
 
-    if (typeof window !== 'undefined' && window.matchMedia('(display-mode: standalone)').matches) {
-      setIsInstallable(false);
-    }
-
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt as any);
       window.removeEventListener('appinstalled', handleAppInstalled);
@@ -518,15 +501,6 @@ function AppContent() {
       window.removeEventListener('offline', handleOfflineStatus);
     };
   }, []);
-
-  const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    console.log(`EFADO: User choice outcome: ${outcome}`);
-    setDeferredPrompt(null);
-    setIsInstallable(false);
-  };
 
   useEffect(() => {
     if (user) {
@@ -1313,7 +1287,7 @@ function AppContent() {
         { id: '2', userId: 'dev-admin', type: 'game_win', amount: 250, status: 'completed', timestamp: { toDate: () => new Date() } as any, currency: 'NGN' }
       ]);
       setAnnouncements([
-        { id: '1', message: 'Welcome to EFADO Hubs! Experience interactive skill & challenge arenas.', timestamp: new Date(), active: true }
+        { id: '1', message: 'Welcome to EFADO Super App! Experience interactive skill & challenge arenas.', timestamp: new Date(), active: true }
       ]);
       setLoading(false);
       return;
@@ -2246,7 +2220,7 @@ function AppContent() {
     }
     setPendingDestination(null);
 
-    if (dest === 'EDUCATION_CBT') {
+    if (dest === 'EDUCATION_CBT' || Capacitor.isNativePlatform()) {
       setVerticalHubSlug(null);
       setHubItemId(null);
       setShowVerticalHubsDirectory(false);
@@ -4261,34 +4235,14 @@ function AppContent() {
           
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto lg:justify-end relative z-10 pointer-events-auto">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              {/* PWA Install Button for EFADO Super App */}
+              {/* PWA Install Button for EFADO Super App (always opens custom in-app popup) */}
               {!Capacitor.isNativePlatform() && (
-                isInstallable ? (
-                  <button
-                    type="button"
-                    onClick={handleInstallClick}
-                    className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase cursor-pointer shrink-0"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>Install App</span>
-                  </button>
-                ) : isIOS ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowIosInstallGuide(true)}
-                    className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 text-white rounded-xl text-[9px] sm:text-[10px] font-black tracking-widest hover:brightness-110 transition-all shadow-xl border border-emerald-400/20 uppercase cursor-pointer shrink-0"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>Install App</span>
-                  </button>
-                ) : (
-                  <HubPwaInstallButton
-                    hubId="super-app"
-                    compact
-                    labelOverride="Install App"
-                    className="relative z-10 pointer-events-auto min-h-[36px] text-[9px] sm:text-[10px] tracking-widest uppercase"
-                  />
-                )
+                <HubPwaInstallButton
+                  hubId="super-app"
+                  compact
+                  labelOverride="Install App"
+                  className="relative z-10 pointer-events-auto min-h-[36px] text-[9px] sm:text-[10px] tracking-widest uppercase"
+                />
               )}
 
               <button
@@ -4532,11 +4486,11 @@ function AppContent() {
           <button 
             onClick={() => {
               const shareUrl = window.location.href;
-              const text = "Join EFADO Hubs - The ultimate marketplace, gist, and global partner network! 🚀";
+              const text = "Join EFADO Super App - The ultimate marketplace, gist, and global partner network! 🚀";
               if (navigator.share) {
                 navigator.share({ 
-                  title: 'EFADO Hubs | Global Affiliate Network', 
-                  text: "Monetize your influence or hook-up your organization to the world's most lucrative hub ecosystem!", 
+                  title: 'EFADO Super App | One App For Everything', 
+                  text: "Monetize your influence or connect to the all-in-one EFADO Super App ecosystem!", 
                   url: shareUrl 
                 });
               } else {
@@ -5500,13 +5454,6 @@ function AppContent() {
               <AboutCeoModal 
                 isOpen={showAboutCeo}
                 onClose={() => setShowAboutCeo(false)}
-              />
-
-              <IosInstallGuideModal 
-                isOpen={showIosInstallGuide}
-                onClose={() => setShowIosInstallGuide(false)}
-                appName="EFADO Super App"
-                iconUrl="/efado_super_app_192.png"
               />
             </AnimatePresence>
 
