@@ -17,6 +17,7 @@ interface BettingConsoleProps {
   userBalance: number;
   isAutoBetActive: boolean;
   onToggleAutoBet: () => void;
+  isLaunching?: boolean;
 }
 
 export const BettingConsole: React.FC<BettingConsoleProps> = ({
@@ -33,6 +34,7 @@ export const BettingConsole: React.FC<BettingConsoleProps> = ({
   userBalance,
   isAutoBetActive,
   onToggleAutoBet,
+  isLaunching = false,
 }) => {
   const isDiving = gameState === 'diving' || gameState === 'flying';
   const isCrashed = gameState === 'crashed';
@@ -272,18 +274,20 @@ export const BettingConsole: React.FC<BettingConsoleProps> = ({
 
                   {/* START DIVE BUTTON (Per User Directive: Game starts upon user's stake and start button) */}
                   <button
+                    disabled={isLaunching}
                     onClick={onStartDive}
-                    className="w-full py-5 bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-black rounded-2xl shadow-[0_10px_30px_rgba(6,182,212,0.4)] transform active:scale-95 transition-all flex items-center justify-center gap-2 uppercase tracking-[0.2em] text-sm animate-pulse"
+                    className="w-full py-5 bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 disabled:opacity-60 text-white font-black rounded-2xl shadow-[0_10px_30px_rgba(6,182,212,0.4)] transform active:scale-95 transition-all flex items-center justify-center gap-2 uppercase tracking-[0.2em] text-sm animate-pulse"
                   >
                     <Play className="w-5 h-5 fill-current" />
-                    <span>LAUNCH DIVE</span>
+                    <span>{isLaunching ? 'LAUNCHING...' : 'LAUNCH DIVE'}</span>
                   </button>
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
                   <button
+                    disabled={isLaunching}
                     onClick={() => onPlaceBet(consoleId)}
-                    className="w-full py-5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-2xl shadow-[0_10px_30px_rgba(16,185,129,0.3)] transform active:scale-95 transition-all flex flex-col items-center justify-center gap-1 uppercase tracking-widest text-xs"
+                    className="w-full py-5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black rounded-2xl shadow-[0_10px_30px_rgba(16,185,129,0.3)] transform active:scale-95 transition-all flex flex-col items-center justify-center gap-1 uppercase tracking-widest text-xs"
                   >
                     <div className="flex items-center gap-2">
                       <Flame className="w-4 h-4 text-emerald-300" />
@@ -296,11 +300,12 @@ export const BettingConsole: React.FC<BettingConsoleProps> = ({
 
                   {hasPlacedAnyBet && (
                     <button
+                      disabled={isLaunching}
                       onClick={onStartDive}
-                      className="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-black rounded-xl text-xs uppercase tracking-widest shadow-md transition-all flex items-center justify-center gap-1.5"
+                      className="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 disabled:opacity-60 text-white font-black rounded-xl text-xs uppercase tracking-widest shadow-md transition-all flex items-center justify-center gap-1.5"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>START DIVE NOW</span>
+                      <span>{isLaunching ? 'LAUNCHING...' : 'START DIVE NOW'}</span>
                     </button>
                   )}
                 </div>

@@ -49,6 +49,10 @@ const CURRENCY_SYMBOLS: Record<DeepSeaCurrency, string> = {
 
 const DSJ_GROWTH_RATE = 0.14;
 
+// Strict single-session ownership guard to guarantee no two DeepSeaJetGame mounts ever overlap
+let activeDeepSeaSessionId: number | null = null;
+let nextDeepSeaSessionSeq = 1;
+
 const INITIAL_HISTORY: DeepSeaRoundOutcome[] = [
   { roundId: 'dsj-88912', crashMultiplier: 2.14, serverSeed: '38aef71c90...02', clientSeed: 'pilot_token_88', nonce: 110, hash: 'f8102a...e901', timestamp: Date.now() - 60000 },
   { roundId: 'dsj-88911', crashMultiplier: 1.45, serverSeed: '12ba9c8301...54', clientSeed: 'pilot_token_88', nonce: 109, hash: 'a7182e...7891', timestamp: Date.now() - 120000 },
@@ -72,6 +76,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const [history, setHistory] = useState<DeepSeaRoundOutcome[]>(INITIAL_HISTORY);
   const [currentRoundId, setCurrentRoundId] = useState<string>(`dsj-${Date.now()}`);
   const [roundNotice, setRoundNotice] = useState<string | null>(null);
+  const [isLaunching, setIsLaunching] = useState<boolean>(false);
 
   // Currency & Wallets (NGN default)
   const [activeCurrency, setActiveCurrency] = useState<DeepSeaCurrency>('NGN');
@@ -168,11 +173,20 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const currentNonceRef = useRef(currentNonce);
   currentNonceRef.current = currentNonce;
 
-  // Animation, Server Sync & Guard Handles
+  // Animation, Server Sync & Single-Instance Guard Handles
+  const sessionIdRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(false);
+  const roundSeqRef = useRef<number>(0);
+  const roundSlotTokenRef = useRef<string>('');
   const gameLoopRef = useRef<number | null>(null);
-  const countdownIntervalRef = useRef<any>(null);
-  const statePollIntervalRef = useRef<any>(null);
-  const instantPollTimeoutRef = useRef<any>(null);
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const statePollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const instantPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const crashResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoPollTimeoutsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const launchAbortRef = useRef<AbortController | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
   const countdownTargetTimeRef = useRef<number>(0);
   const serverStartTimeRef = useRef<number>(0);
   const serverSkewMsRef = useRef<number>(0);
@@ -180,14 +194,72 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const isLaunchingRef = useRef<boolean>(false);
   const cashingOutRef = useRef<Set<number>>(new Set());
   const autoSyncTriggeredRef = useRef<Set<number>>(new Set());
+  const lastPressureAlertIntRef = useRef<number>(0);
   const roundPracticeModeRef = useRef<boolean>(false);
 
-  const showTempNotice = useCallback((msg: string) => {
-    setRoundNotice(msg);
-    setTimeout(() => {
-      setRoundNotice((cur) => (cur === msg ? null : cur));
-    }, 4500);
+  const isSessionActive = useCallback(() => {
+    return (
+      isMountedRef.current &&
+      sessionIdRef.current > 0 &&
+      activeDeepSeaSessionId === sessionIdRef.current
+    );
   }, []);
+
+  const cleanupAllGameActivity = useCallback((stopAudioMode: 'engine' | 'all' | 'none' = 'engine') => {
+    if (gameLoopRef.current !== null) {
+      cancelAnimationFrame(gameLoopRef.current);
+      gameLoopRef.current = null;
+    }
+    if (countdownIntervalRef.current !== null) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+    if (statePollIntervalRef.current !== null) {
+      clearInterval(statePollIntervalRef.current);
+      statePollIntervalRef.current = null;
+    }
+    if (instantPollTimeoutRef.current !== null) {
+      clearTimeout(instantPollTimeoutRef.current);
+      instantPollTimeoutRef.current = null;
+    }
+    if (crashResetTimeoutRef.current !== null) {
+      clearTimeout(crashResetTimeoutRef.current);
+      crashResetTimeoutRef.current = null;
+    }
+    for (const tid of autoPollTimeoutsRef.current) {
+      clearTimeout(tid);
+    }
+    autoPollTimeoutsRef.current.clear();
+
+    if (launchAbortRef.current) {
+      launchAbortRef.current.abort();
+      launchAbortRef.current = null;
+    }
+    if (pollAbortRef.current) {
+      pollAbortRef.current.abort();
+      pollAbortRef.current = null;
+    }
+
+    if (stopAudioMode === 'all') {
+      soundManager.stopAllSounds();
+    } else if (stopAudioMode === 'engine') {
+      soundManager.stopEngineSound(true);
+    }
+  }, []);
+
+  const showTempNotice = useCallback((msg: string) => {
+    if (!isSessionActive()) return;
+    setRoundNotice(msg);
+    if (noticeTimeoutRef.current !== null) {
+      clearTimeout(noticeTimeoutRef.current);
+    }
+    noticeTimeoutRef.current = setTimeout(() => {
+      noticeTimeoutRef.current = null;
+      if (isSessionActive()) {
+        setRoundNotice((cur) => (cur === msg ? null : cur));
+      }
+    }, 4500);
+  }, [isSessionActive]);
 
   const getBearerHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const currentUser = auth.currentUser;
@@ -316,20 +388,11 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   // CRASH HANDLER (In Real Mode, only called after server confirms crash + reveals serverSeed!)
   const crashGame = useCallback(
     (finalCrash: number, revealedServerSeed?: string, revealedSeedHash?: string) => {
+      if (!isSessionActive()) return;
       if (gameStateRef.current === 'crashed') return;
 
-      if (gameLoopRef.current) {
-        cancelAnimationFrame(gameLoopRef.current);
-        gameLoopRef.current = null;
-      }
-      if (statePollIntervalRef.current) {
-        clearInterval(statePollIntervalRef.current);
-        statePollIntervalRef.current = null;
-      }
-      if (instantPollTimeoutRef.current) {
-        clearTimeout(instantPollTimeoutRef.current);
-        instantPollTimeoutRef.current = null;
-      }
+      const crashedSeq = ++roundSeqRef.current;
+      cleanupAllGameActivity('none');
 
       const effectiveCrash = Number(Math.max(1.0, finalCrash).toFixed(2));
       setCrashMultiplier(effectiveCrash);
@@ -337,8 +400,9 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       multiplierRef.current = effectiveCrash;
       setGameState('crashed');
       gameStateRef.current = 'crashed';
+      isLaunchingRef.current = false;
+      setIsLaunching(false);
 
-      soundManager.stopEngineSound();
       soundManager.playImplosionCrash();
 
       // Mark un-cashed bets as crashed
@@ -364,12 +428,14 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       setHistory((prev) => [roundOutcome, ...prev.slice(0, 25)]);
       setCurrentNonce((prev) => prev + 1);
 
-      // After 3 seconds, start the next 5-second Betting Phase
-      setTimeout(() => {
+      // After 3 seconds, start the next 5-second Betting Phase (tracked & guarded against stale unmount/round)
+      crashResetTimeoutRef.current = setTimeout(() => {
+        crashResetTimeoutRef.current = null;
+        if (!isSessionActive() || roundSeqRef.current !== crashedSeq) return;
         startBettingPhaseRef.current();
       }, 3000);
     },
-    []
+    [cleanupAllGameActivity, isSessionActive]
   );
 
   // Cashout Implementation: Server-Authoritative for Real Stakes, Local for Practice Demo
@@ -446,23 +512,32 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
 
   // Sync round state from server in Real mode (auto-cashouts & server-decided crash reveal)
   const syncRealRoundFromServer = useCallback(async () => {
-    if (roundPracticeModeRef.current) return;
+    if (!isSessionActive() || roundPracticeModeRef.current) return;
     if (gameStateRef.current !== 'diving' && gameStateRef.current !== 'flying') return;
 
     const roundId = currentRoundIdRef.current;
+    const expectedSeq = roundSeqRef.current;
     if (!roundId) return;
 
     try {
       const headers = await getBearerHeaders();
+      if (!isSessionActive() || roundSeqRef.current !== expectedSeq || currentRoundIdRef.current !== roundId) return;
       if (!headers.Authorization) return;
+
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+      }
+      const abortCtrl = new AbortController();
+      pollAbortRef.current = abortCtrl;
 
       const resp = await fetch(
         getBackendUrl(`/api/game/dsj/state?roundId=${encodeURIComponent(roundId)}`),
-        { method: 'GET', headers }
+        { method: 'GET', headers, signal: abortCtrl.signal }
       );
+      if (!isSessionActive() || roundSeqRef.current !== expectedSeq) return;
       if (!resp.ok) return;
       const data = await resp.json().catch(() => null);
-      if (!data || data.roundId !== currentRoundIdRef.current) return;
+      if (!data || data.roundId !== currentRoundIdRef.current || !isSessionActive() || roundSeqRef.current !== expectedSeq) return;
 
       // Sync any server-triggered Auto-Cashout settlements
       if (data.bets) {
@@ -494,30 +569,27 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
         );
       }
     } catch {
-      // Transient polling hiccup - will retry on next tick
+      // Transient polling hiccup or abort - will retry on next tick if still active
     }
-  }, [applyCashoutVisuals, crashGame, getBearerHeaders]);
+  }, [applyCashoutVisuals, crashGame, getBearerHeaders, isSessionActive]);
 
-  // START / LAUNCH THE DIVE
+  // START / LAUNCH THE DIVE (Strictly once per betting round)
   const launchDiveNow = useCallback(async () => {
+    if (!isSessionActive()) return;
     if (isLaunchingRef.current) return;
+    if (gameStateRef.current !== 'betting' && gameStateRef.current !== 'idle') return;
+
     isLaunchingRef.current = true;
+    setIsLaunching(true);
+    const mySeq = ++roundSeqRef.current;
+    const mySlotToken = roundSlotTokenRef.current || `slot-${Date.now()}-${mySeq}`;
 
     try {
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-        countdownIntervalRef.current = null;
-      }
-      if (statePollIntervalRef.current) {
-        clearInterval(statePollIntervalRef.current);
-        statePollIntervalRef.current = null;
-      }
-      if (instantPollTimeoutRef.current) {
-        clearTimeout(instantPollTimeoutRef.current);
-        instantPollTimeoutRef.current = null;
-      }
+      // Stop any previous countdown, RAF loop, timers, and lingering audio BEFORE starting new round
+      cleanupAllGameActivity('engine');
       cashingOutRef.current.clear();
       autoSyncTriggeredRef.current.clear();
+      lastPressureAlertIntRef.current = 0;
 
       const practiceMode = isPracticeModeRef.current;
       roundPracticeModeRef.current = practiceMode;
@@ -567,6 +639,8 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       } else {
         // REAL STAKES MODE: Server decides crash point & locks stake upfront!
         const headers = await getBearerHeaders();
+        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
+
         if (!headers.Authorization) {
           showTempNotice('Please sign in to launch a real Deep Sea Jet dive.');
           setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
@@ -575,16 +649,27 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
           return;
         }
 
+        const abortCtrl = new AbortController();
+        launchAbortRef.current = abortCtrl;
+
         const startResp = await fetch(getBackendUrl('/api/game/dsj/start'), {
           method: 'POST',
           headers,
+          signal: abortCtrl.signal,
           body: JSON.stringify({
             clientSeed: currentClientSeedRef.current,
             nonce: currentNonceRef.current,
+            launchToken: mySlotToken,
             bets: placedBets,
           }),
         });
+        if (launchAbortRef.current === abortCtrl) {
+          launchAbortRef.current = null;
+        }
+        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
+
         const startData = await startResp.json().catch(() => ({}));
+        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
 
         if (!startResp.ok || !startData?.success || !startData?.roundId) {
           const errMsg = startData?.error || 'Could not start round — check your wallet balance.';
@@ -607,6 +692,8 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
         serverStartTimeRef.current = Number(startData.startTime || Date.now());
         serverSkewMsRef.current = Date.now() - Number(startData.serverTime || Date.now());
       }
+
+      if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
 
       setMultiplier(1.0);
       multiplierRef.current = 1.0;
@@ -645,7 +732,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
 
       setPilots(activePilots);
 
-      // Audio & Launch Event
+      // Audio & Launch Event (startEngineSound internally tears down any old audio first)
       soundManager.playSonarPing();
       soundManager.startEngineSound(1.0);
 
@@ -656,15 +743,21 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       // Start server polling in Real mode (immediate 180ms check + every 350ms)
       if (!practiceMode) {
         instantPollTimeoutRef.current = setTimeout(() => {
-          void syncRealRoundFromServer();
+          instantPollTimeoutRef.current = null;
+          if (isSessionActive() && roundSeqRef.current === mySeq) {
+            void syncRealRoundFromServer();
+          }
         }, 180);
         statePollIntervalRef.current = setInterval(() => {
-          void syncRealRoundFromServer();
+          if (isSessionActive() && roundSeqRef.current === mySeq) {
+            void syncRealRoundFromServer();
+          }
         }, 350);
       }
 
-      // Start 60 FPS Visual Curve Loop (driven by constant DSJ_GROWTH_RATE & server elapsed time)
+      // Start 60 FPS Visual Curve Loop (strictly bound to mySeq and active session)
       const tick = () => {
+        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
         const isCurrentFlying = gameStateRef.current === 'diving' || gameStateRef.current === 'flying';
         if (!isCurrentFlying) return;
 
@@ -688,7 +781,9 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
 
         // Sound update: pitch increases with multiplier
         soundManager.updateEngineSound(roundedVal);
-        if (roundedVal > 5.0 && Math.floor(roundedVal) % 4 === 0) {
+        const floorVal = Math.floor(roundedVal);
+        if (roundedVal > 5.0 && floorVal % 4 === 0 && floorVal > lastPressureAlertIntRef.current) {
+          lastPressureAlertIntRef.current = floorVal;
           soundManager.playPressureAlert();
         }
 
@@ -706,9 +801,13 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
             }
           } else if (!autoSyncTriggeredRef.current.has(1)) {
             autoSyncTriggeredRef.current.add(1);
-            setTimeout(() => {
-              void syncRealRoundFromServer();
+            const tid = setTimeout(() => {
+              autoPollTimeoutsRef.current.delete(tid);
+              if (isSessionActive() && roundSeqRef.current === mySeq) {
+                void syncRealRoundFromServer();
+              }
             }, 60);
+            autoPollTimeoutsRef.current.add(tid);
           }
         }
 
@@ -726,9 +825,13 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
             }
           } else if (!autoSyncTriggeredRef.current.has(2)) {
             autoSyncTriggeredRef.current.add(2);
-            setTimeout(() => {
-              void syncRealRoundFromServer();
+            const tid = setTimeout(() => {
+              autoPollTimeoutsRef.current.delete(tid);
+              if (isSessionActive() && roundSeqRef.current === mySeq) {
+                void syncRealRoundFromServer();
+              }
             }, 60);
+            autoPollTimeoutsRef.current.add(tid);
           }
         }
 
@@ -749,34 +852,34 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
           );
         }
 
-        gameLoopRef.current = requestAnimationFrame(tick);
+        if (isSessionActive() && roundSeqRef.current === mySeq) {
+          gameLoopRef.current = requestAnimationFrame(tick);
+        }
       };
 
-      if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current);
       gameLoopRef.current = requestAnimationFrame(tick);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('[DSJ Launch Error]:', err);
+      }
     } finally {
       isLaunchingRef.current = false;
+      if (isMountedRef.current) {
+        setIsLaunching(false);
+      }
     }
-  }, [activeCurrency, crashGame, getBearerHeaders, handleCashout, showTempNotice, syncRealRoundFromServer]);
+  }, [activeCurrency, cleanupAllGameActivity, crashGame, getBearerHeaders, handleCashout, isSessionActive, showTempNotice, syncRealRoundFromServer]);
 
   // START BETTING PHASE (5.0s Countdown)
   const startBettingPhase = useCallback(() => {
-    if (gameLoopRef.current) {
-      cancelAnimationFrame(gameLoopRef.current);
-      gameLoopRef.current = null;
-    }
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
-    if (statePollIntervalRef.current) {
-      clearInterval(statePollIntervalRef.current);
-      statePollIntervalRef.current = null;
-    }
-    if (instantPollTimeoutRef.current) {
-      clearTimeout(instantPollTimeoutRef.current);
-      instantPollTimeoutRef.current = null;
-    }
+    if (!isSessionActive()) return;
+
+    const bettingSeq = ++roundSeqRef.current;
+    cleanupAllGameActivity('engine');
+    roundSlotTokenRef.current = `slot-${Date.now()}-${bettingSeq}-${Math.random().toString(36).slice(2, 7)}`;
+    isLaunchingRef.current = false;
+    setIsLaunching(false);
+    lastPressureAlertIntRef.current = 0;
 
     setGameState('betting');
     gameStateRef.current = 'betting';
@@ -802,33 +905,66 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     countdownTargetTimeRef.current = Date.now() + 5000;
 
     countdownIntervalRef.current = setInterval(() => {
+      if (!isSessionActive() || roundSeqRef.current !== bettingSeq) {
+        if (countdownIntervalRef.current !== null) {
+          clearInterval(countdownIntervalRef.current);
+          countdownIntervalRef.current = null;
+        }
+        return;
+      }
+
       const remainingTime = Math.max(0, (countdownTargetTimeRef.current - Date.now()) / 1000);
       setBettingCountdown(Number(remainingTime.toFixed(1)));
 
       if (remainingTime <= 0.05) {
-        if (countdownIntervalRef.current) {
+        if (countdownIntervalRef.current !== null) {
           clearInterval(countdownIntervalRef.current);
           countdownIntervalRef.current = null;
         }
         void launchDiveNow();
       }
     }, 80);
-  }, [launchDiveNow]);
+  }, [cleanupAllGameActivity, isSessionActive, launchDiveNow]);
 
   startBettingPhaseRef.current = startBettingPhase;
 
-  // Initial mount: Start the initial 5-second Betting Phase countdown once
+  const handleCloseGame = useCallback(() => {
+    isMountedRef.current = false;
+    roundSeqRef.current += 1;
+    if (noticeTimeoutRef.current !== null) {
+      clearTimeout(noticeTimeoutRef.current);
+      noticeTimeoutRef.current = null;
+    }
+    if (activeDeepSeaSessionId === sessionIdRef.current) {
+      activeDeepSeaSessionId = null;
+    }
+    cleanupAllGameActivity('all');
+    onClose();
+  }, [cleanupAllGameActivity, onClose]);
+
+  // Initial mount: Enforce single active instance & clean up completely on unmount
   useEffect(() => {
-    startBettingPhase();
+    const myId = nextDeepSeaSessionSeq++;
+    sessionIdRef.current = myId;
+    activeDeepSeaSessionId = myId;
+    isMountedRef.current = true;
+    soundManager.stopAllSounds();
+
+    startBettingPhaseRef.current();
 
     return () => {
-      if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current);
-      if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-      if (statePollIntervalRef.current) clearInterval(statePollIntervalRef.current);
-      if (instantPollTimeoutRef.current) clearTimeout(instantPollTimeoutRef.current);
-      soundManager.stopEngineSound();
+      isMountedRef.current = false;
+      roundSeqRef.current += 1;
+      if (noticeTimeoutRef.current !== null) {
+        clearTimeout(noticeTimeoutRef.current);
+        noticeTimeoutRef.current = null;
+      }
+      if (activeDeepSeaSessionId === myId) {
+        activeDeepSeaSessionId = null;
+      }
+      cleanupAllGameActivity('all');
     };
-  }, []);
+  }, [cleanupAllGameActivity]);
 
   const hasPlacedAnyBet = bet1.status === 'placed' || bet2.status === 'placed';
   const isFlying = gameState === 'diving' || gameState === 'flying';
@@ -960,7 +1096,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
 
             {/* Close Button */}
             <button
-              onClick={onClose}
+              onClick={handleCloseGame}
               className="p-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-xl border border-rose-500/30 transition-all"
               title="Exit Deep Sea Jet"
             >
@@ -1106,14 +1242,17 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                   <div className="absolute bottom-4 left-4 right-4 z-30 flex items-center justify-center">
                     <button
                       id="onscreen-start-dive"
+                      disabled={isLaunching}
                       onClick={() => void launchDiveNow()}
-                      className="w-full sm:w-auto min-w-[280px] py-4 px-8 bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-black rounded-2xl shadow-[0_10px_35px_rgba(6,182,212,0.55)] border border-cyan-300 transform active:scale-95 transition-all flex items-center justify-center gap-3 uppercase tracking-[0.2em] text-sm animate-pulse cursor-pointer"
+                      className="w-full sm:w-auto min-w-[280px] py-4 px-8 bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 disabled:opacity-60 text-white font-black rounded-2xl shadow-[0_10px_35px_rgba(6,182,212,0.55)] border border-cyan-300 transform active:scale-95 transition-all flex items-center justify-center gap-3 uppercase tracking-[0.2em] text-sm animate-pulse cursor-pointer"
                     >
                       <Play className="w-5 h-5 fill-current text-white" />
                       <span>
-                        {currentTotalStake > 0
-                          ? `LAUNCH DIVE NOW • ${CURRENCY_SYMBOLS[activeCurrency]}${currentTotalStake.toLocaleString()} STAKE`
-                          : 'LAUNCH DIVE NOW • NO STAKE (SPECTATOR)'}
+                        {isLaunching
+                          ? 'LAUNCHING DIVE...'
+                          : currentTotalStake > 0
+                            ? `LAUNCH DIVE NOW • ${CURRENCY_SYMBOLS[activeCurrency]}${currentTotalStake.toLocaleString()} STAKE`
+                            : 'LAUNCH DIVE NOW • NO STAKE (SPECTATOR)'}
                       </span>
                     </button>
                   </div>
@@ -1136,6 +1275,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                   userBalance={currentBalance}
                   isAutoBetActive={autoBetConsole1}
                   onToggleAutoBet={() => setAutoBetConsole1(!autoBetConsole1)}
+                  isLaunching={isLaunching}
                 />
 
                 <BettingConsole
@@ -1152,6 +1292,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                   userBalance={currentBalance}
                   isAutoBetActive={autoBetConsole2}
                   onToggleAutoBet={() => setAutoBetConsole2(!autoBetConsole2)}
+                  isLaunching={isLaunching}
                 />
               </div>
             </div>

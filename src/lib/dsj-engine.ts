@@ -212,6 +212,8 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
   const clientSeed = (clientSeedRaw || `pilot_${caller.canonicalUid.slice(0, 8)}`).slice(0, 64);
   const nonceNum = Number(body?.nonce);
   const nonce = Number.isFinite(nonceNum) && nonceNum > 0 ? Math.floor(nonceNum) : Math.floor(Date.now() % 1000000);
+  const launchTokenRaw = typeof body?.launchToken === 'string' ? body.launchToken.trim() : '';
+  const launchToken = launchTokenRaw ? launchTokenRaw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
 
   const serverSeed = crypto.randomBytes(32).toString('hex');
   const serverSeedHash = crypto.createHash('sha256').update(serverSeed).digest('hex');
@@ -252,6 +254,10 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
 
     const [userSnap, pocketSnap] = await Promise.all([tx.get(userRef), tx.get(pocketRef)]);
     const userData = userSnap?.exists ? userSnap.data() || {} : {};
+    if (launchToken && userData.lastDsjLaunchToken === launchToken) {
+      throw new Error('Round already started for this launch.');
+    }
+
     const curPocket = pocketSnap?.exists
       ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
       : Number(userData.depositWallet || 0) || 0;
@@ -284,6 +290,7 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
         {
           depositWallet: newDepositBalance,
           playerWallet: newPlayerBalance,
+          ...(launchToken ? { lastDsjLaunchToken: launchToken } : {}),
           updatedAt: serverTs
         },
         { merge: true }
@@ -310,6 +317,16 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
     } else {
       newDepositBalance = curPocket;
       newPlayerBalance = curPlayer;
+      if (launchToken) {
+        tx.set(
+          userRef,
+          {
+            lastDsjLaunchToken: launchToken,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+      }
     }
 
     const roundDoc: DsjRoundRecord = {
