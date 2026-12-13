@@ -594,9 +594,67 @@ export async function getDsjRoundState(caller: VerifiedGameCaller, roundId: stri
   const cleanId = String(roundId || '').trim();
   if (!cleanId) throw new Error('roundId is required.');
 
+  const db = getServerDb();
+  const snap = await db.doc(`game_rounds/${cleanId}`).get();
+  if (!snap?.exists) {
+    throw new Error('Round not found.');
+  }
+
+  const preRound = snap.data() as DsjRoundRecord;
+  if (preRound.gameId !== 'deepSeaJet' || preRound.userId !== caller.canonicalUid) {
+    throw new Error('Unauthorized access to this round.');
+  }
+
+  const now = Date.now();
+  const hasDueAutoCashout = Object.values(preRound.bets || {}).some(
+    (b) =>
+      b.status === 'diving' &&
+      b.isAutoCashout &&
+      preRound.crashMultiplier > 1.00 &&
+      b.autoCashoutMultiplier <= preRound.crashMultiplier &&
+      typeof b.autoCashoutAtMs === 'number' &&
+      now >= b.autoCashoutAtMs
+  );
+
+  // Fast read-only path while still flying with no due auto-cashouts
+  if (preRound.status !== 'crashed' && now < preRound.crashAtMs && !hasDueAutoCashout) {
+    const serverMultiplier = computeDsjMultiplierAt(now, preRound.startTime, preRound.crashMultiplier);
+    return {
+      success: true,
+      crashed: false,
+      status: 'flying' as const,
+      roundId: preRound.roundId,
+      serverSeedHash: preRound.serverSeedHash,
+      clientSeed: preRound.clientSeed,
+      nonce: preRound.nonce,
+      startTime: preRound.startTime,
+      growthRate: preRound.growthRate || DSJ_GROWTH_RATE,
+      serverMultiplier,
+      bets: sanitizePublicBets(preRound.bets),
+      serverTime: now
+    };
+  }
+
+  if (preRound.status === 'crashed') {
+    return {
+      success: true,
+      crashed: true,
+      status: 'crashed' as const,
+      roundId: preRound.roundId,
+      crashMultiplier: preRound.crashMultiplier,
+      serverSeed: preRound.serverSeed,
+      serverSeedHash: preRound.serverSeedHash,
+      clientSeed: preRound.clientSeed,
+      nonce: preRound.nonce,
+      bets: sanitizePublicBets(preRound.bets),
+      serverTime: now
+    };
+  }
+
+  // Crash time reached or auto-cashout due: run atomic settlement transaction
   const evaluated = await syncAndEvaluateRound(caller, cleanId);
   const { round, newPlayerWallet } = evaluated;
-  const now = Date.now();
+  const settledNow = Date.now();
 
   if (round.status === 'crashed') {
     return {
@@ -611,11 +669,11 @@ export async function getDsjRoundState(caller: VerifiedGameCaller, roundId: stri
       nonce: round.nonce,
       bets: sanitizePublicBets(round.bets),
       ...(newPlayerWallet !== undefined ? { newPlayerWallet } : {}),
-      serverTime: now
+      serverTime: settledNow
     };
   }
 
-  const serverMultiplier = computeDsjMultiplierAt(now, round.startTime, round.crashMultiplier);
+  const serverMultiplier = computeDsjMultiplierAt(settledNow, round.startTime, round.crashMultiplier);
   return {
     success: true,
     crashed: false,
@@ -629,7 +687,7 @@ export async function getDsjRoundState(caller: VerifiedGameCaller, roundId: stri
     serverMultiplier,
     bets: sanitizePublicBets(round.bets),
     ...(newPlayerWallet !== undefined ? { newPlayerWallet } : {}),
-    serverTime: now
+    serverTime: settledNow
   };
 }
 

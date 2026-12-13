@@ -187,6 +187,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const autoPollTimeoutsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const launchAbortRef = useRef<AbortController | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
+  const isPollInFlightRef = useRef<boolean>(false);
   const countdownTargetTimeRef = useRef<number>(0);
   const serverStartTimeRef = useRef<number>(0);
   const serverSkewMsRef = useRef<number>(0);
@@ -239,6 +240,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       pollAbortRef.current.abort();
       pollAbortRef.current = null;
     }
+    isPollInFlightRef.current = false;
 
     if (stopAudioMode === 'all') {
       soundManager.stopAllSounds();
@@ -514,21 +516,23 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const syncRealRoundFromServer = useCallback(async () => {
     if (!isSessionActive() || roundPracticeModeRef.current) return;
     if (gameStateRef.current !== 'diving' && gameStateRef.current !== 'flying') return;
+    if (isPollInFlightRef.current) return;
 
     const roundId = currentRoundIdRef.current;
     const expectedSeq = roundSeqRef.current;
     if (!roundId) return;
 
+    isPollInFlightRef.current = true;
+    const abortCtrl = new AbortController();
+    pollAbortRef.current = abortCtrl;
+    const stallTimer = setTimeout(() => {
+      abortCtrl.abort();
+    }, 6000);
+
     try {
       const headers = await getBearerHeaders();
       if (!isSessionActive() || roundSeqRef.current !== expectedSeq || currentRoundIdRef.current !== roundId) return;
       if (!headers.Authorization) return;
-
-      if (pollAbortRef.current) {
-        pollAbortRef.current.abort();
-      }
-      const abortCtrl = new AbortController();
-      pollAbortRef.current = abortCtrl;
 
       const resp = await fetch(
         getBackendUrl(`/api/game/dsj/state?roundId=${encodeURIComponent(roundId)}`),
@@ -570,6 +574,12 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       }
     } catch {
       // Transient polling hiccup or abort - will retry on next tick if still active
+    } finally {
+      clearTimeout(stallTimer);
+      if (pollAbortRef.current === abortCtrl) {
+        pollAbortRef.current = null;
+      }
+      isPollInFlightRef.current = false;
     }
   }, [applyCashoutVisuals, crashGame, getBearerHeaders, isSessionActive]);
 
@@ -740,19 +750,19 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       setGameState('diving');
       gameStateRef.current = 'diving';
 
-      // Start server polling in Real mode (immediate 180ms check + every 350ms)
+      // Start server polling in Real mode (immediate 160ms check + every 250ms, non-overlapping)
       if (!practiceMode) {
         instantPollTimeoutRef.current = setTimeout(() => {
           instantPollTimeoutRef.current = null;
           if (isSessionActive() && roundSeqRef.current === mySeq) {
             void syncRealRoundFromServer();
           }
-        }, 180);
+        }, 160);
         statePollIntervalRef.current = setInterval(() => {
           if (isSessionActive() && roundSeqRef.current === mySeq) {
             void syncRealRoundFromServer();
           }
-        }, 350);
+        }, 250);
       }
 
       // Start 60 FPS Visual Curve Loop (strictly bound to mySeq and active session)
