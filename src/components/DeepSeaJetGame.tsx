@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { UserProfile, DeepSeaBet, DeepSeaCurrency, DeepSeaRoundOutcome, SubmarinePilot } from '../types';
 import { getBackendUrl } from '../config/backend';
+import { auth } from '../firebase';
 import { DeepSeaCanvas } from './DeepSeaCanvas';
 import { BettingConsole } from './BettingConsole';
 import { MultiplierHistoryBar } from './MultiplierHistoryBar';
@@ -23,8 +24,6 @@ import {
   Play,
   CheckCircle,
   TrendingUp,
-  Flame,
-  Timer,
   ArrowUpRight,
   ArrowDownLeft
 } from 'lucide-react';
@@ -48,6 +47,8 @@ const CURRENCY_SYMBOLS: Record<DeepSeaCurrency, string> = {
   ETH: 'Ξ',
 };
 
+const DSJ_GROWTH_RATE = 0.14;
+
 const INITIAL_HISTORY: DeepSeaRoundOutcome[] = [
   { roundId: 'dsj-88912', crashMultiplier: 2.14, serverSeed: '38aef71c90...02', clientSeed: 'pilot_token_88', nonce: 110, hash: 'f8102a...e901', timestamp: Date.now() - 60000 },
   { roundId: 'dsj-88911', crashMultiplier: 1.45, serverSeed: '12ba9c8301...54', clientSeed: 'pilot_token_88', nonce: 109, hash: 'a7182e...7891', timestamp: Date.now() - 120000 },
@@ -61,18 +62,16 @@ const INITIAL_HISTORY: DeepSeaRoundOutcome[] = [
 export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   onClose,
   user,
-  onResult,
-  onGameStart,
-  onUpdateBalance,
   onOpenWallet,
 }) => {
-  // Game Lifecycle States: 'betting' (5s countdown) -> 'flying'/'diving' -> 'crashed'
+  // Game Lifecycle States: 'betting' (5s countdown) -> 'diving'/'flying' -> 'crashed'
   const [gameState, setGameState] = useState<'betting' | 'diving' | 'flying' | 'crashed' | 'idle'>('betting');
   const [bettingCountdown, setBettingCountdown] = useState<number>(5.0);
   const [multiplier, setMultiplier] = useState<number>(1.0);
   const [crashMultiplier, setCrashMultiplier] = useState<number>(2.45);
   const [history, setHistory] = useState<DeepSeaRoundOutcome[]>(INITIAL_HISTORY);
   const [currentRoundId, setCurrentRoundId] = useState<string>(`dsj-${Date.now()}`);
+  const [roundNotice, setRoundNotice] = useState<string | null>(null);
 
   // Currency & Wallets (NGN default)
   const [activeCurrency, setActiveCurrency] = useState<DeepSeaCurrency>('NGN');
@@ -124,18 +123,11 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     { id: 'p4', callsign: 'DeepSonar', rank: 'Deep Scout', betAmount: 500, currency: 'NGN', status: 'diving' },
   ]);
 
-  // Provably Fair Cryptographic State
-  const [currentServerSeed, setCurrentServerSeed] = useState('7f9a12c8e034bd19a3b4e102f9c8d7e6');
+  // Provably Fair Cryptographic State (Server Seed Hash only while flying)
+  const [currentServerSeedHash, setCurrentServerSeedHash] = useState('7f9a12c8e034bd19a3b4e102f9c8d7e6');
   const [currentClientSeed, setCurrentClientSeed] = useState(`pilot_${user.uid.slice(0, 8)}`);
   const [currentNonce, setCurrentNonce] = useState(111);
 
-  // REFS FOR CALLBACKS & STABLE PROPS
-  const onResultRef = useRef(onResult);
-  onResultRef.current = onResult;
-  const onGameStartRef = useRef(onGameStart);
-  onGameStartRef.current = onGameStart;
-  const onUpdateBalanceRef = useRef(onUpdateBalance);
-  onUpdateBalanceRef.current = onUpdateBalance;
   const userRef = useRef(user);
   userRef.current = user;
 
@@ -146,19 +138,14 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const multiplierRef = useRef(1.0);
   multiplierRef.current = multiplier;
 
-  const accumulatedMultiplierRef = useRef(1.0);
-
-  const crashMultiplierRef = useRef(crashMultiplier);
-  crashMultiplierRef.current = crashMultiplier;
+  // Only populated in Practice Demo mode; stays 0 in Real mode until server reveals crash!
+  const practiceCrashRef = useRef(0);
 
   const bet1Ref = useRef(bet1);
   bet1Ref.current = bet1;
 
   const bet2Ref = useRef(bet2);
   bet2Ref.current = bet2;
-
-  const currentBalanceRef = useRef(currentBalance);
-  currentBalanceRef.current = currentBalance;
 
   const isPracticeModeRef = useRef(isPracticeMode);
   isPracticeModeRef.current = isPracticeMode;
@@ -172,11 +159,48 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const currentRoundIdRef = useRef(currentRoundId);
   currentRoundIdRef.current = currentRoundId;
 
-  // Animation & Timer handles
+  const currentServerSeedHashRef = useRef(currentServerSeedHash);
+  currentServerSeedHashRef.current = currentServerSeedHash;
+
+  const currentClientSeedRef = useRef(currentClientSeed);
+  currentClientSeedRef.current = currentClientSeed;
+
+  const currentNonceRef = useRef(currentNonce);
+  currentNonceRef.current = currentNonce;
+
+  // Animation, Server Sync & Guard Handles
   const gameLoopRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<any>(null);
+  const statePollIntervalRef = useRef<any>(null);
+  const instantPollTimeoutRef = useRef<any>(null);
   const countdownTargetTimeRef = useRef<number>(0);
-  const startTimeRef = useRef<number>(0);
+  const serverStartTimeRef = useRef<number>(0);
+  const serverSkewMsRef = useRef<number>(0);
+  const growthRateRef = useRef<number>(DSJ_GROWTH_RATE);
+  const isLaunchingRef = useRef<boolean>(false);
+  const cashingOutRef = useRef<Set<number>>(new Set());
+  const autoSyncTriggeredRef = useRef<Set<number>>(new Set());
+  const roundPracticeModeRef = useRef<boolean>(false);
+
+  const showTempNotice = useCallback((msg: string) => {
+    setRoundNotice(msg);
+    setTimeout(() => {
+      setRoundNotice((cur) => (cur === msg ? null : cur));
+    }, 4500);
+  }, []);
+
+  const getBearerHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const currentUser = auth.currentUser;
+    const token = currentUser ? await currentUser.getIdToken() : '';
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }, []);
 
   // Toggle Sound
   const handleToggleSound = () => {
@@ -205,68 +229,57 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     setBet2((prev) => ({ ...prev, ...updated }));
   };
 
-  // Place or Cancel Bet on Console
+  // Place or Cancel Bet on Console (staged until Dive Launches)
   const handlePlaceBet = (consoleId: 1 | 2) => {
     soundManager.playClick();
     const targetBet = consoleId === 1 ? bet1 : bet2;
     const setTargetBet = consoleId === 1 ? setBet1 : setBet2;
 
     if (targetBet.status === 'placed') {
-      // Cancel bet
       setTargetBet((prev) => ({ ...prev, status: 'idle' }));
-    } else {
-      // Auto-correct stake between MIN_STAKE (100) and MAX_STAKE (20000)
-      let correctedAmount = Math.min(20000, Math.max(100, targetBet.betAmount));
-      if (correctedAmount !== targetBet.betAmount) {
-        setTargetBet((prev) => ({ ...prev, betAmount: correctedAmount }));
-        targetBet.betAmount = correctedAmount;
-      }
+      return;
+    }
 
-      // Check balance
-      if (targetBet.betAmount > currentBalance) {
-        if (!isPracticeMode && onOpenWallet) {
-          onOpenWallet('deposit');
-        } else {
-          setShowCashier(true);
-        }
-        return;
-      }
-      setTargetBet((prev) => ({ ...prev, status: 'placed' }));
+    const correctedAmount = Math.min(20000, Math.max(100, Number(targetBet.betAmount) || 100));
+    if (correctedAmount !== targetBet.betAmount) {
+      setTargetBet((prev) => ({ ...prev, betAmount: correctedAmount }));
+    }
 
-      // Call backend /game/bet endpoint asynchronously
-      fetch(getBackendUrl('/api/game/bet'), {
-        method: 'POST',
-        mode: 'cors',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify({
-          userId: user.uid,
-          betAmount: targetBet.betAmount,
-          currency: activeCurrency,
-          consoleId,
-          isAutoCashout: targetBet.isAutoCashout,
-          autoCashoutMultiplier: targetBet.autoCashoutMultiplier,
-        }),
-      }).catch((err) => console.warn('[Game Bet API] non-fatal:', err));
+    if (correctedAmount > currentBalance) {
+      if (!isPracticeMode && onOpenWallet) {
+        onOpenWallet('deposit');
+      } else {
+        setShowCashier(true);
+      }
+      return;
+    }
+
+    setTargetBet((prev) => ({ ...prev, betAmount: correctedAmount, status: 'placed' }));
+
+    // Optional server pre-validation in Real mode (stake lock happens atomically at launch)
+    if (!isPracticeMode) {
+      void getBearerHeaders().then((headers) => {
+        if (!headers.Authorization) return;
+        return fetch(getBackendUrl('/api/game/dsj/bet'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            betAmount: correctedAmount,
+            currency: 'NGN',
+            consoleId,
+            isAutoCashout: targetBet.isAutoCashout,
+            autoCashoutMultiplier: targetBet.autoCashoutMultiplier,
+          }),
+        }).catch(() => {});
+      });
     }
   };
 
-  // Cashout Implementation (Synchronous + API)
-  const handleCashout = useCallback(
-    (consoleId: 1 | 2) => {
-      const currentVal = multiplierRef.current;
-      const targetBet = consoleId === 1 ? bet1Ref.current : bet2Ref.current;
+  // Apply server-confirmed cashout UI update
+  const applyCashoutVisuals = useCallback(
+    (consoleId: 1 | 2, cashoutMult: number, winPayout: number, betAmount: number) => {
+      const profit = Number((winPayout - betAmount).toFixed(2));
       const setTargetBet = consoleId === 1 ? setBet1 : setBet2;
-
-      const isCurrentFlying = gameStateRef.current === 'diving' || gameStateRef.current === 'flying';
-      if (!isCurrentFlying || targetBet.status !== 'placed') return;
-
-      // Max Protection: Max Win: NGN 500,000 per round
-      const rawPayout = targetBet.betAmount * currentVal;
-      const winPayout = Math.min(500000, Number(rawPayout.toFixed(2)));
-      const profit = Number((winPayout - targetBet.betAmount).toFixed(2));
 
       soundManager.playCashoutChime();
       confetti({
@@ -276,306 +289,478 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
         colors: ['#06b6d4', '#38bdf8', '#f59e0b', '#10b981'],
       });
 
-      setTargetBet((prev) => ({
-        ...prev,
-        status: 'cashed_out',
-        cashoutMultiplier: currentVal,
-        winAmount: winPayout,
-      }));
+      setTargetBet((prev) => {
+        if (prev.status === 'cashed_out') return prev;
+        return {
+          ...prev,
+          status: 'cashed_out',
+          cashoutMultiplier: cashoutMult,
+          winAmount: winPayout,
+        };
+      });
 
-      // Credit wallet
-      if (isPracticeModeRef.current) {
-        setPracticeBalance((prev) => prev + winPayout);
-      } else {
-        if (onResultRef.current) onResultRef.current(currentVal, 0, 'deepSeaJet', winPayout);
-        if (onUpdateBalanceRef.current) onUpdateBalanceRef.current();
-      }
-
-      // Update pilot in multiplayer list
       setPilots((prev) =>
         prev.map((p) =>
           p.isUser && p.id === `user-${consoleId}`
-            ? { ...p, status: 'cashed_out', cashoutMultiplier: currentVal, profit }
+            ? { ...p, status: 'cashed_out', cashoutMultiplier: cashoutMult, profit }
             : p
         )
       );
-
-      // Call backend /game/cashout API
-      fetch(getBackendUrl('/api/game/cashout'), {
-        method: 'POST',
-        mode: 'cors',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify({
-          userId: userRef.current.uid,
-          betAmount: targetBet.betAmount,
-          multiplier: currentVal,
-          consoleId,
-        }),
-      }).catch((err) => console.warn('[Game Cashout API] non-fatal:', err));
     },
     []
   );
 
-  // CRASH HANDLER
-  const crashGame = useCallback((finalCrash: number) => {
-    if (gameLoopRef.current) {
-      cancelAnimationFrame(gameLoopRef.current);
-      gameLoopRef.current = null;
-    }
+  // Forward ref to startBettingPhase for crashGame reset timer
+  const startBettingPhaseRef = useRef<() => void>(() => {});
 
-    const effectiveCrash = Math.max(finalCrash, multiplierRef.current);
-    setMultiplier(effectiveCrash);
-    multiplierRef.current = effectiveCrash;
-    setGameState('crashed');
-    gameStateRef.current = 'crashed';
+  // CRASH HANDLER (In Real Mode, only called after server confirms crash + reveals serverSeed!)
+  const crashGame = useCallback(
+    (finalCrash: number, revealedServerSeed?: string, revealedSeedHash?: string) => {
+      if (gameStateRef.current === 'crashed') return;
 
-    soundManager.stopEngineSound();
-    soundManager.playImplosionCrash();
+      if (gameLoopRef.current) {
+        cancelAnimationFrame(gameLoopRef.current);
+        gameLoopRef.current = null;
+      }
+      if (statePollIntervalRef.current) {
+        clearInterval(statePollIntervalRef.current);
+        statePollIntervalRef.current = null;
+      }
+      if (instantPollTimeoutRef.current) {
+        clearTimeout(instantPollTimeoutRef.current);
+        instantPollTimeoutRef.current = null;
+      }
 
-    // Mark un-cashed bets as crashed
-    setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'crashed' } : prev));
-    setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'crashed' } : prev));
+      const effectiveCrash = Number(Math.max(1.0, finalCrash).toFixed(2));
+      setCrashMultiplier(effectiveCrash);
+      setMultiplier(effectiveCrash);
+      multiplierRef.current = effectiveCrash;
+      setGameState('crashed');
+      gameStateRef.current = 'crashed';
 
-    // Mark un-cashed pilots as crashed
-    setPilots((prev) =>
-      prev.map((p) => (p.status === 'diving' ? { ...p, status: 'crashed' } : p))
-    );
+      soundManager.stopEngineSound();
+      soundManager.playImplosionCrash();
 
-    // Record round to history
-    const roundOutcome: DeepSeaRoundOutcome = {
-      roundId: currentRoundIdRef.current,
-      crashMultiplier: finalCrash,
-      serverSeed: currentServerSeed,
-      clientSeed: currentClientSeed,
-      nonce: currentNonce,
-      hash: `${Math.random().toString(36).slice(2, 10)}...${Math.random().toString(36).slice(2, 10)}`,
-      timestamp: Date.now(),
-    };
+      // Mark un-cashed bets as crashed
+      setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'crashed' } : prev));
+      setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'crashed' } : prev));
 
-    setHistory((prev) => [roundOutcome, ...prev.slice(0, 25)]);
-    setCurrentNonce((prev) => prev + 1);
+      // Mark un-cashed pilots as crashed
+      setPilots((prev) =>
+        prev.map((p) => (p.status === 'diving' ? { ...p, status: 'crashed' } : p))
+      );
 
-    // Notify backend /game/crash
-    fetch(getBackendUrl('/api/game/crash'), {
-      method: 'POST',
-      mode: 'cors',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
+      // Record revealed round to history
+      const roundOutcome: DeepSeaRoundOutcome = {
         roundId: currentRoundIdRef.current,
-        crashMultiplier: finalCrash,
-      }),
-    }).catch((err) => console.warn('[Game Crash API] non-fatal:', err));
+        crashMultiplier: effectiveCrash,
+        serverSeed: revealedServerSeed || currentServerSeedHashRef.current,
+        clientSeed: currentClientSeedRef.current,
+        nonce: currentNonceRef.current,
+        hash: revealedSeedHash || currentServerSeedHashRef.current,
+        timestamp: Date.now(),
+      };
 
-    // After 3 seconds, start the next 5-second Betting Phase
-    setTimeout(() => {
-      startBettingPhase();
-    }, 3000);
-  }, [currentClientSeed, currentNonce, currentServerSeed]);
+      setHistory((prev) => [roundOutcome, ...prev.slice(0, 25)]);
+      setCurrentNonce((prev) => prev + 1);
 
-  // START / LAUNCH THE DIVE (Triggered automatically by countdown timer OR manually by user click)
-  const launchDiveNow = useCallback(() => {
-    // Clear countdown if running
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
+      // After 3 seconds, start the next 5-second Betting Phase
+      setTimeout(() => {
+        startBettingPhaseRef.current();
+      }, 3000);
+    },
+    []
+  );
 
-    const b1Placed = bet1Ref.current.status === 'placed';
-    const b2Placed = bet2Ref.current.status === 'placed';
-    const totalStake = (b1Placed ? bet1Ref.current.betAmount : 0) + (b2Placed ? bet2Ref.current.betAmount : 0);
-
-    // Deduct stake if bets placed
-    if (totalStake > 0) {
-      if (isPracticeModeRef.current) {
-        setPracticeBalance((prev) => Math.max(0, prev - totalStake));
-      } else {
-        if (onGameStartRef.current) {
-          if (b1Placed) onGameStartRef.current(bet1Ref.current.betAmount, 'deepSeaJet');
-          if (b2Placed) onGameStartRef.current(bet2Ref.current.betAmount, 'deepSeaJet');
-        } else if (onResultRef.current) {
-          if (b1Placed) onResultRef.current(0, bet1Ref.current.betAmount, 'deepSeaJet', 0);
-          if (b2Placed) onResultRef.current(0, bet2Ref.current.betAmount, 'deepSeaJet', 0);
-        }
-        if (onUpdateBalanceRef.current) onUpdateBalanceRef.current();
-      }
-    }
-
-    // Crash Point Formula decided BEFORE round starts:
-    // Crash = 0.99 / (1 - random), min 1.00x, 3% House Edge / 97% RTP,
-    // rare random instant crash at start (1.00x), most rounds crash early below 2.00x.
-    const houseEdgeRoll = Math.random();
-    const random = Math.min(0.999, Math.max(0, Math.random()));
-    let rawCrash = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
-    if (rawCrash < 1.00) rawCrash = 1.00;
-    if (rawCrash > 1000.0) rawCrash = 1000.0;
-    const targetCrash = Number(rawCrash.toFixed(2));
-
-    const newRoundId = `dsj-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
-    setCurrentRoundId(newRoundId);
-    currentRoundIdRef.current = newRoundId;
-    setCrashMultiplier(targetCrash);
-    crashMultiplierRef.current = targetCrash;
-    setMultiplier(1.0);
-    multiplierRef.current = 1.0;
-    accumulatedMultiplierRef.current = 1.0;
-
-    // Background call to backend /game/start (seed/round logging only; crash point stays decided pre-round)
-    fetch(getBackendUrl('/api/game/start'), {
-      method: 'POST',
-      mode: 'cors',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
-        clientSeed: currentClientSeed,
-        nonce: currentNonce,
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data) {
-          if (data.serverSeedHash) setCurrentServerSeed(data.serverSeedHash);
-          if (data.roundId) {
-            currentRoundIdRef.current = data.roundId;
-            setCurrentRoundId(data.roundId);
-          }
-        }
-      })
-      .catch((e) => console.warn('[Game Start API] background sync:', e));
-
-    // Build active fleet pilots
-    const activePilots: SubmarinePilot[] = [
-      { id: 'p1', callsign: 'CaptainNemo', rank: 'Fleet Admiral', betAmount: Math.floor(Math.random() * 800 + 100), currency: activeCurrency, status: 'diving' },
-      { id: 'p2', callsign: 'AbyssExplorer', rank: 'Commander', betAmount: Math.floor(Math.random() * 400 + 50), currency: activeCurrency, status: 'diving' },
-      { id: 'p3', callsign: 'DeepDiver99', rank: 'Lieutenant', betAmount: Math.floor(Math.random() * 200 + 20), currency: activeCurrency, status: 'diving' },
-      { id: 'p4', callsign: 'SonarScout', rank: 'Scout', betAmount: Math.floor(Math.random() * 150 + 10), currency: activeCurrency, status: 'diving' },
-    ];
-
-    if (b1Placed) {
-      activePilots.unshift({
-        id: 'user-1',
-        callsign: userRef.current.displayName || 'You (Helm 1)',
-        rank: 'Sub Captain',
-        betAmount: bet1Ref.current.betAmount,
-        currency: activeCurrency,
-        status: 'diving',
-        isUser: true,
-      });
-    }
-
-    if (b2Placed) {
-      activePilots.unshift({
-        id: 'user-2',
-        callsign: userRef.current.displayName || 'You (Helm 2)',
-        rank: 'Sub Captain',
-        betAmount: bet2Ref.current.betAmount,
-        currency: activeCurrency,
-        status: 'diving',
-        isUser: true,
-      });
-    }
-
-    setPilots(activePilots);
-
-    // Audio & Launch Event
-    soundManager.playSonarPing();
-    soundManager.startEngineSound(1.0);
-
-    // Set Game State to 'diving' IMMEDIATELY
-    setGameState('diving');
-    gameStateRef.current = 'diving';
-
-    // Start 60 FPS Game Loop
-    startTimeRef.current = performance.now();
-    // Dynamic flight duration: instant crash on rare 1.00x round, otherwise smooth curve
-    const targetDuration =
-      targetCrash <= 1.00
-        ? 0.15
-        : Math.max(3.0, 3.0 + Math.log(Math.max(1.02, targetCrash)) * 4.5);
-
-    const tick = (now: number) => {
+  // Cashout Implementation: Server-Authoritative for Real Stakes, Local for Practice Demo
+  const handleCashout = useCallback(
+    async (consoleId: 1 | 2) => {
+      const targetBet = consoleId === 1 ? bet1Ref.current : bet2Ref.current;
       const isCurrentFlying = gameStateRef.current === 'diving' || gameStateRef.current === 'flying';
-      if (!isCurrentFlying) return;
+      if (!isCurrentFlying || targetBet.status !== 'placed') return;
+      if (cashingOutRef.current.has(consoleId)) return;
 
-      const elapsedTime = (now - startTimeRef.current) / 1000;
-      
-      // EFADO exponential multiplier curve: grows from 1.00x to targetCrash over targetDuration
-      const k = Math.log(Math.max(1.0001, crashMultiplierRef.current)) / targetDuration;
-      const calculatedMult = Math.max(1.00, Math.exp(k * Math.min(elapsedTime, targetDuration)));
-      const roundedVal = Number(calculatedMult.toFixed(2));
-
-      multiplierRef.current = roundedVal;
-      setMultiplier(roundedVal);
-
-      // Sound update: pitch increases with multiplier
-      soundManager.updateEngineSound(roundedVal);
-      if (roundedVal > 5.0 && Math.floor(roundedVal) % 4 === 0) {
-        soundManager.playPressureAlert();
-      }
-
-      // Check Auto-Cashout 1
-      const b1 = bet1Ref.current;
-      if (b1.status === 'placed' && b1.isAutoCashout && b1.autoCashoutMultiplier && roundedVal >= b1.autoCashoutMultiplier) {
-        handleCashout(1);
-      }
-
-      // Check Auto-Cashout 2
-      const b2 = bet2Ref.current;
-      if (b2.status === 'placed' && b2.isAutoCashout && b2.autoCashoutMultiplier && roundedVal >= b2.autoCashoutMultiplier) {
-        handleCashout(2);
-      }
-
-      // Random bot pilots cashout
-      if (Math.random() < 0.02) {
-        setPilots((prev) =>
-          prev.map((p) => {
-            if (!p.isUser && p.status === 'diving' && Math.random() < 0.05 * roundedVal) {
-              return {
-                ...p,
-                status: 'cashed_out',
-                cashoutMultiplier: roundedVal,
-                profit: Math.floor(p.betAmount * (roundedVal - 1)),
-              };
-            }
-            return p;
-          })
-        );
-      }
-
-      // Check for Crash / Catastrophic Hull Breach:
-      // Rare 1.00x rounds crash immediately at start; normal rounds run to targetDuration
-      if (
-        elapsedTime >= targetDuration ||
-        (crashMultiplierRef.current <= 1.00 && elapsedTime >= 0.15) ||
-        (elapsedTime >= 3.0 && roundedVal >= crashMultiplierRef.current)
-      ) {
-        crashGame(crashMultiplierRef.current);
+      // PRACTICE DEMO MODE: Local calculation only
+      if (roundPracticeModeRef.current || isPracticeModeRef.current) {
+        cashingOutRef.current.add(consoleId);
+        const currentVal = multiplierRef.current;
+        const rawPayout = targetBet.betAmount * currentVal;
+        const winPayout = Math.min(500000, Number(rawPayout.toFixed(2)));
+        setPracticeBalance((prev) => Number((prev + winPayout).toFixed(2)));
+        applyCashoutVisuals(consoleId, currentVal, winPayout, targetBet.betAmount);
+        cashingOutRef.current.delete(consoleId);
         return;
       }
 
-      gameLoopRef.current = requestAnimationFrame(tick);
-    };
+      // REAL STAKES MODE: Server computes multiplier from Server Time & credits wallet atomically
+      cashingOutRef.current.add(consoleId);
+      try {
+        const headers = await getBearerHeaders();
+        if (!headers.Authorization) {
+          showTempNotice('Please sign in again to cash out.');
+          return;
+        }
 
-    if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current);
-    gameLoopRef.current = requestAnimationFrame(tick);
-  }, [
-    activeCurrency,
-    crashGame,
-    currentClientSeed,
-    currentNonce,
-    handleCashout,
-  ]);
+        const resp = await fetch(getBackendUrl('/api/game/dsj/cashout'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            roundId: currentRoundIdRef.current,
+            consoleId,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+
+        if (data?.crashed) {
+          crashGame(
+            Number(data.crashMultiplier || multiplierRef.current),
+            data.serverSeed,
+            data.serverSeedHash
+          );
+          return;
+        }
+
+        if (resp.ok && data?.success) {
+          const serverMult = Number(data.cashoutMultiplier || data.multiplier || multiplierRef.current);
+          const serverWin = Number(data.winPayout || 0);
+          applyCashoutVisuals(consoleId, serverMult, serverWin, targetBet.betAmount);
+        } else if (data?.alreadySettled) {
+          applyCashoutVisuals(
+            consoleId,
+            Number(data.cashoutMultiplier || multiplierRef.current),
+            Number(data.winPayout || 0),
+            targetBet.betAmount
+          );
+        } else if (data?.error) {
+          showTempNotice(String(data.error));
+        }
+      } catch (err: any) {
+        console.warn('[DSJ Server Cashout Error]:', err);
+        showTempNotice('Connection hiccup checking cashout — syncing round...');
+      } finally {
+        cashingOutRef.current.delete(consoleId);
+      }
+    },
+    [applyCashoutVisuals, crashGame, getBearerHeaders, showTempNotice]
+  );
+
+  // Sync round state from server in Real mode (auto-cashouts & server-decided crash reveal)
+  const syncRealRoundFromServer = useCallback(async () => {
+    if (roundPracticeModeRef.current) return;
+    if (gameStateRef.current !== 'diving' && gameStateRef.current !== 'flying') return;
+
+    const roundId = currentRoundIdRef.current;
+    if (!roundId) return;
+
+    try {
+      const headers = await getBearerHeaders();
+      if (!headers.Authorization) return;
+
+      const resp = await fetch(
+        getBackendUrl(`/api/game/dsj/state?roundId=${encodeURIComponent(roundId)}`),
+        { method: 'GET', headers }
+      );
+      if (!resp.ok) return;
+      const data = await resp.json().catch(() => null);
+      if (!data || data.roundId !== currentRoundIdRef.current) return;
+
+      // Sync any server-triggered Auto-Cashout settlements
+      if (data.bets) {
+        const b1Server = data.bets['1'];
+        if (b1Server?.status === 'cashed_out' && bet1Ref.current.status === 'placed') {
+          applyCashoutVisuals(
+            1,
+            Number(b1Server.cashoutMultiplier || multiplierRef.current),
+            Number(b1Server.winAmount || 0),
+            Number(b1Server.betAmount || bet1Ref.current.betAmount)
+          );
+        }
+        const b2Server = data.bets['2'];
+        if (b2Server?.status === 'cashed_out' && bet2Ref.current.status === 'placed') {
+          applyCashoutVisuals(
+            2,
+            Number(b2Server.cashoutMultiplier || multiplierRef.current),
+            Number(b2Server.winAmount || 0),
+            Number(b2Server.betAmount || bet2Ref.current.betAmount)
+          );
+        }
+      }
+
+      if (data.crashed) {
+        crashGame(
+          Number(data.crashMultiplier || multiplierRef.current),
+          data.serverSeed,
+          data.serverSeedHash
+        );
+      }
+    } catch {
+      // Transient polling hiccup - will retry on next tick
+    }
+  }, [applyCashoutVisuals, crashGame, getBearerHeaders]);
+
+  // START / LAUNCH THE DIVE
+  const launchDiveNow = useCallback(async () => {
+    if (isLaunchingRef.current) return;
+    isLaunchingRef.current = true;
+
+    try {
+      if (countdownIntervalRef.current) {
+        clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = null;
+      }
+      if (statePollIntervalRef.current) {
+        clearInterval(statePollIntervalRef.current);
+        statePollIntervalRef.current = null;
+      }
+      if (instantPollTimeoutRef.current) {
+        clearTimeout(instantPollTimeoutRef.current);
+        instantPollTimeoutRef.current = null;
+      }
+      cashingOutRef.current.clear();
+      autoSyncTriggeredRef.current.clear();
+
+      const practiceMode = isPracticeModeRef.current;
+      roundPracticeModeRef.current = practiceMode;
+
+      const b1Placed = bet1Ref.current.status === 'placed';
+      const b2Placed = bet2Ref.current.status === 'placed';
+      const placedBets = [
+        ...(b1Placed
+          ? [{
+              consoleId: 1 as const,
+              betAmount: bet1Ref.current.betAmount,
+              isAutoCashout: bet1Ref.current.isAutoCashout,
+              autoCashoutMultiplier: bet1Ref.current.autoCashoutMultiplier,
+            }]
+          : []),
+        ...(b2Placed
+          ? [{
+              consoleId: 2 as const,
+              betAmount: bet2Ref.current.betAmount,
+              isAutoCashout: bet2Ref.current.isAutoCashout,
+              autoCashoutMultiplier: bet2Ref.current.autoCashoutMultiplier,
+            }]
+          : []),
+      ];
+
+      if (practiceMode) {
+        // PRACTICE DEMO MODE: Purely local simulation, never touches real wallets
+        const totalStake = placedBets.reduce((s, b) => s + b.betAmount, 0);
+        if (totalStake > 0) {
+          setPracticeBalance((prev) => Math.max(0, Number((prev - totalStake).toFixed(2))));
+        }
+
+        const houseEdgeRoll = Math.random();
+        const random = Math.min(0.999, Math.max(0, Math.random()));
+        let rawCrash = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
+        if (rawCrash < 1.00) rawCrash = 1.00;
+        if (rawCrash > 1000.0) rawCrash = 1000.0;
+        const targetCrash = Number(rawCrash.toFixed(2));
+
+        const demoRoundId = `demo-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+        setCurrentRoundId(demoRoundId);
+        currentRoundIdRef.current = demoRoundId;
+        practiceCrashRef.current = targetCrash;
+        growthRateRef.current = DSJ_GROWTH_RATE;
+        serverStartTimeRef.current = Date.now();
+        serverSkewMsRef.current = 0;
+      } else {
+        // REAL STAKES MODE: Server decides crash point & locks stake upfront!
+        const headers = await getBearerHeaders();
+        if (!headers.Authorization) {
+          showTempNotice('Please sign in to launch a real Deep Sea Jet dive.');
+          setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+          setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+          startBettingPhaseRef.current();
+          return;
+        }
+
+        const startResp = await fetch(getBackendUrl('/api/game/dsj/start'), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            clientSeed: currentClientSeedRef.current,
+            nonce: currentNonceRef.current,
+            bets: placedBets,
+          }),
+        });
+        const startData = await startResp.json().catch(() => ({}));
+
+        if (!startResp.ok || !startData?.success || !startData?.roundId) {
+          const errMsg = startData?.error || 'Could not start round — check your wallet balance.';
+          showTempNotice(errMsg);
+          setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+          setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+          startBettingPhaseRef.current();
+          return;
+        }
+
+        // Server locked stake & started round — client NEVER receives crashMultiplier!
+        setCurrentRoundId(startData.roundId);
+        currentRoundIdRef.current = startData.roundId;
+        if (startData.serverSeedHash) {
+          setCurrentServerSeedHash(startData.serverSeedHash);
+          currentServerSeedHashRef.current = startData.serverSeedHash;
+        }
+        practiceCrashRef.current = 0;
+        growthRateRef.current = Number(startData.growthRate || DSJ_GROWTH_RATE);
+        serverStartTimeRef.current = Number(startData.startTime || Date.now());
+        serverSkewMsRef.current = Date.now() - Number(startData.serverTime || Date.now());
+      }
+
+      setMultiplier(1.0);
+      multiplierRef.current = 1.0;
+
+      // Build active fleet pilots
+      const activePilots: SubmarinePilot[] = [
+        { id: 'p1', callsign: 'CaptainNemo', rank: 'Fleet Admiral', betAmount: Math.floor(Math.random() * 800 + 100), currency: activeCurrency, status: 'diving' },
+        { id: 'p2', callsign: 'AbyssExplorer', rank: 'Commander', betAmount: Math.floor(Math.random() * 400 + 50), currency: activeCurrency, status: 'diving' },
+        { id: 'p3', callsign: 'DeepDiver99', rank: 'Lieutenant', betAmount: Math.floor(Math.random() * 200 + 20), currency: activeCurrency, status: 'diving' },
+        { id: 'p4', callsign: 'SonarScout', rank: 'Scout', betAmount: Math.floor(Math.random() * 150 + 10), currency: activeCurrency, status: 'diving' },
+      ];
+
+      if (b1Placed) {
+        activePilots.unshift({
+          id: 'user-1',
+          callsign: userRef.current.displayName || 'You (Helm 1)',
+          rank: 'Sub Captain',
+          betAmount: bet1Ref.current.betAmount,
+          currency: activeCurrency,
+          status: 'diving',
+          isUser: true,
+        });
+      }
+
+      if (b2Placed) {
+        activePilots.unshift({
+          id: 'user-2',
+          callsign: userRef.current.displayName || 'You (Helm 2)',
+          rank: 'Sub Captain',
+          betAmount: bet2Ref.current.betAmount,
+          currency: activeCurrency,
+          status: 'diving',
+          isUser: true,
+        });
+      }
+
+      setPilots(activePilots);
+
+      // Audio & Launch Event
+      soundManager.playSonarPing();
+      soundManager.startEngineSound(1.0);
+
+      // Set Game State to 'diving' IMMEDIATELY
+      setGameState('diving');
+      gameStateRef.current = 'diving';
+
+      // Start server polling in Real mode (immediate 180ms check + every 350ms)
+      if (!practiceMode) {
+        instantPollTimeoutRef.current = setTimeout(() => {
+          void syncRealRoundFromServer();
+        }, 180);
+        statePollIntervalRef.current = setInterval(() => {
+          void syncRealRoundFromServer();
+        }, 350);
+      }
+
+      // Start 60 FPS Visual Curve Loop (driven by constant DSJ_GROWTH_RATE & server elapsed time)
+      const tick = () => {
+        const isCurrentFlying = gameStateRef.current === 'diving' || gameStateRef.current === 'flying';
+        if (!isCurrentFlying) return;
+
+        const serverNow = Date.now() - serverSkewMsRef.current;
+        const elapsedSec = Math.max(0, (serverNow - serverStartTimeRef.current) / 1000);
+        const calculatedMult = Math.max(1.0, Math.exp(growthRateRef.current * elapsedSec));
+        const roundedVal = Number(calculatedMult.toFixed(2));
+
+        // Practice Demo check against local target crash
+        if (roundPracticeModeRef.current) {
+          const demoCrash = practiceCrashRef.current;
+          const demoDurationSec = demoCrash <= 1.0 ? 0.15 : Math.max(0.25, Math.log(demoCrash) / growthRateRef.current);
+          if (elapsedSec >= demoDurationSec || (demoCrash > 1.0 && roundedVal >= demoCrash)) {
+            crashGame(demoCrash, 'practice-demo-seed', 'practice-demo');
+            return;
+          }
+        }
+
+        multiplierRef.current = roundedVal;
+        setMultiplier(roundedVal);
+
+        // Sound update: pitch increases with multiplier
+        soundManager.updateEngineSound(roundedVal);
+        if (roundedVal > 5.0 && Math.floor(roundedVal) % 4 === 0) {
+          soundManager.playPressureAlert();
+        }
+
+        // Check Auto-Cashout 1
+        const b1 = bet1Ref.current;
+        if (
+          b1.status === 'placed' &&
+          b1.isAutoCashout &&
+          b1.autoCashoutMultiplier &&
+          roundedVal >= b1.autoCashoutMultiplier
+        ) {
+          if (roundPracticeModeRef.current) {
+            if (!cashingOutRef.current.has(1)) {
+              void handleCashout(1);
+            }
+          } else if (!autoSyncTriggeredRef.current.has(1)) {
+            autoSyncTriggeredRef.current.add(1);
+            setTimeout(() => {
+              void syncRealRoundFromServer();
+            }, 60);
+          }
+        }
+
+        // Check Auto-Cashout 2
+        const b2 = bet2Ref.current;
+        if (
+          b2.status === 'placed' &&
+          b2.isAutoCashout &&
+          b2.autoCashoutMultiplier &&
+          roundedVal >= b2.autoCashoutMultiplier
+        ) {
+          if (roundPracticeModeRef.current) {
+            if (!cashingOutRef.current.has(2)) {
+              void handleCashout(2);
+            }
+          } else if (!autoSyncTriggeredRef.current.has(2)) {
+            autoSyncTriggeredRef.current.add(2);
+            setTimeout(() => {
+              void syncRealRoundFromServer();
+            }, 60);
+          }
+        }
+
+        // Random bot pilots cashout visually
+        if (Math.random() < 0.02) {
+          setPilots((prev) =>
+            prev.map((p) => {
+              if (!p.isUser && p.status === 'diving' && Math.random() < 0.05 * roundedVal) {
+                return {
+                  ...p,
+                  status: 'cashed_out',
+                  cashoutMultiplier: roundedVal,
+                  profit: Math.floor(p.betAmount * (roundedVal - 1)),
+                };
+              }
+              return p;
+            })
+          );
+        }
+
+        gameLoopRef.current = requestAnimationFrame(tick);
+      };
+
+      if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current);
+      gameLoopRef.current = requestAnimationFrame(tick);
+    } finally {
+      isLaunchingRef.current = false;
+    }
+  }, [activeCurrency, crashGame, getBearerHeaders, handleCashout, showTempNotice, syncRealRoundFromServer]);
 
   // START BETTING PHASE (5.0s Countdown)
   const startBettingPhase = useCallback(() => {
-    // Clear any previous loops
     if (gameLoopRef.current) {
       cancelAnimationFrame(gameLoopRef.current);
       gameLoopRef.current = null;
@@ -583,13 +768,20 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     if (countdownIntervalRef.current) {
       clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
+    }
+    if (statePollIntervalRef.current) {
+      clearInterval(statePollIntervalRef.current);
+      statePollIntervalRef.current = null;
+    }
+    if (instantPollTimeoutRef.current) {
+      clearTimeout(instantPollTimeoutRef.current);
+      instantPollTimeoutRef.current = null;
     }
 
     setGameState('betting');
     gameStateRef.current = 'betting';
     setMultiplier(1.0);
     multiplierRef.current = 1.0;
-    accumulatedMultiplierRef.current = 1.0;
 
     // Handle Auto-Bet
     setBet1((prev) => ({
@@ -618,10 +810,12 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
           clearInterval(countdownIntervalRef.current);
           countdownIntervalRef.current = null;
         }
-        launchDiveNow();
+        void launchDiveNow();
       }
     }, 80);
   }, [launchDiveNow]);
+
+  startBettingPhaseRef.current = startBettingPhase;
 
   // Initial mount: Start the initial 5-second Betting Phase countdown once
   useEffect(() => {
@@ -630,9 +824,11 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     return () => {
       if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current);
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+      if (statePollIntervalRef.current) clearInterval(statePollIntervalRef.current);
+      if (instantPollTimeoutRef.current) clearTimeout(instantPollTimeoutRef.current);
       soundManager.stopEngineSound();
     };
-  }, []); // Run once on mount - independent of parent state updates
+  }, []);
 
   const hasPlacedAnyBet = bet1.status === 'placed' || bet2.status === 'placed';
   const isFlying = gameState === 'diving' || gameState === 'flying';
@@ -788,6 +984,12 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
           />
         </div>
 
+        {roundNotice && (
+          <div className="mx-6 mt-3 px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold text-center">
+            {roundNotice}
+          </div>
+        )}
+
         {/* Main Game Interface Body */}
         <div className="p-4 sm:p-6 overflow-y-auto max-h-[calc(88vh-80px)] space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -808,7 +1010,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                       {bet1.status === 'placed' && (
                         <button
                           id="onscreen-cashout-helm-1"
-                          onClick={() => handleCashout(1)}
+                          onClick={() => void handleCashout(1)}
                           className="flex-1 py-3 sm:py-4 px-4 sm:px-5 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black rounded-2xl shadow-[0_0_35px_rgba(245,158,11,0.65)] border-2 border-amber-200 transform active:scale-95 transition-all flex items-center justify-between gap-3 group animate-pulse cursor-pointer"
                         >
                           <div className="flex items-center gap-2.5">
@@ -827,7 +1029,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                           <div className="text-right">
                             <div className="text-base sm:text-xl font-black font-mono text-slate-950 tracking-tight leading-tight">
                               {CURRENCY_SYMBOLS[activeCurrency]}
-                              {(bet1.betAmount * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {Math.min(500000, bet1.betAmount * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </div>
                             <div className="text-[10px] font-black text-slate-900/90 font-mono">
                               @ {multiplier.toFixed(2)}x
@@ -840,7 +1042,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                       {bet2.status === 'placed' && (
                         <button
                           id="onscreen-cashout-helm-2"
-                          onClick={() => handleCashout(2)}
+                          onClick={() => void handleCashout(2)}
                           className="flex-1 py-3 sm:py-4 px-4 sm:px-5 bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black rounded-2xl shadow-[0_0_35px_rgba(234,179,8,0.65)] border-2 border-yellow-100 transform active:scale-95 transition-all flex items-center justify-between gap-3 group animate-pulse cursor-pointer"
                         >
                           <div className="flex items-center gap-2.5">
@@ -859,7 +1061,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                           <div className="text-right">
                             <div className="text-base sm:text-xl font-black font-mono text-slate-950 tracking-tight leading-tight">
                               {CURRENCY_SYMBOLS[activeCurrency]}
-                              {(bet2.betAmount * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {Math.min(500000, bet2.betAmount * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </div>
                             <div className="text-[10px] font-black text-slate-900/90 font-mono">
                               @ {multiplier.toFixed(2)}x
@@ -874,15 +1076,15 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                       <button
                         id="onscreen-cashout-all"
                         onClick={() => {
-                          handleCashout(1);
-                          handleCashout(2);
+                          void handleCashout(1);
+                          void handleCashout(2);
                         }}
                         className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black rounded-xl shadow-[0_0_25px_rgba(16,185,129,0.5)] border border-emerald-200 transform active:scale-95 transition-all flex items-center justify-center gap-2 text-xs uppercase tracking-widest cursor-pointer"
                       >
                         <Sparkles className="w-4 h-4 text-slate-950" />
                         <span>
                           CASHOUT BOTH HELMS NOW ({CURRENCY_SYMBOLS[activeCurrency]}
-                          {((bet1.betAmount + bet2.betAmount) * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                          {Math.min(500000, (bet1.betAmount + bet2.betAmount) * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                         </span>
                       </button>
                     )}
@@ -904,7 +1106,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                   <div className="absolute bottom-4 left-4 right-4 z-30 flex items-center justify-center">
                     <button
                       id="onscreen-start-dive"
-                      onClick={launchDiveNow}
+                      onClick={() => void launchDiveNow()}
                       className="w-full sm:w-auto min-w-[280px] py-4 px-8 bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-black rounded-2xl shadow-[0_10px_35px_rgba(6,182,212,0.55)] border border-cyan-300 transform active:scale-95 transition-all flex items-center justify-center gap-3 uppercase tracking-[0.2em] text-sm animate-pulse cursor-pointer"
                     >
                       <Play className="w-5 h-5 fill-current text-white" />
@@ -927,8 +1129,8 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                   gameState={gameState === 'betting' ? 'idle' : gameState}
                   currentMultiplier={multiplier}
                   onPlaceBet={handlePlaceBet}
-                  onCashout={handleCashout}
-                  onStartDive={launchDiveNow}
+                  onCashout={(cid) => void handleCashout(cid)}
+                  onStartDive={() => void launchDiveNow()}
                   hasPlacedAnyBet={hasPlacedAnyBet}
                   currencySymbol={CURRENCY_SYMBOLS[activeCurrency]}
                   userBalance={currentBalance}
@@ -943,8 +1145,8 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
                   gameState={gameState === 'betting' ? 'idle' : gameState}
                   currentMultiplier={multiplier}
                   onPlaceBet={handlePlaceBet}
-                  onCashout={handleCashout}
-                  onStartDive={launchDiveNow}
+                  onCashout={(cid) => void handleCashout(cid)}
+                  onStartDive={() => void launchDiveNow()}
                   hasPlacedAnyBet={hasPlacedAnyBet}
                   currencySymbol={CURRENCY_SYMBOLS[activeCurrency]}
                   userBalance={currentBalance}
@@ -975,20 +1177,18 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
             practiceBalance={practiceBalance}
             isPracticeMode={isPracticeMode}
             onTogglePracticeMode={setIsPracticeMode}
-            onDeposit={(amount, currency) => {
+            onDeposit={(amount) => {
               if (isPracticeMode) {
                 setPracticeBalance((prev) => prev + amount);
-              } else {
-                onResult(0, -amount, 'deepSeaJet');
-                if (onUpdateBalance) onUpdateBalance();
+              } else if (onOpenWallet) {
+                onOpenWallet('deposit');
               }
             }}
-            onWithdraw={(amount, currency, address) => {
+            onWithdraw={(amount) => {
               if (isPracticeMode) {
                 setPracticeBalance((prev) => Math.max(0, prev - amount));
-              } else {
-                onResult(0, amount, 'deepSeaJet');
-                if (onUpdateBalance) onUpdateBalance();
+              } else if (onOpenWallet) {
+                onOpenWallet('withdraw');
               }
             }}
             onResetPracticeBalance={() => setPracticeBalance(1000)}
@@ -1002,7 +1202,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
           <ProvablyFairModal
             onClose={() => setShowFairness(false)}
             selectedRound={selectedRound}
-            currentServerSeed={currentServerSeed}
+            currentServerSeed={currentServerSeedHash}
             currentClientSeed={currentClientSeed}
             currentNonce={currentNonce}
           />

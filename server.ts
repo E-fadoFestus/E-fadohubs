@@ -15,6 +15,13 @@ import { GET as paystackBalanceRoute } from './src/app/api/paystack/balance/rout
 import { POST as paystackCeoCashoutRoute } from './src/app/api/paystack/ceo-cashout/route';
 import { POST as paystackWebhookRoute } from './src/app/api/webhook/paystack/route';
 import { POST as gameLedgerRoute } from './src/app/api/game/ledger/route';
+import {
+  POST_START as dsjStartRoute,
+  POST_BET as dsjBetRoute,
+  HANDLE_STATE as dsjStateRoute,
+  POST_CASHOUT as dsjCashoutRoute,
+  POST_CRASH as dsjCrashRoute,
+} from './src/app/api/game/dsj/route';
 import paymentsInitializeHandler from './api/payments/initialize';
 import paymentsVerifyHandler from './api/payments/verify';
 import paymentsBanksHandler from './api/payments/banks';
@@ -1168,140 +1175,23 @@ app.get(['/api/opay/verify/:reference', '/api/opay/status/:reference', '/api/opa
 
 
 // ==========================================
-// EFADO / DEEP SEA JET GAME ENGINE APIS
+// EFADO / DEEP SEA JET SERVER-AUTHORITATIVE ENGINE APIS
 // ==========================================
-interface ActiveGameRound {
-  roundId: string;
-  serverSeed: string;
-  serverSeedHash: string;
-  clientSeed: string;
-  nonce: number;
-  crashMultiplier: number;
-  startTime: number;
-  status: 'betting' | 'diving' | 'flying' | 'crashed';
-}
-
-let activeGameRound: ActiveGameRound | null = null;
-let currentNonceCounter = 1;
-
-function generateProvablyFairCrash(serverSeed: string, clientSeed: string, nonce: number): number {
-  const hash = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}`).digest('hex');
-  const h = parseInt(hash.slice(0, 13), 16);
-  const e = Math.pow(2, 52);
-  const random = Math.min(0.999, Math.max(0, h / e));
-
-  const hashEdge = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}:edge`).digest('hex');
-  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
-  const houseEdgeRoll = hEdge / e;
-
-  // Formula: Crash = 0.99 / (1 - random), min 1.00x, 3% House Edge / 97% RTP
-  let crashPoint = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
-  if (crashPoint < 1.00) crashPoint = 1.00;
-  if (crashPoint > 1000.0) crashPoint = 1000.0;
-  return Number(crashPoint.toFixed(2));
-}
-
-// 1. /game/start & /api/game/start - Initialize or fetch current active round
-const handleGameStart = (req: any, res: any) => {
-  const clientSeed = req.body?.clientSeed || 'efado-client-' + Math.random().toString(36).slice(2, 10);
-  const nonce = req.body?.nonce || currentNonceCounter++;
-  const serverSeed = crypto.randomBytes(32).toString('hex');
-  const serverSeedHash = crypto.createHash('sha256').update(serverSeed).digest('hex');
-  const crashMultiplier = generateProvablyFairCrash(serverSeed, clientSeed, nonce);
-
-  activeGameRound = {
-    roundId: `dsj-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
-    serverSeed,
-    serverSeedHash,
-    clientSeed,
-    nonce,
-    crashMultiplier,
-    startTime: Date.now(),
-    status: 'flying'
-  };
-
-  return res.json({
-    success: true,
-    roundId: activeGameRound.roundId,
-    serverSeedHash: activeGameRound.serverSeedHash,
-    clientSeed: activeGameRound.clientSeed,
-    nonce: activeGameRound.nonce,
-    crashMultiplier: activeGameRound.crashMultiplier,
-    startTime: activeGameRound.startTime
-  });
-};
-app.post('/game/start', handleGameStart);
-app.post('/api/game/start', handleGameStart);
-
-// 2. /game/bet & /api/game/bet - Place a bet on Console 1 or 2
-const handleGameBet = async (req: any, res: any) => {
-  let { userId, betAmount, currency, consoleId, isAutoCashout, autoCashoutMultiplier } = req.body;
-  betAmount = Number(betAmount) || 100;
-  // Enforce MIN_STAKE (100) and MAX_STAKE (20,000)
-  if (betAmount < 100) betAmount = 100;
-  if (betAmount > 20000) betAmount = 20000;
-
-  return res.json({
-    success: true,
-    betId: `bet-${Date.now()}-${consoleId || 1}`,
-    betAmount,
-    currency: currency || 'NGN',
-    consoleId: consoleId || 1,
-    status: 'placed',
-    isAutoCashout: !!isAutoCashout,
-    autoCashoutMultiplier: autoCashoutMultiplier || 2.0
-  });
-};
-app.post('/game/bet', handleGameBet);
-app.post('/api/game/bet', handleGameBet);
-
-// 3. /game/cashout & /api/game/cashout - User cashes out at multiplier
-const handleGameCashout = async (req: any, res: any) => {
-  const { userId, betAmount, multiplier, consoleId } = req.body;
-  const mult = Number(multiplier) || 1.0;
-  const stake = Math.min(20000, Math.max(100, Number(betAmount) || 100));
-  
-  // Max Protection: Max Win capped at 500,000 NGN per round
-  const rawWin = stake * mult;
-  const winPayout = Math.min(500000, Number(rawWin.toFixed(2)));
-  const profit = Number((winPayout - stake).toFixed(2));
-
-  return res.json({
-    success: true,
-    winPayout,
-    multiplier: mult,
-    profit,
-    isMaxWinCapped: rawWin > 500000,
-    status: 'cashed_out',
-    consoleId: consoleId || 1
-  });
-};
-app.post('/game/cashout', handleGameCashout);
-app.post('/api/game/cashout', handleGameCashout);
-
-// 4. /game/crash & /api/game/crash - Conclude round and reveal server seed for provably fair verification
-const handleGameCrash = (req: any, res: any) => {
-  const round = activeGameRound;
-  if (!round) {
-    return res.json({
-      success: true,
-      message: 'No active round to crash'
-    });
-  }
-  round.status = 'crashed';
-  return res.json({
-    success: true,
-    roundId: round.roundId,
-    serverSeed: round.serverSeed,
-    serverSeedHash: round.serverSeedHash,
-    clientSeed: round.clientSeed,
-    nonce: round.nonce,
-    crashMultiplier: round.crashMultiplier,
-    timestamp: Date.now()
-  });
-};
-app.post('/game/crash', handleGameCrash);
-app.post('/api/game/crash', handleGameCrash);
+app.post(['/game/start', '/api/game/start', '/api/game/dsj/start'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjStartRoute, req, res)
+);
+app.post(['/game/bet', '/api/game/bet', '/api/game/dsj/bet'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjBetRoute, req, res)
+);
+app.all(['/game/state', '/api/game/state', '/api/game/dsj/state'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjStateRoute, req, res)
+);
+app.post(['/game/cashout', '/api/game/cashout', '/api/game/dsj/cashout'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjCashoutRoute, req, res)
+);
+app.post(['/game/crash', '/api/game/crash', '/api/game/dsj/crash'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjCrashRoute, req, res)
+);
 app.post(['/api/game/ledger', '/api/game/ledger/'], (req: express.Request, res: express.Response) => handleAppRoute(gameLedgerRoute, req, res));
 
 // ============================================================================

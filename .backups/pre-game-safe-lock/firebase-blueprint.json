@@ -1,0 +1,2800 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores user wallet balances and social profile information.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique user ID." },
+        "email": { "type": "string", "format": "email", "description": "User email." },
+        "displayName": { "type": "string", "description": "Social display name." },
+        "photoURL": { "type": "string", "description": "Profile picture URL." },
+        "bio": { "type": "string", "description": "User biography." },
+        "followers": { "type": "array", "items": { "type": "string" }, "description": "List of follower UIDs." },
+        "following": { "type": "array", "items": { "type": "string" }, "description": "List of following UIDs." },
+        "playerWallet": { "type": "number", "description": "Current balance available for playing." },
+        "depositWallet": { "type": "number", "description": "Total deposited funds." },
+        "cashOutWallet": { "type": "number", "description": "Funds ready for withdrawal." },
+        "miningWallet": { "type": "number", "description": "Tokens earned through mining." },
+        "miningProgress": { 
+          "type": "object", 
+          "properties": {
+            "stage": { "type": "string" },
+            "collectedInStage": { "type": "number" }
+          }
+        },
+        "role": { "type": "string", "enum": ["player", "admin"], "description": "User role." },
+        "is_super_admin": { "type": "boolean", "description": "Super admin flat access bypass indicator." },
+        "admin_otp_phone": { "type": "string", "description": "Secret phone number for Super Admin login OTP validation." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Account creation date." }
+      },
+      "required": ["uid", "email", "playerWallet", "depositWallet", "cashOutWallet", "role"]
+    },
+    "Transaction": {
+      "title": "Wallet Transaction",
+      "description": "Records all money movements (deposit, withdrawal, hub payments).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "User who performed the transaction." },
+        "type": { "type": "string", "enum": ["deposit", "withdrawal", "game_bet", "game_win", "payment", "payout"], "description": "Type of transaction." },
+        "amount": { "type": "number", "description": "Transaction amount." },
+        "hub": { "type": "string", "description": "The hub where the transaction occurred (e.g., 'ADVERTISING', 'MINING')." },
+        "purpose": { "type": "string", "description": "Description of the transaction purpose." },
+        "status": { "type": "string", "enum": ["pending", "completed", "failed"], "description": "Current status." },
+        "reference": { "type": "string", "description": "Unique transaction reference or ID." },
+        "metadata": { "type": "object", "description": "Additional context." },
+        "timestamp": { "type": "string", "format": "date-time", "description": "When the transaction occurred." }
+      },
+      "required": ["userId", "type", "amount", "status", "timestamp", "reference"]
+    },
+    "AdminStats": {
+      "title": "Admin Statistics",
+      "description": "Tracks total house gain and admin wallet.",
+      "type": "object",
+      "properties": {
+        "adminWallet": { "type": "number", "description": "Total admin profit." },
+        "totalHouseGain": { "type": "number", "description": "Cumulative gain from game losses." },
+        "gameWallets": { 
+          "type": "object", 
+          "description": "Profit per game.",
+          "properties": {
+            "spinGame": { "type": "number" },
+            "moneyCard": { "type": "number" },
+            "tradingGame": { "type": "number" }
+          }
+        },
+        "lastUpdated": { "type": "string", "format": "date-time", "description": "Last update timestamp." }
+      },
+      "required": ["adminWallet", "totalHouseGain", "gameWallets", "lastUpdated"]
+    },
+    "Announcement": {
+      "title": "Site Announcement",
+      "description": "Global messages sent by the CEO.",
+      "type": "object",
+      "properties": {
+        "message": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["message", "timestamp", "active"]
+    },
+    "WithdrawalRequest": {
+      "title": "Withdrawal Request",
+      "description": "Pending payouts for players.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "amount": { "type": "number" },
+        "originalAmount": { "type": "number", "description": "The requested gross amount before service fees." },
+        "fee": { "type": "number", "description": "The processing fee or surcharge rate." },
+        "status": { "type": "string", "enum": ["pending", "completed", "failed"] },
+        "accountDetails": { "type": "object" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "amount", "status", "timestamp"]
+    },
+    "Vendor": {
+      "title": "Vendor Profile",
+      "description": "Stores vendor registration information.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string" },
+        "businessName": { "type": "string" },
+        "vendorType": { "type": "string", "enum": ["Individual", "Company", "Organization"] },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "country": { "type": "string" },
+        "city": { "type": "string" },
+        "address": { "type": "string" },
+        "registrationNumber": { "type": "string" },
+        "pickupMethod": { "type": "string", "enum": ["Pickup", "Delivery", "Both"] },
+        "termsAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "vendorType", "email", "phone", "country", "city", "termsAccepted"]
+    },
+    "MarketProduct": {
+      "title": "Market Product",
+      "description": "Fairly used product listing.",
+      "type": "object",
+      "properties": {
+        "vendorId": { "type": "string" },
+        "title": { "type": "string" },
+        "categoryPath": {
+          "type": "object",
+          "properties": {
+            "level1": { "type": "string" },
+            "level2": { "type": "string" },
+            "level3": { "type": "string" }
+          }
+        },
+        "condition": { "type": "string", "enum": ["New", "Like New", "Good", "Fair", "Used"] },
+        "quantity": { "type": "number" },
+        "price": { "type": "number" },
+        "currency": { "type": "string" },
+        "description": { "type": "string" },
+        "photos": { "type": "array", "items": { "type": "string" } },
+        "location": { "type": "string" },
+        "complianceConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vendorId", "title", "categoryPath", "condition", "price", "photos", "complianceConfirmed"]
+    },
+    "SocialPost": {
+      "title": "Social Post",
+      "description": "User-generated content in the Gist Hub.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "content": { "type": "string" },
+        "likes": { "type": "array", "items": { "type": "string" } },
+        "comments": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "content", "likes", "comments", "createdAt"]
+    },
+    "Reel": {
+      "title": "Video Reel",
+      "description": "Short-form video content.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "caption": { "type": "string" },
+        "likes": { "type": "array", "items": { "type": "string" } },
+        "shares": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "videoUrl", "likes", "shares", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Direct message between users.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "content": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "image", "video", "contact", "file", "sticker", "gif", "buzz"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "receiverId", "content", "type", "createdAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Paid promotional content.",
+      "type": "object",
+      "properties": {
+        "advertiserId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "budget": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["advertiserId", "title", "description", "budget", "status", "createdAt"]
+    },
+    "ServiceProvider": {
+      "title": "Service Provider",
+      "description": "Professional service provider in the Service Corps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "serviceFamily": { "type": "string" },
+        "subcategory": { "type": "string" },
+        "services": { "type": "array", "items": { "type": "string" } },
+        "location": { "type": "string" },
+        "scope": { "type": "string", "enum": ["Local", "International", "Both"] },
+        "bio": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "rating": { "type": "number" },
+        "reviewsCount": { "type": "number" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "businessName", "serviceFamily", "subcategory", "location", "scope", "bio", "contactEmail", "contactPhone"]
+    },
+    "ServiceRequest": {
+      "title": "Service Request",
+      "description": "Client request for a service in the Service Corps.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "providerId": { "type": "string" },
+        "serviceFamily": { "type": "string" },
+        "subcategory": { "type": "string" },
+        "description": { "type": "string" },
+        "location": { "type": "string" },
+        "urgency": { "type": "string", "enum": ["Low", "Medium", "High", "Emergency"] },
+        "budget": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "clientName", "serviceFamily", "subcategory", "description", "location", "urgency", "status"]
+    },
+    "CSCCGroup": {
+      "title": "CSCC Group",
+      "description": "A community saving group with a rotating payout cycle.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "contributionAmount": { "type": "number" },
+        "currency": { "type": "string" },
+        "cycleDuration": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "maxMembers": { "type": "number" },
+        "payoutOrder": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "active", "completed"] },
+        "currentCycleIndex": { "type": "number" },
+        "nextPayoutDate": { "type": "string", "format": "date-time" },
+        "rules": { "type": "string" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "name", "contributionAmount", "cycleDuration", "maxMembers", "status", "createdAt"]
+    },
+    "CSCCMembership": {
+      "title": "CSCC Membership",
+      "description": "Tracks users who have joined a CSCC group.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "userId", "status", "joinedAt"]
+    },
+    "CSCCCycle": {
+      "title": "CSCC Cycle",
+      "description": "A single round of contributions and payout.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "cycleIndex": { "type": "number" },
+        "payoutRecipientId": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "processing", "completed"] },
+        "totalContributed": { "type": "number" },
+        "payoutAmount": { "type": "number" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "endDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "cycleIndex", "payoutRecipientId", "status", "startDate"]
+    },
+    "CSCCContribution": {
+      "title": "CSCC Contribution",
+      "description": "A member's payment for a specific cycle.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "cycleId": { "type": "string" },
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "cycleId", "userId", "amount", "status", "timestamp"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Active or closed loan record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "principal": { "type": "number" },
+        "interest": { "type": "number" },
+        "fees": { "type": "number" },
+        "totalRepayment": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "tenor": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "overdue", "closed"] },
+        "nextDueDate": { "type": "string", "format": "date-time" },
+        "repaymentSchedule": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "amount", "principal", "interest", "totalRepayment", "remainingAmount", "status", "createdAt"]
+    },
+    "LoanApplication": {
+      "title": "Loan Application",
+      "description": "Request for a new loan.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "tenor": { "type": "string" },
+        "purpose": { "type": "string" },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "approved", "disbursed", "rejected"] },
+        "kycStatus": { "type": "string", "enum": ["pending", "verified", "failed"] },
+        "eligibilitySignals": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "amount", "tenor", "status", "kycStatus", "createdAt"]
+    },
+    "LoanRepayment": {
+      "title": "Loan Repayment",
+      "description": "Payment record for a loan installment.",
+      "type": "object",
+      "properties": {
+        "loanId": { "type": "string" },
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["wallet", "bank", "card"] },
+        "status": { "type": "string", "enum": ["completed", "pending", "failed"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["loanId", "userId", "amount", "method", "status", "timestamp"]
+    },
+    "LoanVendor": {
+      "title": "Loan Vendor",
+      "description": "Third-party lender on the HEPIHANDS platform.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "registrationNumber": { "type": "string" },
+        "licenseNumber": { "type": "string" },
+        "issuingAuthority": { "type": "string" },
+        "contactEmail": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "address": { "type": "string" },
+        "lendingParameters": { "type": "object" },
+        "status": { "type": "string", "enum": ["pending", "verified", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "businessName", "registrationNumber", "licenseNumber", "contactEmail", "status", "createdAt"]
+    },
+    "DomainSeller": {
+      "title": "Domain Seller",
+      "description": "A domain registrar or brand offering domains.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "integrationType": { "type": "string", "enum": ["reseller_api", "affiliate_redirect"] },
+        "commissionRate": { "type": "number" },
+        "supportedTlds": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name", "status", "integrationType", "commissionRate"]
+    },
+    "DomainCatalog": {
+      "title": "Domain Catalog",
+      "description": "Pricing and TLD info for a specific seller.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string" },
+        "tld": { "type": "string" },
+        "pricing": {
+          "type": "object",
+          "properties": {
+            "registration": { "type": "number" },
+            "renewal": { "type": "number" },
+            "transfer": { "type": "number" }
+          }
+        },
+        "lastUpdated": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerId", "tld", "pricing"]
+    },
+    "DomainOrder": {
+      "title": "Domain Order",
+      "description": "A domain purchase or registration order.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sellerId": { "type": "string" },
+        "domainName": { "type": "string" },
+        "tld": { "type": "string" },
+        "termYears": { "type": "number" },
+        "amountCharged": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "sellerAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "paid", "fulfilled", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sellerId", "domainName", "status", "createdAt"]
+    },
+    "RaffleCycle": {
+      "title": "Raffle Cycle",
+      "description": "A specific draw cycle within a Gist Hub category.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "description": "The Gist Hub category ID." },
+        "cycleNumber": { "type": "number" },
+        "status": { "type": "string", "enum": ["collecting", "revealed", "paid_out"] },
+        "collectStartAt": { "type": "string", "format": "date-time" },
+        "collectCutoffAt": { "type": "string", "format": "date-time", "description": "Deadline to qualify for the draw." },
+        "drawAt": { "type": "string", "format": "date-time", "description": "When the selection happens." },
+        "potAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "cycleNumber", "status", "collectCutoffAt", "drawAt", "potAmount", "createdAt"]
+    },
+    "RaffleCycleMember": {
+      "title": "Raffle Cycle Member",
+      "description": "Tracks eligibility and turn ordering for a member in a cycle.",
+      "type": "object",
+      "properties": {
+        "cycleId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "eligible": { "type": "boolean" },
+        "contributionAmount": { "type": "number" },
+        "contributionPaidAt": { "type": "string", "format": "date-time" },
+        "turnIndex": { "type": "integer", "description": "1..N, generated during reveal." },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cycleId", "memberId", "eligible", "addedAt"]
+    },
+    "RaffleDrawEvent": {
+      "title": "Raffle Draw Event",
+      "description": "The fairness backbone using commit-reveal logic.",
+      "type": "object",
+      "properties": {
+        "cycleId": { "type": "string" },
+        "status": { "type": "string", "enum": ["commit", "reveal", "complete"] },
+        "commitHash": { "type": "string", "description": "Hash of the server seed." },
+        "serverSeed": { "type": "string", "description": "Kept secret until reveal." },
+        "revealSeed": { "type": "string" },
+        "randomnessValue": { "type": "string", "description": "Derived from seeds." },
+        "winnerMemberId": { "type": "string" },
+        "winnerReference": { "type": "string", "description": "Public verification code." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cycleId", "status", "commitHash", "createdAt"]
+    },
+    "RaffleTurnCard": {
+      "title": "Raffle Turn Card",
+      "description": "User-facing display card for turn status.",
+      "type": "object",
+      "properties": {
+        "cycleId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "turnIndex": { "type": "number" },
+        "totalParticipants": { "type": "number" },
+        "cardNumber": { "type": "string" },
+        "displayStatus": { "type": "string", "enum": ["waiting", "eligible", "not_eligible", "winner", "not_winner"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cycleId", "memberId", "displayStatus", "updatedAt"]
+    },
+    "VendorApplication": {
+      "title": "Vendor Application",
+      "description": "Information provided by potential vendors/affiliates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "businessName": { "type": "string" },
+        "industry": { "type": "string" },
+        "description": { "type": "string" },
+        "estimatedTraffic": { "type": "string" },
+        "plan": { "type": "string", "enum": ["STARTER", "PRO", "ENTERPRISE"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "businessName", "plan", "status", "createdAt"]
+    },
+    "CSCCMessage": {
+      "title": "CSCC Message",
+      "description": "Messages sent within a CSCC group chat.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "content": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "image", "file"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "senderId", "content", "type", "createdAt"]
+    },
+    "FreelancerProfile": {
+      "title": "Freelancer Profile",
+      "description": "Professional profile for a freelancer offering services.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Links to existing user." },
+        "displayName": { "type": "string", "description": "Public name." },
+        "title": { "type": "string", "description": "Professional title." },
+        "bio": { "type": "string", "description": "Short bio." },
+        "skills": { "type": "array", "items": { "type": "string" }, "description": "List of skills." },
+        "hourlyRate": { "type": "number", "description": "Hourly rate in USD/local." },
+        "portfolioLinks": { "type": "array", "items": { "type": "string" }, "description": "URLs of past work." },
+        "rating": { "type": "number", "description": "Average review rating." },
+        "totalJobsCompleted": { "type": "number", "description": "Jobs counter." },
+        "availability": { "type": "string", "enum": ["Available", "Busy", "Not Available"] },
+        "memberSince": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "title", "bio", "skills", "hourlyRate", "rating", "totalJobsCompleted", "availability", "memberSince"]
+    },
+    "ClientProfile": {
+      "title": "Client Profile",
+      "description": "Professional profile for clients hiring freelancers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "companyName": { "type": "string" },
+        "totalJobsPosted": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "rating": { "type": "number" }
+      },
+      "required": ["userId", "totalJobsPosted", "totalSpent", "rating"]
+    },
+    "FreelanceJob": {
+      "title": "Freelance Job Listing",
+      "description": "Job posted by clients for freelancers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "budgetType": { "type": "string", "enum": ["Fixed", "Hourly"] },
+        "budgetMin": { "type": "number" },
+        "budgetMax": { "type": "number" },
+        "duration": { "type": "string" },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Completed", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clientId", "title", "description", "category", "skills", "budgetType", "budgetMin", "budgetMax", "duration", "status", "createdAt", "updatedAt"]
+    },
+    "FreelanceBid": {
+      "title": "Freelance Bid/Proposal",
+      "description": "Bid submitted by a freelancer on a job.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "jobId": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "coverLetter": { "type": "string" },
+        "bidAmount": { "type": "number" },
+        "estimatedDuration": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Rejected", "Withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "jobId", "freelancerId", "coverLetter", "bidAmount", "estimatedDuration", "status", "createdAt"]
+    },
+    "FreelanceContract": {
+      "title": "Freelance Contract",
+      "description": "Active freelance job contract between client and freelancer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "jobId": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "agreedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Completed", "Disputed", "Cancelled"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "jobId", "freelancerId", "clientId", "agreedAmount", "status", "startedAt"]
+    },
+    "FreelanceMilestone": {
+      "title": "Freelance Milestone",
+      "description": "Project milestone tracking payment & deliverable.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "contractId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Delivered", "Approved", "Paid"] },
+        "dueDate": { "type": "string" },
+        "deliverableDescription": { "type": "string" },
+        "deliverableFile": { "type": "string" }
+      },
+      "required": ["id", "contractId", "title", "amount", "status", "dueDate"]
+    },
+    "FreelanceReview": {
+      "title": "Freelance Review",
+      "description": "Reviews left after contract completion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "contractId": { "type": "string" },
+        "fromUserId": { "type": "string" },
+        "toUserId": { "type": "string" },
+        "roleOfReviewer": { "type": "string", "enum": ["Client", "Freelancer"] },
+        "rating": { "type": "number" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "contractId", "fromUserId", "toUserId", "roleOfReviewer", "rating", "comment", "createdAt"]
+    },
+    "FreelanceNotification": {
+      "title": "Freelance Notification",
+      "description": "In-app notifications for freelance marketplace actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "message": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "link": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "type", "message", "isRead", "createdAt"]
+    },
+    "ManualGamePin": {
+      "title": "Manual Game Pin",
+      "description": "Secure activation codes generated for game hubs manual payments.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_payment", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "number" }
+      },
+      "required": ["code", "userId", "userEmail", "amount", "status", "createdAt"]
+    },
+    "HelpInboxMessage": {
+      "title": "Help Inbox Message",
+      "description": "Support requests sent from EFADO Hub Guides to the CEO Help / Support Inbox.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "phone": { "type": "string" },
+        "hub": { "type": "string" },
+        "subject": {
+          "type": "string",
+          "enum": ["Payment Issue", "Game Issue", "Withdrawal", "Account", "Other"]
+        },
+        "message": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Replied", "Closed"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userName", "hub", "subject", "message", "status", "createdAt"]
+    },
+    "AdListing": {
+      "title": "AdListing",
+      "description": "Published business adverts and product-for-sale listings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "vendorId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "hub": { "type": "string" },
+        "type": { "type": "string", "enum": ["ADVERT", "SELL"] },
+        "category": { "type": "string" },
+        "groupId": { "type": "string" },
+        "customCategoryName": { "type": "string" },
+        "slug": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "sharesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "pending", "finished", "expired", "sold_out", "deleted"] }
+      }
+    },
+    "AdvertComment": {
+      "title": "AdvertComment",
+      "description": "Buyer questions and comments on adverts.",
+      "type": "object",
+      "properties": {
+        "adId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    "CustomAdvertCategory": {
+      "title": "CustomAdvertCategory",
+      "description": "Custom 'Others' categories that auto-promote when 5+ unique users submit them.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string" },
+        "name": { "type": "string" },
+        "submissionCount": { "type": "number" },
+        "promoted": { "type": "boolean" }
+      }
+    },
+    "NexusStory": {
+      "title": "NexusStory",
+      "description": "24h stories and highlights shared in EFADO Nexus Hub.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "hub": { "type": "string" },
+        "caption": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "status": { "type": "string" }
+      }
+    },
+    "NexusPage": {
+      "title": "NexusPage",
+      "description": "Public brand, ministry, or community pages in EFADO Gist World.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "bio": { "type": "string" },
+        "status": { "type": "string" }
+      }
+    },
+    "NexusMoment": {
+      "title": "NexusMoment",
+      "description": "Photo moments, highlights, close friends shares, and archives in EFADO Moments.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "caption": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "audience": { "type": "string", "enum": ["public", "close_friends", "archive"] },
+        "status": { "type": "string" }
+      }
+    },
+    "NexusAssemblyMessage": {
+      "title": "NexusAssemblyMessage",
+      "description": "Channel broadcasts, announcements, files, and polls in EFADO Assembly.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "channelId": { "type": "string" },
+        "content": { "type": "string" },
+        "msgKind": { "type": "string" },
+        "status": { "type": "string" }
+      }
+    },
+    "NexusMindProEntry": {
+      "title": "NexusMindProEntry",
+      "description": "Voice Marks and Home of Reason Faculty posts inside EFADO Mind Pro.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "section": { "type": "string" },
+        "faculty": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "status": { "type": "string" }
+      }
+    },
+    "NexusMindProSession": {
+      "title": "NexusMindProSession",
+      "description": "Mind Pro Tech focus sessions and study clarity notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "title": { "type": "string" },
+        "note": { "type": "string" },
+        "focusMinutes": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    },
+    "ModernMarketProduct": {
+      "title": "Modern Market Product",
+      "description": "Brand new, sealed, warranty-backed NGN product listed on Modern Day Market.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sellerId": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "brand": { "type": "string" },
+        "condition": { "type": "string", "enum": ["BRAND_NEW"] },
+        "price": { "type": "number" },
+        "priceKobo": { "type": "number" },
+        "stock": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SOLD", "ARCHIVED"] },
+        "warrantyMonths": { "type": "number" },
+        "photos": { "type": "array", "items": { "type": "string" } },
+        "waitlist": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sellerId", "name", "category", "condition", "price", "stock", "status"]
+    },
+    "ModernMarketOrder": {
+      "title": "Modern Market Order",
+      "description": "Escrow-protected NGN order in Modern Day Market.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderCode": { "type": "string" },
+        "buyerId": { "type": "string" },
+        "sellerIds": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string" },
+        "escrowStatus": { "type": "string", "enum": ["UNPAID", "HELD_IN_ESCROW", "RELEASED_TO_SELLER", "DISPUTED", "REFUNDED"] },
+        "deliveryMethod": { "type": "string", "enum": ["DELIVER_ADDRESS", "PICKUP_EFADO_OFFICE", "PICKUP_SELLER_STORE"] },
+        "pickupCode": { "type": "string" },
+        "grandTotal": { "type": "number" },
+        "grandTotalKobo": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderCode", "buyerId", "status", "escrowStatus", "grandTotalKobo"]
+    },
+    "LiveClassRoom": {
+      "title": "Live Class Room",
+      "description": "Per-seminar live class state including active YouTube Live link and present student count.",
+      "type": "object",
+      "properties": {
+        "seminarId": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "topic": { "type": "string", "maxLength": 200 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "youtubeLink": { "type": "string", "maxLength": 500 },
+        "presentCount": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seminarId", "topic", "teacherName", "youtubeLink", "presentCount", "updatedAt"]
+    },
+    "LiveClassParticipant": {
+      "title": "Live Class Participant",
+      "description": "Tracks students attending a live seminar class and their Mic/Video status.",
+      "type": "object",
+      "properties": {
+        "participantId": { "type": "string", "maxLength": 128 },
+        "seminarId": { "type": "string", "maxLength": 120 },
+        "seminarCode": { "type": "string", "maxLength": 64 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "micOn": { "type": "boolean" },
+        "videoOn": { "type": "boolean" },
+        "present": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantId", "seminarId", "seminarCode", "studentName", "micOn", "videoOn", "present", "updatedAt"]
+    },
+    "LiveClassMessage": {
+      "title": "Live Class Message",
+      "description": "Live Q&A chat message inside a JAMB seminar classroom.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "seminarId": { "type": "string", "maxLength": 120 },
+        "sender": { "type": "string", "maxLength": 120 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "seminarCode": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "time": { "type": "string", "maxLength": 32 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seminarId", "sender", "text", "role", "time", "createdAtMs", "createdAt"]
+    },
+    "JambSeminarPass": {
+      "title": "JAMB Seminar Pass",
+      "description": "Paid JAMB seminar pass and attendance code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "hoursToken": { "type": "string", "maxLength": 16 },
+        "timeToken": { "type": "string", "maxLength": 16 },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "paid": { "type": "boolean" },
+        "present": { "type": "boolean" },
+        "seminarTopic": { "type": "string", "maxLength": 200 },
+        "minutesPerDay": { "type": "number" },
+        "days": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 32 },
+        "lastEnteredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "paid"]
+    },
+    "ClassGroup": {
+      "title": "Class Group",
+      "description": "Automatically isolated JAMB Seminar Class Group keyed strictly by Hours + Class Time.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "hoursToken": { "type": "string", "maxLength": 16 },
+        "hoursLabel": { "type": "string", "maxLength": 32 },
+        "minutesPerDay": { "type": "number" },
+        "timeToken": { "type": "string", "enum": ["8AM", "2PM", "6PM"] },
+        "timeLabel": { "type": "string", "maxLength": 32 },
+        "memberCount": { "type": "number" },
+        "scheduleCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "classLabel"]
+    },
+    "ClassGroupMember": {
+      "title": "Class Group Member",
+      "description": "Paid student enrollment strictly bound to one Hours+Time Class Group.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "hoursToken": { "type": "string", "maxLength": 16 },
+        "minutesPerDay": { "type": "number" },
+        "timeToken": { "type": "string", "enum": ["8AM", "2PM", "6PM"] },
+        "code": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "days": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["wallet", "paystack", "other"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "groupId", "code", "userId"]
+    },
+    "ClassGroupSchedule": {
+      "title": "Class Group Schedule",
+      "description": "REACH Facilitation schedule strictly targeting one Class Group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "classLabel": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "startTime": { "type": "string", "maxLength": 32 },
+        "endTime": { "type": "string", "maxLength": 32 },
+        "topic": { "type": "string", "maxLength": 200 },
+        "meetingLink": { "type": "string", "maxLength": 500 },
+        "facilitatorName": { "type": "string", "maxLength": 120 },
+        "facilitatorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "groupId", "date", "startTime", "endTime", "topic"]
+    },
+    "ClassGroupMessage": {
+      "title": "Class Group Chat Message",
+      "description": "In-app group chat message isolated per Class Group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 64 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["student", "teacher", "system"] },
+        "type": { "type": "string", "enum": ["text", "schedule"] },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "groupId", "senderName", "text", "createdAtMs"]
+    },
+    "JambCbtPin": {
+      "title": "EFADO JAMB CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO JAMB CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "JambCbtPinStudent": {
+      "title": "EFADO JAMB CBT PIN Student",
+      "description": "Device-bound student registration under a Single or Centre JAMB CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "JambPinPricingSettings": {
+      "title": "JAMB CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre PIN tiers reflected on /buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "JambPaystackPublicConfig": {
+      "title": "JAMB CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "JambPaystackPinOrder": {
+      "title": "JAMB CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "JambPhonePinIndex": {
+      "title": "JAMB Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "JambVendor": {
+      "title": "JAMB CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from jamb_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "JambBlockedDevice": {
+      "title": "JAMB CBT Blocked Device",
+      "description": "Devices blocked by Admin to prevent cheating across Step 2 PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "WaecCbtPin": {
+      "title": "EFADO WAEC CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO WAEC CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "WaecCbtPinStudent": {
+      "title": "EFADO WAEC CBT PIN Student",
+      "description": "Device-bound student registration under a Single or Centre WAEC CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "WaecPinPricingSettings": {
+      "title": "WAEC CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre WAEC PIN tiers reflected on /waec/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "WaecPaystackPublicConfig": {
+      "title": "WAEC CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by WAEC Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "WaecPaystackPinOrder": {
+      "title": "WAEC CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 WAEC PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "WaecPhonePinIndex": {
+      "title": "WAEC Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to WAEC Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "WaecVendor": {
+      "title": "WAEC CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from waec_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "WaecBlockedDevice": {
+      "title": "WAEC CBT Blocked Device",
+      "description": "Devices blocked by WAEC Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "WaecExamResult": {
+      "title": "WAEC CBT Exam Result",
+      "description": "Candidate WASSCE CBT practice or mock score and A1-F9 grade breakdown.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "examType": { "type": "string", "enum": ["WAEC"] },
+        "mode": { "type": "string", "enum": ["practice", "likely_repeated", "master"] },
+        "totalScore": { "type": "number" },
+        "averagePercentage": { "type": "number" },
+        "waecGrade": { "type": "string", "maxLength": 4 },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "subjectScores": { "type": "object" }
+      },
+      "required": ["id", "userId", "examType", "mode", "totalScore", "correctCount", "totalQuestions", "date", "subjectScores"]
+    },
+    "NecoCbtPin": {
+      "title": "EFADO NECO CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO NECO CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "NecoCbtPinStudent": {
+      "title": "EFADO NECO CBT PIN Student",
+      "description": "Device-bound student registration under a Single or Centre NECO CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 20 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "NecoPinPricingSettings": {
+      "title": "NECO CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre NECO PIN tiers reflected on /neco/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "NecoPaystackPublicConfig": {
+      "title": "NECO CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by NECO Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "NecoPaystackPinOrder": {
+      "title": "NECO CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 NECO PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 20 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "NecoPhonePinIndex": {
+      "title": "NECO Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to NECO Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "NecoVendor": {
+      "title": "NECO CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from neco_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "NecoBlockedDevice": {
+      "title": "NECO CBT Blocked Device",
+      "description": "Devices blocked by NECO Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 20 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "NecoExamResult": {
+      "title": "NECO CBT Exam Result",
+      "description": "Candidate NECO SSCE CBT practice or mock score and A1-F9 grade breakdown.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "examType": { "type": "string", "enum": ["NECO"] },
+        "mode": { "type": "string", "enum": ["practice", "likely_repeated", "master"] },
+        "totalScore": { "type": "number" },
+        "averagePercentage": { "type": "number" },
+        "necoGrade": { "type": "string", "maxLength": 4 },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "subjectScores": { "type": "object" }
+      },
+      "required": ["id", "userId", "examType", "mode", "totalScore", "correctCount", "totalQuestions", "date", "subjectScores"]
+    },
+    "PostUtmeCbtPin": {
+      "title": "EFADO Post-UTME CBT PIN",
+      "description": "Online-verified Single, Bundle, or Centre activation PIN for EFADO Post-UTME CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 20, "maxLength": 26 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 26 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "subSector": { "type": ["string", "null"], "enum": ["POSTUTME_UNI", "POSTUTME_POLY", null] },
+        "isUsed": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "PostUtmeCbtPinStudent": {
+      "title": "EFADO Post-UTME CBT PIN Student",
+      "description": "Device-bound aspirant registration under a Single or Centre Post-UTME CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 20, "maxLength": 26 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "PostUtmePinPricingSettings": {
+      "title": "Post-UTME CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single, Bundle, and Centre Post-UTME PIN tiers reflected on /post-utme/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "PostUtmePaystackPublicConfig": {
+      "title": "Post-UTME CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by Post-UTME Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "PostUtmePaystackPinOrder": {
+      "title": "Post-UTME CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 Post-UTME PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 26 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "PostUtmePhonePinIndex": {
+      "title": "Post-UTME Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to Post-UTME Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "PostUtmeVendor": {
+      "title": "Post-UTME CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from post_utme_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "PostUtmeBlockedDevice": {
+      "title": "Post-UTME CBT Blocked Device",
+      "description": "Devices blocked by Post-UTME Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 26 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "PostUtmeExamResult": {
+      "title": "Post-UTME CBT Exam Result",
+      "description": "Candidate Post-UTME screening CBT practice score per selected institution and course.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "examType": { "type": "string", "enum": ["POST_UTME"] },
+        "schoolId": { "type": "string", "maxLength": 64 },
+        "schoolShortName": { "type": "string", "maxLength": 64 },
+        "schoolFullName": { "type": "string", "maxLength": 160 },
+        "courseId": { "type": "string", "maxLength": 80 },
+        "courseName": { "type": "string", "maxLength": 160 },
+        "scorePercent": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "jambScoreInput": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "usedFreeTrial": { "type": "boolean" }
+      },
+      "required": ["id", "userId", "examType", "schoolId", "schoolShortName", "schoolFullName", "courseId", "courseName", "scorePercent", "correctCount", "totalQuestions", "date"]
+    },
+    "JobCbtPin": {
+      "title": "EFADO Job Interview CBT PIN",
+      "description": "Online-verified Single or Centre activation PIN for EFADO Job Interview & CBT.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 19, "maxLength": 29 },
+        "pinCode": { "type": "string", "minLength": 19, "maxLength": 29 },
+        "sector": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POSTUTME", "JOB"] },
+        "isUsed": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "EXPIRED", "BLOCKED"] },
+        "deviceId": { "type": ["string", "null"] },
+        "activatedByName": { "type": ["string", "null"] },
+        "activatedByPhoneMasked": { "type": ["string", "null"] },
+        "activatedAt": { "type": ["string", "null"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["ADMIN", "PAYSTACK", "FLUTTERWAVE", "VOUCHER", "BANK_TRANSFER"] },
+        "paymentStatus": { "type": "string", "enum": ["ADMIN_BATCH", "PAID", "UNPAID"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "paystackReference": { "type": ["string", "null"], "maxLength": 64 },
+        "flutterwaveReference": { "type": ["string", "null"], "maxLength": 64 },
+        "voucherCode": { "type": ["string", "null"], "maxLength": 32 },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "batchId": { "type": ["string", "null"], "maxLength": 64 },
+        "batchName": { "type": ["string", "null"], "maxLength": 80 },
+        "buyerName": { "type": ["string", "null"], "maxLength": 120 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "buyerEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "buyerPhoneNormalized": { "type": ["string", "null"], "maxLength": 40 },
+        "buyerPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 },
+        "vendorId": { "type": ["string", "null"], "maxLength": 64 },
+        "vendorName": { "type": ["string", "null"], "maxLength": 120 },
+        "assignedAt": { "type": ["string", "null"], "maxLength": 64 }
+      },
+      "required": ["pin", "type", "priceNgn", "durationDays", "durationLabel", "maxStudents", "usedCount", "status", "createdAt", "createdByEmail"]
+    },
+    "JobCbtPinStudent": {
+      "title": "EFADO Job Interview CBT PIN Candidate",
+      "description": "Device-bound candidate registration under a Single or Centre Job Interview CBT PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "pinCode": { "type": "string", "minLength": 19, "maxLength": 29 },
+        "pinType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "slotNumber": { "type": "number" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "blocked": { "type": "boolean" },
+        "blockedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["id", "pinCode", "pinType", "studentName", "studentPhoneMasked", "deviceId", "slotNumber", "activatedAt", "expiresAt"]
+    },
+    "JobPinPricingSettings": {
+      "title": "Job Interview CBT PIN Pricing Settings",
+      "description": "Admin-configurable prices for Single and Centre Job Interview PIN tiers reflected on /job-cbt/buy-pin.",
+      "type": "object",
+      "properties": {
+        "single": { "type": "object" },
+        "centre": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["single", "centre", "updatedAt", "updatedByEmail"]
+    },
+    "JobPaystackPublicConfig": {
+      "title": "Job Interview CBT Paystack Public Config",
+      "description": "Non-secret Paystack public checkout key metadata configured by Job CBT Admin.",
+      "type": "object",
+      "properties": {
+        "publicKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["publicKey", "updatedAt", "updatedByEmail"]
+    },
+    "JobPaystackPinOrder": {
+      "title": "Job Interview CBT Paystack PIN Order",
+      "description": "Tracks Paystack payment references and guarantees 1 Payment = 1 Job Interview PIN issuance.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "pin": { "type": ["string", "null"], "maxLength": 29 },
+        "type": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageId": { "type": "string", "maxLength": 32 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "paymentMethod": { "type": ["string", "null"], "maxLength": 40 },
+        "failureReason": { "type": ["string", "null"], "maxLength": 240 },
+        "webhookDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "type", "packageId", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "JobPhonePinIndex": {
+      "title": "Job Interview Phone PIN Index",
+      "description": "Salted SHA-256 phone hash index mapping buyer phone to Job Interview Paystack order references without exposing PII.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "references": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "references", "updatedAt"]
+    },
+    "JobVendor": {
+      "title": "Job Interview CBT PIN Vendor",
+      "description": "Authorized vendor receiving UNUSED PINs from job_cbt_pins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "vendorName", "phone", "location", "accessCode", "createdAt", "updatedAt", "createdByEmail"]
+    },
+    "JobBlockedDevice": {
+      "title": "Job Interview CBT Blocked Device",
+      "description": "Devices blocked by Job CBT Admin to prevent misuse across PIN activation.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "pinCode": { "type": ["string", "null"], "maxLength": 29 },
+        "studentName": { "type": ["string", "null"], "maxLength": 120 },
+        "reason": { "type": ["string", "null"], "maxLength": 240 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "blockedByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["deviceId", "blockedAt", "blockedByEmail"]
+    },
+    "Voucher": {
+      "title": "Store Scratch Card Voucher",
+      "description": "Single-use printed/PDF/CSV store voucher PIN (EFADO-<SECTOR>-XXXX-XXXX or E-FADO-<EXAM>-XXXX-XXXX) valid once for its specific CBT sector.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 32 },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
+        "sector": { "type": ["string", "null"], "enum": ["JAMB", "POSTUTME_UNI", "POSTUTME_POLY", "POSTUTME", "WAEC", "NECO", "JOB", null] },
+        "subSector": { "type": ["string", "null"], "enum": ["POSTUTME_UNI", "POSTUTME_POLY", null] },
+        "voucherType": { "type": ["string", "null"], "maxLength": 24 },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "batchId": { "type": "string", "maxLength": 64 },
+        "batchName": { "type": "string", "maxLength": 80 },
+        "agentName": { "type": "string", "maxLength": 120 },
+        "commissionPerPinNgn": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "USED", "EXPIRED", "BLOCKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "usedAt": { "type": ["string", "null"] },
+        "usedByName": { "type": ["string", "null"], "maxLength": 120 },
+        "usedByPhone": { "type": ["string", "null"], "maxLength": 40 },
+        "usedByPhoneMasked": { "type": ["string", "null"], "maxLength": 40 },
+        "usedDeviceId": { "type": ["string", "null"], "maxLength": 128 },
+        "issuedPin": { "type": ["string", "null"], "maxLength": 32 },
+        "expiresAt": { "type": ["string", "null"] },
+        "blockedAt": { "type": ["string", "null"] },
+        "blockedReason": { "type": ["string", "null"], "maxLength": 240 }
+      },
+      "required": ["code", "exam", "priceNgn", "durationDays", "durationLabel", "batchId", "batchName", "agentName", "commissionPerPinNgn", "status", "createdAt", "createdByEmail"]
+    },
+    "PendingPayment": {
+      "title": "Pending Bank Transfer Payment",
+      "description": "Student Access Bank transfer submission awaiting Boss Admin Approve/Reject decision and PIN delivery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
+        "packageId": { "type": "string", "maxLength": 48 },
+        "packageType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "packageLabel": { "type": "string", "maxLength": 120 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "maxStudents": { "type": "number" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhone": { "type": "string", "maxLength": 40 },
+        "studentPhoneMasked": { "type": "string", "maxLength": 40 },
+        "studentEmail": { "type": "string", "maxLength": 160 },
+        "studentUid": { "type": ["string", "null"], "maxLength": 128 },
+        "proofNote": { "type": "string", "maxLength": 400 },
+        "transferReference": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "issuedPin": { "type": ["string", "null"], "maxLength": 32 },
+        "reviewedByEmail": { "type": ["string", "null"], "maxLength": 160 },
+        "reviewedAt": { "type": ["string", "null"] },
+        "rejectionReason": { "type": ["string", "null"], "maxLength": 240 },
+        "nexusDelivered": { "type": "boolean" },
+        "emailDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "exam", "packageId", "packageType", "packageLabel", "amountNgn", "durationDays", "maxStudents", "studentName", "studentPhone", "studentPhoneMasked", "proofNote", "transferReference", "status", "createdAt", "updatedAt"]
+    },
+    "PinGenerationBatch": {
+      "title": "Admin PIN & Voucher Generation Audit Log",
+      "description": "Audit log for Boss Admin scratch card batches and bank-transfer approved PIN issuances.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["VOUCHER_BATCH", "BANK_TRANSFER_APPROVAL"] },
+        "exam": { "type": "string", "enum": ["WAEC", "NECO", "JAMB", "POST_UTME", "JOB"] },
+        "batchName": { "type": "string", "maxLength": 80 },
+        "agentName": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "priceNgn": { "type": "number" },
+        "commissionPerPinNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "sector": { "type": ["string", "null"], "maxLength": 24 },
+        "sampleCode": { "type": ["string", "null"], "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["id", "kind", "exam", "batchName", "agentName", "quantity", "priceNgn", "commissionPerPinNgn", "durationDays", "durationLabel", "createdAt", "createdByEmail"]
+    },
+    "AutoPinOrder": {
+      "title": "Unified Auto PIN Checkout Order",
+      "description": "Tracks Paystack and Flutterwave automated checkout orders for all 6 EFADO CBT sectors.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 64 },
+        "provider": { "type": "string", "enum": ["PAYSTACK", "FLUTTERWAVE"] },
+        "sector": { "type": "string", "enum": ["JAMB", "POSTUTME_UNI", "POSTUTME_POLY", "WAEC", "NECO", "JOB"] },
+        "collection": { "type": "string", "maxLength": 48 },
+        "packageId": { "type": "string", "maxLength": 48 },
+        "packageType": { "type": "string", "enum": ["SINGLE", "CENTRE"] },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "durationLabel": { "type": "string", "maxLength": 120 },
+        "maxStudents": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneNormalized": { "type": "string", "maxLength": 40 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "pin": { "type": ["string", "null"], "maxLength": 32 },
+        "providerTransactionId": { "type": ["string", "null"], "maxLength": 64 },
+        "smsDelivered": { "type": "boolean" },
+        "emailDelivered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "paidAt": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "provider", "sector", "packageId", "packageType", "amountNgn", "durationDays", "durationLabel", "maxStudents", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "CryptoSwap": {
+      "title": "CryptoSwap",
+      "description": "Live Crypto OTC and Money Exchange escrow swaps linked to user Profile Wallet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "swapId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["CRYPTO_SWAP", "FIAT_EXCHANGE"] },
+        "sendAsset": { "type": "string", "maxLength": 32 },
+        "sendSymbol": { "type": "string", "maxLength": 16 },
+        "sendAmount": { "type": "number" },
+        "sendNetwork": { "type": "string", "maxLength": 64 },
+        "receiveFiat": { "type": "string", "maxLength": 16 },
+        "receiveAmount": { "type": "number" },
+        "grossAmount": { "type": "number" },
+        "rate": { "type": "number" },
+        "usdSpot": { "type": "number" },
+        "fxRate": { "type": "number" },
+        "fee": { "type": "number" },
+        "feePercent": { "type": "number" },
+        "totalPayout": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["QUOTE_REQUESTED", "AWAITING_CRYPTO", "CRYPTO_RECEIVED", "ESCROW_HELD", "PAYOUT_SENT", "COMPLETED", "FAILED", "REFUNDED"]
+        },
+        "escrowStatus": { "type": "string", "maxLength": 64 },
+        "walletAddressUsed": { "type": "string", "maxLength": 120 },
+        "payoutBankUsed": { "type": "string", "maxLength": 180 },
+        "depositAddress": { "type": "string", "maxLength": 180 },
+        "providerRef": { "type": "string", "maxLength": 120 },
+        "request_id": { "type": "string", "maxLength": 80 },
+        "rateLockedAtIso": { "type": "string", "format": "date-time" },
+        "rateExpiresAtIso": { "type": "string", "format": "date-time" },
+        "rateExpiresAtMs": { "type": "number" },
+        "walletCredited": { "type": "boolean" },
+        "creditedAmount": { "type": "number" },
+        "creditedCurrency": { "type": "string", "maxLength": 16 },
+        "creditedAtIso": { "type": "string", "format": "date-time" },
+        "txHash": { "type": "string", "maxLength": 180 },
+        "proofScreenshot": { "type": "string", "maxLength": 450000 },
+        "failureReason": { "type": "string", "maxLength": 320 },
+        "createdAtIso": { "type": "string", "format": "date-time" },
+        "updatedAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "swapId", "sendAsset", "sendAmount", "sendNetwork", "receiveFiat", "receiveAmount", "rate", "fee", "totalPayout", "status", "walletAddressUsed", "payoutBankUsed", "providerRef", "request_id", "walletCredited", "createdAtIso"]
+    },
+    "CryptoSwapError": {
+      "title": "CryptoSwapError",
+      "description": "Error telemetry log for Crypto OTC live quote and escrow operations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "context": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "createdAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "context", "message"]
+    },
+    "JambWoundsToWingsRecord": {
+      "title": "JAMB Use of English Wounds to Wings Novel Question & Attempt Record",
+      "description": "Stores either an indexed Wounds to Wings novel question (docType='question') or a candidate's JAMB English novel attempt score (docType='attempt').",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docType": { "type": "string", "enum": ["question", "attempt"] },
+        "exam": { "type": "string", "enum": ["JAMB"] },
+        "subjectId": { "type": "string", "enum": ["english"] },
+        "section": { "type": "string", "maxLength": 80 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "questionNumber": { "type": "number" },
+        "text": { "type": "string", "maxLength": 500 },
+        "options": { "type": "array" },
+        "correctAnswer": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 600 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["practice", "master", "likely_repeated"] },
+        "woundsCorrect": { "type": "number" },
+        "woundsTotal": { "type": "number" },
+        "englishScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "date": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "docType", "exam", "subjectId", "section"]
+    },
+    "SyncedContact": {
+      "title": "Private Synced Contact",
+      "description": "User-consented private contact entry stored strictly per owner under users/{uid}/syncedContacts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "rawPhone": { "type": "string", "maxLength": 40 },
+        "normalizedPhone": { "type": "string", "maxLength": 32 },
+        "matchedUid": { "type": "string", "maxLength": 128 },
+        "matchedName": { "type": "string", "maxLength": 120 },
+        "matched": { "type": "boolean" },
+        "syncedAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ownerUid", "normalizedPhone", "syncedAtIso"]
+    },
+    "NexusInvite": {
+      "title": "Nexus Referral Invite",
+      "description": "Tracks user-initiated WhatsApp and Facebook invites (max 20 per day per user).",
+      "type": "object",
+      "properties": {
+        "inviteId": { "type": "string", "maxLength": 80 },
+        "inviterId": { "type": "string", "maxLength": 128 },
+        "invitedNumber": { "type": "string", "maxLength": 40 },
+        "invitedName": { "type": "string", "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["WHATSAPP", "FACEBOOK"] },
+        "status": { "type": "string", "enum": ["SENT", "JOINED"] },
+        "dayKey": { "type": "string", "maxLength": 16 },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["inviteId", "inviterId", "channel", "status", "createdAtIso"]
+    },
+    "NexusFollow": {
+      "title": "Nexus Follow Relationship",
+      "description": "Follow and mutual connection links across Nexus Hub.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "followerId": { "type": "string", "maxLength": 128 },
+        "followingId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["FOLLOWING", "FRIEND", "BLOCKED"] },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["followerId", "followingId", "createdAtIso"]
+    },
+    "NexusLiveStream": {
+      "title": "Nexus Live Stream",
+      "description": "Real-time WebRTC live video and audio stream metadata.",
+      "type": "object",
+      "properties": {
+        "liveId": { "type": "string", "maxLength": 80 },
+        "hostId": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 120 },
+        "hub": { "type": "string", "enum": ["vibes", "gist-world", "assembly"] },
+        "mode": { "type": "string", "enum": ["VIDEO", "AUDIO_PODCAST"] },
+        "title": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["LIVE", "ENDED"] },
+        "viewerCount": { "type": "number" },
+        "likesCount": { "type": "number" },
+        "giftsTotal": { "type": "number" },
+        "replaySaved": { "type": "boolean" },
+        "replayPostId": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["liveId", "hostId", "hostName", "hub", "title", "status", "createdAtIso"]
+    },
+    "NexusLiveComment": {
+      "title": "Nexus Live Comment",
+      "description": "Live chat comments and gifts posted inside active streams.",
+      "type": "object",
+      "properties": {
+        "liveId": { "type": "string", "maxLength": 80 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 400 },
+        "giftAmount": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["liveId", "userId", "userName", "text", "createdAtIso"]
+    },
+    "NexusStatus": {
+      "title": "Connect 24h Status",
+      "description": "WhatsApp-style 24h status updates with privacy audience rules.",
+      "type": "object",
+      "properties": {
+        "statusId": { "type": "string", "maxLength": 80 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["TEXT", "PHOTO", "VIDEO", "VOICE"] },
+        "text": { "type": "string", "maxLength": 600 },
+        "mediaUrl": { "type": "string", "maxLength": 1000 },
+        "privacy": { "type": "string", "enum": ["CONTACTS", "EXCEPT", "ONLY_SHARE_WITH"] },
+        "expiresAtMs": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["statusId", "userId", "kind", "expiresAtMs", "createdAtIso"]
+    },
+    "NexusCallRecord": {
+      "title": "Connect WebRTC Call Record",
+      "description": "1-to-1 and Group voice/video call metadata and status.",
+      "type": "object",
+      "properties": {
+        "callId": { "type": "string", "maxLength": 80 },
+        "callerId": { "type": "string", "maxLength": 128 },
+        "callerName": { "type": "string", "maxLength": 120 },
+        "calleeId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "callType": { "type": "string", "enum": ["VOICE", "VIDEO", "GROUP_VOICE", "GROUP_VIDEO"] },
+        "status": { "type": "string", "enum": ["RINGING", "ACTIVE", "MISSED", "DONE"] },
+        "encryptedNotice": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["callId", "callerId", "callType", "status", "createdAtIso"]
+    },
+    "EfadoErrorLog": {
+      "title": "EFADO Diagnostic Error Log",
+      "description": "Client and service error telemetry for CEO Portal diagnostics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "area": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 500 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "area", "message", "createdAtIso"]
+    },
+    "OfflineConnectPin": {
+      "title": "EFADO Offline Connect Mode PIN",
+      "description": "Dedicated single-device PIN unlocking EFADO Connect Normal Mode and Offline Connect Mode.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "pattern": "^EFADO-OFFLINE-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$", "maxLength": 24 },
+        "planId": { "type": "string", "enum": ["starter_7d", "popular_14d", "standard_30d", "group_60d", "value_90d"] },
+        "planLabel": { "type": "string", "maxLength": 64 },
+        "planBadge": { "type": "string", "maxLength": 32 },
+        "priceNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["UNUSED", "ACTIVE", "USED", "EXPIRED", "BLOCKED"] },
+        "source": { "type": "string", "enum": ["PAYSTACK", "FLUTTERWAVE", "VOUCHER", "ADMIN"] },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "orderReference": { "type": "string", "maxLength": 64 },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "activatedAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByEmail": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["pin", "planId", "planLabel", "priceNgn", "durationDays", "status", "source", "startDate", "createdAt", "createdByEmail"]
+    },
+    "OfflineConnectOrder": {
+      "title": "EFADO Offline Connect PIN Order",
+      "description": "Paystack, Flutterwave, or Voucher order creating an Offline Connect PIN.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "pattern": "^EFADO-OFF-[A-Z0-9_-]{6,50}$", "maxLength": 64 },
+        "provider": { "type": "string", "enum": ["PAYSTACK", "FLUTTERWAVE", "VOUCHER", "ADMIN"] },
+        "planId": { "type": "string", "enum": ["starter_7d", "popular_14d", "standard_30d", "group_60d", "value_90d"] },
+        "planLabel": { "type": "string", "maxLength": 64 },
+        "amountNgn": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhoneMasked": { "type": "string", "maxLength": 40 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "pin": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED"] },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PAID", "FAILED"] },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["reference", "provider", "planId", "planLabel", "amountNgn", "durationDays", "buyerName", "buyerPhoneMasked", "status", "paymentStatus", "startDate", "createdAt", "updatedAt"]
+    },
+    "OfflineConnectGroup": {
+      "title": "EFADO Offline Connect Group Room",
+      "description": "Group, Community Channel, or Broadcast room with shareable join code.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 320 },
+        "joinCode": { "type": "string", "maxLength": 24 },
+        "category": { "type": "string", "enum": ["GROUP", "COMMUNITY", "BROADCAST"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "memberCount": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "joinCode", "category", "ownerId", "ownerName", "memberCount", "createdAtIso"]
+    },
+    "OfflineConnectMessage": {
+      "title": "EFADO Offline Connect Message",
+      "description": "Synced Normal & Offline Connect Mode message across nearby and far channels.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "clientMsgId": { "type": "string", "maxLength": 96 },
+        "roomId": { "type": "string", "maxLength": 96 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 4000 },
+        "msgType": { "type": "string", "maxLength": 32 },
+        "transportChannel": { "type": "string", "maxLength": 32 },
+        "queueStatus": { "type": "string", "enum": ["QUEUED", "SYNCED", "DELIVERED_NEARBY"] },
+        "mode": { "type": "string", "enum": ["NORMAL", "OFFLINE"] },
+        "createdAtMs": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "clientMsgId", "roomId", "senderId", "senderName", "content", "msgType", "transportChannel", "queueStatus", "mode", "createdAtMs", "createdAtIso"]
+    },
+    "OfflineConnectPresence": {
+      "title": "EFADO Offline Connect Presence",
+      "description": "Public-safe peer discovery entry for Users Near You and EFADO HUB Friends Anywhere.",
+      "type": "object",
+      "properties": {
+        "peerId": { "type": "string", "maxLength": 96 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "hubSpot": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["NORMAL", "OFFLINE"] },
+        "pinActivated": { "type": "boolean" },
+        "online": { "type": "boolean" },
+        "lastSeenIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["peerId", "uid", "displayName", "city", "country", "mode", "pinActivated", "online", "lastSeenIso"]
+    },
+    "OfflineConnectStatus": {
+      "title": "EFADO Offline Connect Status Story",
+      "description": "Offline-cacheable 24-hour status & stories update.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "caption": { "type": "string", "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["TEXT", "PHOTO", "VIDEO", "VOICE"] },
+        "expiresAtMs": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "ownerName", "caption", "kind", "expiresAtMs", "createdAtIso"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles and wallet balances."
+    },
+    "/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "History of all wallet transactions."
+    },
+    "/adminStats/global": {
+      "schema": "AdminStats",
+      "description": "Global admin statistics and profit tracking."
+    },
+    "/announcements/{announcementId}": {
+      "schema": "Announcement",
+      "description": "Global site announcements."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": "WithdrawalRequest",
+      "description": "Pending and completed withdrawal requests."
+    },
+    "/vendors/{vendorId}": {
+      "schema": "Vendor",
+      "description": "Vendor registration profiles."
+    },
+    "/vendor_applications/{applicationId}": {
+      "schema": "VendorApplication",
+      "description": "Pending vendor applications."
+    },
+    "/marketProducts/{productId}": {
+      "schema": "MarketProduct",
+      "description": "Fairly used product listings."
+    },
+    "/social_posts/{postId}": {
+      "schema": "SocialPost",
+      "description": "Gist Hub social posts."
+    },
+    "/reels/{reelId}": {
+      "schema": "Reel",
+      "description": "Gist Hub video reels."
+    },
+    "/chat_messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Direct messages between users."
+    },
+    "/cscc_messages/{messageId}": {
+      "schema": "CSCCMessage",
+      "description": "Messages in community groups."
+    },
+    "/ads/{adId}": {
+      "schema": "Advertisement",
+      "description": "Marketplace advertisements."
+    },
+    "/service_providers/{providerId}": {
+      "schema": "ServiceProvider",
+      "description": "Professional service providers."
+    },
+    "/service_requests/{requestId}": {
+      "schema": "ServiceRequest",
+      "description": "Client service requests."
+    },
+    "/cscc_groups/{groupId}": {
+      "schema": "CSCCGroup",
+      "description": "Community saving groups."
+    },
+    "/cscc_memberships/{membershipId}": {
+      "schema": "CSCCMembership",
+      "description": "Members of CSCC groups."
+    },
+    "/cscc_cycles/{cycleId}": {
+      "schema": "CSCCCycle",
+      "description": "Rounds of contributions and payouts."
+    },
+    "/cscc_contributions/{contributionId}": {
+      "schema": "CSCCContribution",
+      "description": "Individual member contributions."
+    },
+    "/loans/{loanId}": {
+      "schema": "Loan",
+      "description": "Active and closed loan records."
+    },
+    "/loan_applications/{applicationId}": {
+      "schema": "LoanApplication",
+      "description": "Loan application requests."
+    },
+    "/loan_repayments/{repaymentId}": {
+      "schema": "LoanRepayment",
+      "description": "History of loan repayments."
+    },
+    "/loan_vendors/{vendorId}": {
+      "schema": "LoanVendor",
+      "description": "Registered third-party lenders."
+    },
+    "/domain_sellers/{sellerId}": {
+      "schema": "DomainSeller",
+      "description": "Domain registrars and brands."
+    },
+    "/domain_catalog/{catalogId}": {
+      "schema": "DomainCatalog",
+      "description": "Pricing and TLD info for sellers."
+    },
+    "/domain_orders/{orderId}": {
+      "schema": "DomainOrder",
+      "description": "Domain purchase orders."
+    },
+    "/raffle_cycles/{cycleId}": {
+      "schema": "RaffleCycle",
+      "description": "Gist Hub raffle/turn cycles."
+    },
+    "/raffle_cycle_members/{memberEntryId}": {
+      "schema": "RaffleCycleMember",
+      "description": "Participation records for raffle cycles."
+    },
+    "/raffle_draw_events/{eventId}": {
+      "schema": "RaffleDrawEvent",
+      "description": "Commit-reveal draw fairness records."
+    },
+    "/raffle_turn_cards/{cardId}": {
+      "schema": "RaffleTurnCard",
+      "description": "User-facing raffle/turn cards."
+    },
+    "/efado_freelancers/{freelancerId}": {
+      "schema": "FreelancerProfile",
+      "description": "Freelancer public profiles."
+    },
+    "/efado_clients/{clientId}": {
+      "schema": "ClientProfile",
+      "description": "Client public profiles."
+    },
+    "/efado_jobs/{jobId}": {
+      "schema": "FreelanceJob",
+      "description": "Freelance job listings."
+    },
+    "/efado_bids/{bidId}": {
+      "schema": "FreelanceBid",
+      "description": "Bids submitted on job listings."
+    },
+    "/efado_contracts/{contractId}": {
+      "schema": "FreelanceContract",
+      "description": "Active freelance job contracts."
+    },
+    "/efado_milestones/{milestoneId}": {
+      "schema": "FreelanceMilestone",
+      "description": "Milestones for freelance contracts."
+    },
+    "/efado_reviews/{reviewId}": {
+      "schema": "FreelanceReview",
+      "description": "Freelance system reviews."
+    },
+    "/efado_notifications/{notificationId}": {
+      "schema": "FreelanceNotification",
+      "description": "In-app notifications."
+    },
+    "/manual_game_pins/{pinId}": {
+      "schema": "ManualGamePin",
+      "description": "Secure manual game payment activation codes."
+    },
+    "/help_inbox/{messageId}": {
+      "schema": "HelpInboxMessage",
+      "description": "Dedicated Help / Support Inbox messages routed directly to the CEO Portal."
+    },
+    "/ad_listings/{adId}": {
+      "schema": "AdListing",
+      "description": "Published adverts and direct sell listings."
+    },
+    "/advert_comments/{commentId}": {
+      "schema": "AdvertComment",
+      "description": "Public comments and buyer questions per advert."
+    },
+    "/advert_categories/{categorySlug}": {
+      "schema": "CustomAdvertCategory",
+      "description": "Auto-growing custom categories promoted after 5+ user entries."
+    },
+    "/nexus_stories/{storyId}": {
+      "schema": "NexusStory",
+      "description": "24-hour stories and highlights across EFADO Nexus Hub."
+    },
+    "/nexus_pages/{pageId}": {
+      "schema": "NexusPage",
+      "description": "Public Pages in EFADO Gist World."
+    },
+    "/nexus_moments/{momentId}": {
+      "schema": "NexusMoment",
+      "description": "Photo Moments and archives in EFADO Moments."
+    },
+    "/nexus_assembly_messages/{messageId}": {
+      "schema": "NexusAssemblyMessage",
+      "description": "Channel announcements, broadcasts, files, and polls in EFADO Assembly."
+    },
+    "/nexus_mind_pro_entries/{entryId}": {
+      "schema": "NexusMindProEntry",
+      "description": "Voice Marks and Home of Reason discussions in EFADO Mind Pro."
+    },
+    "/nexus_mind_pro_sessions/{sessionId}": {
+      "schema": "NexusMindProSession",
+      "description": "Focus & clarity notes in EFADO Mind Pro Tech."
+    },
+    "/modern_market_products/{productId}": {
+      "schema": "ModernMarketProduct",
+      "description": "Brand New sealed products with warranty on Modern Day Market."
+    },
+    "/modern_market_orders/{orderId}": {
+      "schema": "ModernMarketOrder",
+      "description": "Escrow-protected NGN orders on Modern Day Market."
+    },
+    "/live_classes/{seminarId}": {
+      "schema": "LiveClassRoom",
+      "description": "Live seminar class state including YouTube Live link and present count."
+    },
+    "/live_classes/{seminarId}/participants/{participantId}": {
+      "schema": "LiveClassParticipant",
+      "description": "Live participants in a seminar class with Mic/Video status."
+    },
+    "/live_classes/{seminarId}/messages/{messageId}": {
+      "schema": "LiveClassMessage",
+      "description": "Live chat messages and questions in a seminar class."
+    },
+    "/jamb_seminar_passes/{code}": {
+      "schema": "JambSeminarPass",
+      "description": "Verified seminar entry codes and attendance status."
+    },
+    "/class_groups/{groupId}": {
+      "schema": "ClassGroup",
+      "description": "Automatic JAMB seminar class groups keyed by Hours+Time."
+    },
+    "/class_groups/{groupId}/members/{memberId}": {
+      "schema": "ClassGroupMember",
+      "description": "Students enrolled in a specific Class Group."
+    },
+    "/class_groups/{groupId}/schedules/{scheduleId}": {
+      "schema": "ClassGroupSchedule",
+      "description": "Facilitator schedules belonging exclusively to one Class Group."
+    },
+    "/class_groups/{groupId}/messages/{messageId}": {
+      "schema": "ClassGroupMessage",
+      "description": "In-app Group Chat messages belonging exclusively to one Class Group."
+    },
+    "/student_schedules/{userId}/items/{scheduleId}": {
+      "schema": "ClassGroupSchedule",
+      "description": "Per-student My Schedule items delivered from their enrolled Class Group."
+    },
+    "/jamb_cbt_pins/{pinCode}": {
+      "schema": "JambCbtPin",
+      "description": "Admin-generated EFADO JAMB CBT Single and Centre PINs."
+    },
+    "/jamb_cbt_pin_students/{recordId}": {
+      "schema": "JambCbtPinStudent",
+      "description": "Activated student slots and device bindings for EFADO JAMB CBT PINs."
+    },
+    "/jamb_cbt_settings/pin_pricing": {
+      "schema": "JambPinPricingSettings",
+      "description": "Dynamic Single and Centre PIN prices configured by Admin."
+    },
+    "/jamb_cbt_settings/paystack_config": {
+      "schema": "JambPaystackPublicConfig",
+      "description": "Public Paystack live checkout key configured by Admin."
+    },
+    "/jamb_cbt_paystack_orders/{reference}": {
+      "schema": "JambPaystackPinOrder",
+      "description": "Idempotent Paystack PIN purchase transactions and generated PINs."
+    },
+    "/jamb_cbt_phone_pins/{phoneHash}": {
+      "schema": "JambPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /my-pins."
+    },
+    "/jamb_cbt_vendors/{vendorId}": {
+      "schema": "JambVendor",
+      "description": "Authorized EFADO JAMB CBT PIN vendors managed by Admin."
+    },
+    "/jamb_cbt_blocked_devices/{deviceId}": {
+      "schema": "JambBlockedDevice",
+      "description": "Blocked student devices locked out of Step 2 activation and offline verification."
+    },
+    "/waec_cbt_pins/{pinCode}": {
+      "schema": "WaecCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO WAEC CBT Single and Centre PINs."
+    },
+    "/waec_cbt_pin_students/{recordId}": {
+      "schema": "WaecCbtPinStudent",
+      "description": "Activated student slots and device bindings for EFADO WAEC CBT PINs."
+    },
+    "/waec_cbt_settings/pin_pricing": {
+      "schema": "WaecPinPricingSettings",
+      "description": "Dynamic Single and Centre WAEC PIN prices configured by WAEC Admin."
+    },
+    "/waec_cbt_settings/paystack_config": {
+      "schema": "WaecPaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for WAEC CBT."
+    },
+    "/waec_cbt_paystack_orders/{reference}": {
+      "schema": "WaecPaystackPinOrder",
+      "description": "Idempotent Paystack WAEC PIN purchase transactions and generated PINs."
+    },
+    "/waec_cbt_phone_pins/{phoneHash}": {
+      "schema": "WaecPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /waec/my-pins."
+    },
+    "/waec_cbt_vendors/{vendorId}": {
+      "schema": "WaecVendor",
+      "description": "Authorized EFADO WAEC CBT PIN vendors managed by WAEC Admin."
+    },
+    "/waec_cbt_blocked_devices/{deviceId}": {
+      "schema": "WaecBlockedDevice",
+      "description": "Blocked student devices locked out of WAEC CBT PIN activation."
+    },
+    "/waec_exam_results/{resultId}": {
+      "schema": "WaecExamResult",
+      "description": "Candidate WAEC CBT score history and WASSCE A1-F9 subject grades."
+    },
+    "/neco_cbt_pins/{pinCode}": {
+      "schema": "NecoCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO NECO CBT Single and Centre PINs."
+    },
+    "/neco_cbt_pin_students/{recordId}": {
+      "schema": "NecoCbtPinStudent",
+      "description": "Activated student slots and device bindings for EFADO NECO CBT PINs."
+    },
+    "/neco_cbt_settings/pin_pricing": {
+      "schema": "NecoPinPricingSettings",
+      "description": "Dynamic Single and Centre NECO PIN prices configured by NECO Admin."
+    },
+    "/neco_cbt_settings/paystack_config": {
+      "schema": "NecoPaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for NECO CBT."
+    },
+    "/neco_cbt_paystack_orders/{reference}": {
+      "schema": "NecoPaystackPinOrder",
+      "description": "Idempotent Paystack NECO PIN purchase transactions and generated PINs."
+    },
+    "/neco_cbt_phone_pins/{phoneHash}": {
+      "schema": "NecoPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /neco/my-pins."
+    },
+    "/neco_cbt_vendors/{vendorId}": {
+      "schema": "NecoVendor",
+      "description": "Authorized EFADO NECO CBT PIN vendors managed by NECO Admin."
+    },
+    "/neco_cbt_blocked_devices/{deviceId}": {
+      "schema": "NecoBlockedDevice",
+      "description": "Blocked student devices locked out of NECO CBT PIN activation."
+    },
+    "/neco_exam_results/{resultId}": {
+      "schema": "NecoExamResult",
+      "description": "Candidate NECO CBT score history and SSCE A1-F9 subject grades."
+    },
+    "/post_utme_cbt_pins/{pinCode}": {
+      "schema": "PostUtmeCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO Post-UTME CBT Single, Bundle, and Centre PINs."
+    },
+    "/post_utme_cbt_pin_students/{recordId}": {
+      "schema": "PostUtmeCbtPinStudent",
+      "description": "Activated aspirant slots and device bindings for EFADO Post-UTME CBT PINs."
+    },
+    "/post_utme_cbt_settings/pin_pricing": {
+      "schema": "PostUtmePinPricingSettings",
+      "description": "Dynamic Single, Bundle, and Centre Post-UTME PIN prices configured by Admin."
+    },
+    "/post_utme_cbt_settings/paystack_config": {
+      "schema": "PostUtmePaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for Post-UTME CBT."
+    },
+    "/post_utme_cbt_paystack_orders/{reference}": {
+      "schema": "PostUtmePaystackPinOrder",
+      "description": "Idempotent Paystack Post-UTME PIN purchase transactions and generated PINs."
+    },
+    "/post_utme_cbt_phone_pins/{phoneHash}": {
+      "schema": "PostUtmePhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /post-utme/my-pins."
+    },
+    "/post_utme_cbt_vendors/{vendorId}": {
+      "schema": "PostUtmeVendor",
+      "description": "Authorized EFADO Post-UTME CBT PIN vendors managed by Admin."
+    },
+    "/post_utme_cbt_blocked_devices/{deviceId}": {
+      "schema": "PostUtmeBlockedDevice",
+      "description": "Blocked aspirant devices locked out of Post-UTME CBT PIN activation."
+    },
+    "/post_utme_exam_results/{resultId}": {
+      "schema": "PostUtmeExamResult",
+      "description": "Candidate Post-UTME CBT practice score history by school and course."
+    },
+    "/job_cbt_pins/{pinCode}": {
+      "schema": "JobCbtPin",
+      "description": "Admin-generated and Paystack-issued EFADO Job Interview CBT Single and Centre PINs."
+    },
+    "/job_cbt_pin_students/{recordId}": {
+      "schema": "JobCbtPinStudent",
+      "description": "Activated candidate slots and device bindings for EFADO Job Interview CBT PINs."
+    },
+    "/job_cbt_settings/pin_pricing": {
+      "schema": "JobPinPricingSettings",
+      "description": "Dynamic Single and Centre Job Interview PIN prices configured by Admin."
+    },
+    "/job_cbt_settings/paystack_config": {
+      "schema": "JobPaystackPublicConfig",
+      "description": "Public Paystack live checkout key metadata for Job Interview CBT."
+    },
+    "/job_cbt_paystack_orders/{reference}": {
+      "schema": "JobPaystackPinOrder",
+      "description": "Idempotent Paystack Job Interview PIN purchase transactions and generated PINs."
+    },
+    "/job_cbt_phone_pins/{phoneHash}": {
+      "schema": "JobPhonePinIndex",
+      "description": "Zero-PII SHA-256 phone lookup index for /job-cbt/my-pins."
+    },
+    "/job_cbt_vendors/{vendorId}": {
+      "schema": "JobVendor",
+      "description": "Authorized EFADO Job Interview CBT PIN vendors managed by Admin."
+    },
+    "/job_cbt_blocked_devices/{deviceId}": {
+      "schema": "JobBlockedDevice",
+      "description": "Blocked candidate devices locked out of Job Interview CBT PIN activation."
+    },
+    "/vouchers/{voucherCode}": {
+      "schema": "Voucher",
+      "description": "Single-use printed store scratch card vouchers redeemable once for the matching exam."
+    },
+    "/pending_payments/{paymentId}": {
+      "schema": "PendingPayment",
+      "description": "Manual Access Bank transfer submissions awaiting Boss Admin approval or rejection."
+    },
+    "/pin_generation/{batchId}": {
+      "schema": "PinGenerationBatch",
+      "description": "Admin audit trail of store voucher batches and manual transfer PIN issuances."
+    },
+    "/auto_pin_orders/{reference}": {
+      "schema": "AutoPinOrder",
+      "description": "Unified Paystack & Flutterwave Auto PIN checkout order records across all 6 CBT sectors."
+    },
+    "/crypto_swaps/{swapId}": {
+      "schema": "CryptoSwap",
+      "description": "Live Crypto OTC swaps and escrow confirmations tied to user Profile Wallets."
+    },
+    "/crypto_swap_errors/{errId}": {
+      "schema": "CryptoSwapError",
+      "description": "Diagnostic error logs for Crypto OTC live rate and escrow endpoints."
+    },
+    "/jamb_english_wounds_to_wings/{recordId}": {
+      "schema": "JambWoundsToWingsRecord",
+      "description": "150 Wounds to Wings JAMB Use of English novel questions and student CBT score attempts."
+    },
+    "/users/{userId}/syncedContacts/{contactId}": {
+      "schema": "SyncedContact",
+      "description": "Private synced phone contacts readable only by the owning user."
+    },
+    "/invites/{inviteId}": {
+      "schema": "NexusInvite",
+      "description": "User-initiated WhatsApp and Facebook friend invites."
+    },
+    "/follows/{followId}": {
+      "schema": "NexusFollow",
+      "description": "Follower and mutual connection graph."
+    },
+    "/lives/{liveId}": {
+      "schema": "NexusLiveStream",
+      "description": "Live WebRTC video and audio streams in Vibes, Gist World, and Assembly."
+    },
+    "/live_comments/{commentId}": {
+      "schema": "NexusLiveComment",
+      "description": "Real-time comments and gifts for active live streams."
+    },
+    "/statuses/{statusId}": {
+      "schema": "NexusStatus",
+      "description": "Connect 24-hour disappearing statuses."
+    },
+    "/calls/{callId}": {
+      "schema": "NexusCallRecord",
+      "description": "WebRTC voice/video call logs and signaling sessions."
+    },
+    "/efado_errors/{errId}": {
+      "schema": "EfadoErrorLog",
+      "description": "Operational error records for CEO diagnostics."
+    },
+    "/offline_connect_pins/{pinCode}": {
+      "schema": "OfflineConnectPin",
+      "description": "EFADO Offline Connect Mode PINs (EFADO-OFFLINE-XXXX-XXXX) isolated from Exam PINs."
+    },
+    "/offline_connect_orders/{reference}": {
+      "schema": "OfflineConnectOrder",
+      "description": "EFADO Offline Connect Mode purchase orders across Paystack, Flutterwave, and Vouchers."
+    },
+    "/offline_connect_groups/{groupId}": {
+      "schema": "OfflineConnectGroup",
+      "description": "Joinable by-code groups, community channels, and broadcast lists for EFADO Connect."
+    },
+    "/offline_connect_messages/{msgId}": {
+      "schema": "OfflineConnectMessage",
+      "description": "Synced messages across Nearby Mesh and Far-Away channels in EFADO Connect."
+    },
+    "/offline_connect_presence/{peerId}": {
+      "schema": "OfflineConnectPresence",
+      "description": "Opt-in peer discovery presence for Users Near You and EFADO HUB Friends Anywhere."
+    },
+    "/offline_connect_statuses/{statusId}": {
+      "schema": "OfflineConnectStatus",
+      "description": "24-hour status & stories synced for Normal and Offline Connect Mode."
+    }
+  }
+}

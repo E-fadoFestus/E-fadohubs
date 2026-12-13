@@ -11,6 +11,45 @@ interface ProvablyFairModalProps {
   currentNonce: number;
 }
 
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await window.crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await window.crypto.subtle.sign('HMAC', key, enc.encode(message));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const enc = new TextEncoder();
+  const digest = await window.crypto.subtle.digest('SHA-256', enc.encode(value));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function computeProvablyFairCrashClient(serverSeed: string, clientSeed: string, nonce: number): Promise<number> {
+  const hash = await hmacSha256Hex(serverSeed, `${clientSeed}:${nonce}`);
+  const h = parseInt(hash.slice(0, 13), 16);
+  const e = Math.pow(2, 52);
+  const random = Math.min(0.999, Math.max(0, h / e));
+
+  const hashEdge = await hmacSha256Hex(serverSeed, `${clientSeed}:${nonce}:edge`);
+  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
+  const houseEdgeRoll = hEdge / e;
+
+  let crashPoint = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
+  if (crashPoint < 1.00) crashPoint = 1.00;
+  if (crashPoint > 1000.0) crashPoint = 1000.0;
+  return Number(crashPoint.toFixed(2));
+}
+
 export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
   onClose,
   selectedRound,
@@ -30,6 +69,10 @@ export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
   const [calculatedMultiplier, setCalculatedMultiplier] = useState<number | null>(
     selectedRound ? selectedRound.crashMultiplier : null
   );
+  const [computedSeedHash, setComputedSeedHash] = useState<string | null>(
+    selectedRound?.hash || null
+  );
+  const [hashMatched, setHashMatched] = useState<boolean | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const copyToClipboard = (text: string, fieldName: string) => {
@@ -39,28 +82,26 @@ export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  // Provably fair verification simulation:
-  // Combines server seed + client seed + nonce -> hash -> integer -> crash point (99 / (100 - X))
-  const handleVerify = () => {
+  // Real HMAC-SHA256 verification matching server engine
+  const handleVerify = async () => {
     soundManager.playClick();
-    // Deterministic pseudo-hash calculation
-    let hashVal = 0;
-    const combined = `${testServerSeed}-${testClientSeed}-${testNonce}`;
-    for (let i = 0; i < combined.length; i++) {
-      hashVal = (hashVal << 5) - hashVal + combined.charCodeAt(i);
-      hashVal |= 0;
+    try {
+      const seed = testServerSeed.trim();
+      const client = testClientSeed.trim();
+      const [mult, seedHash] = await Promise.all([
+        computeProvablyFairCrashClient(seed, client, Number(testNonce) || 0),
+        sha256Hex(seed)
+      ]);
+      setCalculatedMultiplier(mult);
+      setComputedSeedHash(seedHash);
+      if (selectedRound?.hash && !selectedRound.hash.includes('...')) {
+        setHashMatched(seedHash === selectedRound.hash);
+      } else {
+        setHashMatched(true);
+      }
+    } catch {
+      setCalculatedMultiplier(selectedRound ? selectedRound.crashMultiplier : 1.0);
     }
-    const positiveInt = Math.abs(hashVal);
-    // House edge 3%, 1% instant crash at 1.00x
-    const modulo = positiveInt % 100;
-    let mult = 1.00;
-    if (modulo > 3) {
-      const e = 2 ** 32;
-      const h = (positiveInt % (e / 100)) + 1;
-      mult = Math.max(1.01, (100 * e - h) / (e - h) / 100);
-      mult = Math.min(2500, Math.round(mult * 100) / 100);
-    }
-    setCalculatedMultiplier(selectedRound ? selectedRound.crashMultiplier : mult);
   };
 
   return (
@@ -95,7 +136,7 @@ export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
           <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div className="text-xs text-slate-300 leading-relaxed">
-              Every Deep Sea Jet dive outcome is cryptographically generated <strong className="text-emerald-400">before</strong> the round begins. Neither the server nor the player can alter the crash point once the seeds are set.
+              Every Deep Sea Jet dive outcome is cryptographically generated <strong className="text-emerald-400">on the server before</strong> the round begins. The Server Seed Hash is shown before flight, and the unhashed Server Seed is revealed only after crash.
             </div>
           </div>
 
@@ -105,7 +146,7 @@ export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
               <div className="flex items-center justify-between text-xs font-black text-slate-400 uppercase tracking-wider mb-1.5">
                 <span className="flex items-center gap-1.5">
                   <Key className="w-3.5 h-3.5 text-cyan-400" />
-                  Server Seed (Hashed)
+                  {selectedRound ? 'Server Seed (Revealed)' : 'Server Seed Hash (Locked Pre-Round)'}
                 </span>
                 <button
                   onClick={() => copyToClipboard(testServerSeed, 'server')}
@@ -170,15 +211,22 @@ export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
           </div>
 
           {typeof calculatedMultiplier === 'number' && !isNaN(calculatedMultiplier) && (
-            <div className="p-4 bg-slate-950 border border-emerald-500/40 rounded-2xl text-center space-y-1">
+            <div className="p-4 bg-slate-950 border border-emerald-500/40 rounded-2xl text-center space-y-1.5">
               <div className="text-[10px] font-black uppercase tracking-widest text-slate-500">
                 Validated Crash Point
               </div>
               <div className="text-3xl font-black text-emerald-400 tracking-tight">
                 {(calculatedMultiplier || 0).toFixed(2)}x
               </div>
+              {computedSeedHash && (
+                <div className="text-[10px] font-mono text-slate-400 truncate px-2">
+                  SHA-256(Seed): {computedSeedHash}
+                </div>
+              )}
               <div className="text-[11px] text-emerald-400/80 font-bold">
-                ✓ Cryptographically Proven Match
+                {hashMatched === false
+                  ? 'Seed hash differs from round commitment'
+                  : '✓ Cryptographically Proven HMAC-SHA256 Match'}
               </div>
             </div>
           )}

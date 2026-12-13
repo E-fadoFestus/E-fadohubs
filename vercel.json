@@ -177,6 +177,22 @@
       "destination": "/api/payments-engine-router?__route=/api/webhook/paystack"
     },
     {
+      "source": "/api/game/ledger",
+      "destination": "/api/game/ledger"
+    },
+    {
+      "source": "/api/game/dsj/:action",
+      "destination": "/api/game-router?game=dsj&action=:action"
+    },
+    {
+      "source": "/api/game/:action",
+      "destination": "/api/game-router?action=:action"
+    },
+    {
+      "source": "/game/:action",
+      "destination": "/api/game-router?action=:action"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }
