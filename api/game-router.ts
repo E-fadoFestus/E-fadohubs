@@ -62,6 +62,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const proto = (req.headers['x-forwarded-proto'] as string) || 'https';
     const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || 'www.e-fado.com';
     const reqUrl = new URL(req.url || '/api/game', `${proto}://${host}`);
+    if (req.query?.roundId && !reqUrl.searchParams.has('roundId')) {
+      reqUrl.searchParams.set('roundId', String(req.query.roundId));
+    }
     const action = String(req.query?.action || '').toLowerCase().trim();
     const game = String(req.query?.game || '').toLowerCase().trim();
 

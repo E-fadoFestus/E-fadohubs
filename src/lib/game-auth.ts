@@ -1,4 +1,11 @@
-import { auth, getServerDb, getServerTimestamp, hasAdminServiceAccount } from './server-firestore.js';
+import {
+  auth,
+  authedColWhereEq,
+  authedDocGet,
+  getServerDb,
+  getServerTimestamp,
+  hasAdminServiceAccount
+} from './server-firestore.js';
 
 export interface VerifiedGameCaller {
   authUid: string;
@@ -43,12 +50,11 @@ export async function verifyGameCaller(req: Request | any): Promise<VerifiedGame
   const emailLower = rawEmail.toLowerCase();
   const fallbackName = String(decoded.name || (rawEmail ? rawEmail.split('@')[0] : 'EFADO Pilot')).trim();
 
-  const db = getServerDb();
   let canonicalUid = authUid;
   let displayName = fallbackName;
 
   try {
-    const directSnap = await db.doc(`users/${authUid}`).get();
+    const directSnap = await authedDocGet(`users/${authUid}`, token);
     if (directSnap?.exists) {
       const data = directSnap.data() || {};
       canonicalUid = authUid;
@@ -57,9 +63,9 @@ export async function verifyGameCaller(req: Request | any): Promise<VerifiedGame
     }
 
     if (emailLower) {
-      const byLower = await db.collection('users').where('emailLower', '==', emailLower).limit(1).get();
-      if (!byLower.empty && byLower.docs[0]) {
-        const d = byLower.docs[0];
+      const byLower = await authedColWhereEq('users', [{ field: 'emailLower', value: emailLower }], token, 1);
+      if (byLower.length > 0 && byLower[0]) {
+        const d = byLower[0];
         const data = d.data() || {};
         canonicalUid = d.id;
         displayName = String(data.displayName || data.fullName || fallbackName);
@@ -67,9 +73,9 @@ export async function verifyGameCaller(req: Request | any): Promise<VerifiedGame
       }
 
       if (rawEmail) {
-        const byExact = await db.collection('users').where('email', '==', rawEmail).limit(1).get();
-        if (!byExact.empty && byExact.docs[0]) {
-          const d = byExact.docs[0];
+        const byExact = await authedColWhereEq('users', [{ field: 'email', value: rawEmail }], token, 1);
+        if (byExact.length > 0 && byExact[0]) {
+          const d = byExact[0];
           const data = d.data() || {};
           canonicalUid = d.id;
           displayName = String(data.displayName || data.fullName || fallbackName);
@@ -97,7 +103,7 @@ export function roundNgn(val: number): number {
 
 /**
  * Updates adminStats/global gameWallets & house gain atomically on the server.
- * Non-fatal only when running locally without a service account (e.g. preview without IAM).
+ * Non-fatal when running in preview without a service account.
  */
 export async function applyServerGameLedgerDelta(
   gameId: GameLedgerId,
@@ -106,6 +112,10 @@ export async function applyServerGameLedgerDelta(
 ): Promise<void> {
   const delta = roundNgn(stakeDelta - payoutDelta);
   if (delta === 0) return;
+
+  if (!hasAdminServiceAccount()) {
+    return;
+  }
 
   const db = getServerDb();
   if (!db) return;
@@ -144,10 +154,6 @@ export async function applyServerGameLedgerDelta(
       );
     });
   } catch (err: any) {
-    if (hasAdminServiceAccount()) {
-      console.error(`[Game Ledger] Admin stats update error for ${gameId}:`, err?.message || err);
-    } else {
-      console.warn(`[Game Ledger] Preview-mode adminStats skip (${gameId}):`, err?.message || err);
-    }
+    console.error(`[Game Ledger] Admin stats update error for ${gameId}:`, err?.message || err);
   }
 }

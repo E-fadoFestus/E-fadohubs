@@ -1,5 +1,12 @@
 import crypto from 'crypto';
-import { getServerDb, getServerTimestamp } from './server-firestore.js';
+import {
+  authedDocCreate,
+  authedDocGet,
+  authedDocPatch,
+  getServerDb,
+  getServerTimestamp,
+  hasAdminServiceAccount
+} from './server-firestore.js';
 import { applyServerGameLedgerDelta, roundNgn, VerifiedGameCaller } from './game-auth.js';
 
 export const DSJ_MIN_STAKE = 100;
@@ -68,8 +75,8 @@ export function generateProvablyFairCrash(serverSeed: string, clientSeed: string
 }
 
 export function computeDsjDurationMs(crashMultiplier: number): number {
-  if (crashMultiplier <= 1.00) return 150;
-  const sec = Math.max(0.25, Math.log(crashMultiplier) / DSJ_GROWTH_RATE);
+  if (crashMultiplier <= 1.00) return 180;
+  const sec = Math.max(0.08, Math.log(crashMultiplier) / DSJ_GROWTH_RATE);
   return Math.round(sec * 1000);
 }
 
@@ -143,6 +150,16 @@ function sanitizePublicBets(bets: Record<string, DsjStoredBet>) {
   return out;
 }
 
+function isFirestoreContentionError(err: any): boolean {
+  const msg = String(err?.message || err || '');
+  return (
+    msg.includes('409') ||
+    msg.includes('412') ||
+    msg.includes('FAILED_PRECONDITION') ||
+    msg.includes('ABORTED')
+  );
+}
+
 /**
  * Validates and stages a Deep Sea Jet bet check before dive start.
  * Actual funds are locked atomically when startDsjRound() launches the dive.
@@ -166,10 +183,9 @@ export async function validateDsjBetPlacement(
     throw new Error(`Stake must be between ₦${DSJ_MIN_STAKE.toLocaleString()} and ₦${DSJ_MAX_STAKE.toLocaleString()}.`);
   }
 
-  const db = getServerDb();
   const [pocketSnap, userSnap] = await Promise.all([
-    db.doc(`wallets/${caller.canonicalUid}/NGN/depositWallet`).get(),
-    db.doc(`users/${caller.canonicalUid}`).get()
+    authedDocGet(`wallets/${caller.canonicalUid}/NGN/depositWallet`, caller.idToken),
+    authedDocGet(`users/${caller.canonicalUid}`, caller.idToken)
   ]);
 
   const pocketBal = pocketSnap?.exists
@@ -177,7 +193,7 @@ export async function validateDsjBetPlacement(
     : 0;
   const userData = userSnap?.exists ? userSnap.data() || {} : {};
   const userDeposit = Number(userData.depositWallet ?? 0) || 0;
-  const curDeposit = Math.max(pocketBal, pocketSnap?.exists ? pocketBal : userDeposit);
+  const curDeposit = pocketSnap?.exists ? pocketBal : userDeposit;
   const curPlayer = Number(userData.playerWallet || 0) || 0;
 
   if (roundNgn(curDeposit + curPlayer) < rawAmt) {
@@ -203,7 +219,7 @@ export async function validateDsjBetPlacement(
 /**
  * Starts a single server-authoritative Deep Sea Jet round.
  * - Generates CSPRNG serverSeed + crashMultiplier on server ONLY.
- * - Locks and deducts stake upfront in an atomic Firestore transaction.
+ * - Locks and deducts stake upfront (Admin SDK ACID tx in production; authenticated REST optimistic lock in preview).
  * - NEVER returns crashMultiplier or serverSeed while flying.
  */
 export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
@@ -220,113 +236,25 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
   const crashMultiplier = generateProvablyFairCrash(serverSeed, clientSeed, nonce);
 
   const roundId = `dsj_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
-  const startTime = Date.now();
   const durationMs = computeDsjDurationMs(crashMultiplier);
-  const crashAtMs = startTime + durationMs;
-
   const totalStake = roundNgn(betsInput.reduce((sum, b) => sum + b.betAmount, 0));
-  const betsMap: Record<string, DsjStoredBet> = {};
 
-  for (const b of betsInput) {
-    betsMap[String(b.consoleId)] = {
-      betId: `${roundId}-helm${b.consoleId}`,
-      consoleId: b.consoleId,
-      betAmount: b.betAmount,
-      currency: 'NGN',
-      isAutoCashout: Boolean(b.isAutoCashout),
-      autoCashoutMultiplier: b.autoCashoutMultiplier || 2.0,
-      autoCashoutAtMs: b.isAutoCashout ? computeAutoCashoutAtMs(startTime, b.autoCashoutMultiplier || 2.0) : null,
-      status: 'diving'
-    };
-  }
+  const buildBetsAndRound = (startTime: number, serverTs: any): { betsMap: Record<string, DsjStoredBet>; roundDoc: DsjRoundRecord; nowIso: string } => {
+    const crashAtMs = startTime + durationMs;
+    const nowIso = new Date(startTime).toISOString();
+    const betsMap: Record<string, DsjStoredBet> = {};
 
-  const db = getServerDb();
-  const serverTs = getServerTimestamp();
-  const nowIso = new Date(startTime).toISOString();
-
-  let newDepositBalance = 0;
-  let newPlayerBalance = 0;
-
-  await db.runTransaction(async (tx: any) => {
-    const roundRef = db.doc(`game_rounds/${roundId}`);
-    const userRef = db.doc(`users/${caller.canonicalUid}`);
-    const pocketRef = db.doc(`wallets/${caller.canonicalUid}/NGN/depositWallet`);
-
-    const [userSnap, pocketSnap] = await Promise.all([tx.get(userRef), tx.get(pocketRef)]);
-    const userData = userSnap?.exists ? userSnap.data() || {} : {};
-    if (launchToken && userData.lastDsjLaunchToken === launchToken) {
-      throw new Error('Round already started for this launch.');
-    }
-
-    const curPocket = pocketSnap?.exists
-      ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-      : Number(userData.depositWallet || 0) || 0;
-    const curPlayer = Number(userData.playerWallet || 0) || 0;
-
-    if (totalStake > 0) {
-      if (roundNgn(curPocket + curPlayer) < totalStake) {
-        throw new Error('INSUFFICIENT FUNDS in NGN Wallet');
-      }
-
-      const deductDeposit = roundNgn(Math.min(curPocket, totalStake));
-      const deductPlayer = roundNgn(totalStake - deductDeposit);
-      newDepositBalance = roundNgn(curPocket - deductDeposit);
-      newPlayerBalance = roundNgn(curPlayer - deductPlayer);
-
-      tx.set(
-        pocketRef,
-        {
-          balance: newDepositBalance,
-          depositWallet: newDepositBalance,
-          currency: 'NGN',
-          userId: caller.canonicalUid,
-          updatedAt: serverTs
-        },
-        { merge: true }
-      );
-
-      tx.set(
-        userRef,
-        {
-          depositWallet: newDepositBalance,
-          playerWallet: newPlayerBalance,
-          ...(launchToken ? { lastDsjLaunchToken: launchToken } : {}),
-          updatedAt: serverTs
-        },
-        { merge: true }
-      );
-
-      const betTxId = `${roundId}-BET`;
-      const betTx = {
-        id: betTxId,
-        userId: caller.canonicalUid,
-        type: 'game_bet',
-        amount: totalStake,
+    for (const b of betsInput) {
+      betsMap[String(b.consoleId)] = {
+        betId: `${roundId}-helm${b.consoleId}`,
+        consoleId: b.consoleId,
+        betAmount: b.betAmount,
         currency: 'NGN',
-        status: 'completed',
-        hub: 'GAME_ARENA',
-        gameId: 'deepSeaJet',
-        roundId,
-        reference: betTxId,
-        purpose: `Deep Sea Jet Stake (${betsInput.length} helm${betsInput.length > 1 ? 's' : ''})`,
-        createdAtIso: nowIso,
-        timestamp: serverTs
+        isAutoCashout: Boolean(b.isAutoCashout),
+        autoCashoutMultiplier: b.autoCashoutMultiplier || 2.0,
+        autoCashoutAtMs: b.isAutoCashout ? computeAutoCashoutAtMs(startTime, b.autoCashoutMultiplier || 2.0) : null,
+        status: 'diving'
       };
-      tx.set(db.doc(`transactions/${betTxId}`), betTx, { merge: true });
-      tx.set(db.doc(`wallets/${caller.canonicalUid}/transactions/${betTxId}`), betTx, { merge: true });
-    } else {
-      newDepositBalance = curPocket;
-      newPlayerBalance = curPlayer;
-      if (launchToken) {
-        tx.set(
-          userRef,
-          {
-            lastDsjLaunchToken: launchToken,
-            updatedAt: serverTs
-          },
-          { merge: true }
-        );
-      }
     }
 
     const roundDoc: DsjRoundRecord = {
@@ -351,11 +279,232 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
       updatedAt: serverTs
     };
 
-    tx.set(roundRef, roundDoc);
-  });
+    return { betsMap, roundDoc, nowIso };
+  };
 
-  if (totalStake > 0) {
-    await applyServerGameLedgerDelta('deepSeaJet', totalStake, 0);
+  let newDepositBalance = 0;
+  let newPlayerBalance = 0;
+  let finalStartTime = Date.now();
+  let finalBetsMap: Record<string, DsjStoredBet> = {};
+
+  if (hasAdminServiceAccount()) {
+    const db = getServerDb();
+    const serverTs = getServerTimestamp();
+
+    await db.runTransaction(async (tx: any) => {
+      const roundRef = db.doc(`game_rounds/${roundId}`);
+      const userRef = db.doc(`users/${caller.canonicalUid}`);
+      const pocketRef = db.doc(`wallets/${caller.canonicalUid}/NGN/depositWallet`);
+      const adminRef = db.doc('adminStats/global');
+
+      const reads: Promise<any>[] = [tx.get(userRef), tx.get(pocketRef)];
+      if (totalStake > 0) reads.push(tx.get(adminRef));
+      const [userSnap, pocketSnap, adminSnap] = await Promise.all(reads);
+
+      const userData = userSnap?.exists ? userSnap.data() || {} : {};
+      if (launchToken && userData.lastDsjLaunchToken === launchToken) {
+        throw new Error('Round already started for this launch.');
+      }
+
+      const curPocket = pocketSnap?.exists
+        ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
+        : Number(userData.depositWallet || 0) || 0;
+      const curPlayer = Number(userData.playerWallet || 0) || 0;
+
+      // Capture startTime right before writes (+100ms commit cushion) so shallow crashes render cleanly
+      const startTime = Date.now() + 100;
+      finalStartTime = startTime;
+      const { betsMap, roundDoc, nowIso } = buildBetsAndRound(startTime, serverTs);
+      finalBetsMap = betsMap;
+
+      if (totalStake > 0) {
+        if (roundNgn(curPocket + curPlayer) < totalStake) {
+          throw new Error('INSUFFICIENT FUNDS in NGN Wallet');
+        }
+
+        const deductDeposit = roundNgn(Math.min(curPocket, totalStake));
+        const deductPlayer = roundNgn(totalStake - deductDeposit);
+        newDepositBalance = roundNgn(curPocket - deductDeposit);
+        newPlayerBalance = roundNgn(curPlayer - deductPlayer);
+
+        tx.set(
+          pocketRef,
+          {
+            balance: newDepositBalance,
+            depositWallet: newDepositBalance,
+            currency: 'NGN',
+            userId: caller.canonicalUid,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+
+        tx.set(
+          userRef,
+          {
+            depositWallet: newDepositBalance,
+            playerWallet: newPlayerBalance,
+            ...(launchToken ? { lastDsjLaunchToken: launchToken } : {}),
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+
+        const betTxId = `${roundId}-BET`;
+        const betTx = {
+          id: betTxId,
+          userId: caller.canonicalUid,
+          type: 'game_bet',
+          amount: totalStake,
+          currency: 'NGN',
+          status: 'completed',
+          hub: 'GAME_ARENA',
+          gameId: 'deepSeaJet',
+          roundId,
+          reference: betTxId,
+          purpose: `Deep Sea Jet Stake (${betsInput.length} helm${betsInput.length > 1 ? 's' : ''})`,
+          createdAtIso: nowIso,
+          timestamp: serverTs
+        };
+        tx.set(db.doc(`transactions/${betTxId}`), betTx, { merge: true });
+        tx.set(db.doc(`wallets/${caller.canonicalUid}/transactions/${betTxId}`), betTx, { merge: true });
+
+        if (adminSnap) {
+          const cur = adminSnap.exists ? adminSnap.data() || {} : {};
+          const curGw = cur.gameWallets || {};
+          tx.set(
+            adminRef,
+            {
+              adminWallet: roundNgn(Number(cur.adminWallet || 0) + totalStake),
+              totalHouseGain: roundNgn(Number(cur.totalHouseGain || 0) + totalStake),
+              totalPlayers: Number(cur.totalPlayers || 0),
+              pendingPayouts: Number(cur.pendingPayouts || 0),
+              gameWallets: {
+                spinGame: roundNgn(Number(curGw.spinGame || 0)),
+                moneyCard: roundNgn(Number(curGw.moneyCard || 0)),
+                tradingGame: roundNgn(Number(curGw.tradingGame || 0)),
+                equilibrium: roundNgn(Number(curGw.equilibrium || 0)),
+                deepSeaJet: roundNgn(Number(curGw.deepSeaJet || 0) + totalStake),
+                moneyQuiz: roundNgn(Number(curGw.moneyQuiz || 0))
+              },
+              lastUpdated: serverTs
+            },
+            { merge: true }
+          );
+        }
+      } else {
+        newDepositBalance = curPocket;
+        newPlayerBalance = curPlayer;
+        if (launchToken) {
+          tx.set(
+            userRef,
+            {
+              lastDsjLaunchToken: launchToken,
+              updatedAt: serverTs
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      tx.set(roundRef, roundDoc);
+    });
+  } else {
+    // Authenticated REST path (AI Studio preview without service account)
+    const nowDate = new Date();
+    const [userSnap, pocketSnap] = await Promise.all([
+      authedDocGet(`users/${caller.canonicalUid}`, caller.idToken),
+      authedDocGet(`wallets/${caller.canonicalUid}/NGN/depositWallet`, caller.idToken)
+    ]);
+
+    const userData = userSnap?.exists ? userSnap.data() || {} : {};
+    if (launchToken && userData.lastDsjLaunchToken === launchToken) {
+      throw new Error('Round already started for this launch.');
+    }
+
+    const curPocket = pocketSnap?.exists
+      ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
+      : Number(userData.depositWallet || 0) || 0;
+    const curPlayer = Number(userData.playerWallet || 0) || 0;
+
+    if (totalStake > 0 && roundNgn(curPocket + curPlayer) < totalStake) {
+      throw new Error('INSUFFICIENT FUNDS in NGN Wallet');
+    }
+
+    const startTime = Date.now() + 120;
+    finalStartTime = startTime;
+    const { betsMap, roundDoc, nowIso } = buildBetsAndRound(startTime, nowDate);
+    finalBetsMap = betsMap;
+
+    if (totalStake > 0) {
+      const deductDeposit = roundNgn(Math.min(curPocket, totalStake));
+      const deductPlayer = roundNgn(totalStake - deductDeposit);
+      newDepositBalance = roundNgn(curPocket - deductDeposit);
+      newPlayerBalance = roundNgn(curPlayer - deductPlayer);
+
+      // Lock user wallet + launchToken atomically with expectedUpdateTime first
+      await authedDocPatch(
+        `users/${caller.canonicalUid}`,
+        {
+          depositWallet: newDepositBalance,
+          playerWallet: newPlayerBalance,
+          ...(launchToken ? { lastDsjLaunchToken: launchToken } : {}),
+          updatedAt: nowDate
+        },
+        caller.idToken,
+        userSnap.exists ? userSnap.updateTime : undefined
+      );
+
+      await Promise.all([
+        authedDocPatch(
+          `wallets/${caller.canonicalUid}/NGN/depositWallet`,
+          {
+            balance: newDepositBalance,
+            depositWallet: newDepositBalance,
+            currency: 'NGN',
+            userId: caller.canonicalUid,
+            updatedAt: nowDate
+          },
+          caller.idToken
+        ),
+        authedDocCreate(`game_rounds/${roundId}`, roundDoc, caller.idToken)
+      ]);
+
+      const betTxId = `${roundId}-BET`;
+      const betTx = {
+        id: betTxId,
+        userId: caller.canonicalUid,
+        type: 'game_bet',
+        amount: totalStake,
+        currency: 'NGN',
+        status: 'completed',
+        hub: 'GAME_ARENA',
+        gameId: 'deepSeaJet',
+        roundId,
+        reference: betTxId,
+        purpose: `Deep Sea Jet Stake (${betsInput.length} helm${betsInput.length > 1 ? 's' : ''})`,
+        createdAtIso: nowIso,
+        timestamp: nowDate
+      };
+      await Promise.allSettled([
+        authedDocCreate(`transactions/${betTxId}`, betTx, caller.idToken),
+        authedDocCreate(`wallets/${caller.canonicalUid}/transactions/${betTxId}`, betTx, caller.idToken)
+      ]);
+
+      void applyServerGameLedgerDelta('deepSeaJet', totalStake, 0);
+    } else {
+      newDepositBalance = curPocket;
+      newPlayerBalance = curPlayer;
+      if (launchToken) {
+        await authedDocPatch(
+          `users/${caller.canonicalUid}`,
+          { lastDsjLaunchToken: launchToken, updatedAt: nowDate },
+          caller.idToken,
+          userSnap.exists ? userSnap.updateTime : undefined
+        );
+      }
+      await authedDocCreate(`game_rounds/${roundId}`, roundDoc, caller.idToken);
+    }
   }
 
   return {
@@ -364,14 +513,124 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
     serverSeedHash,
     clientSeed,
     nonce,
-    startTime,
+    startTime: finalStartTime,
     serverTime: Date.now(),
     growthRate: DSJ_GROWTH_RATE,
     status: 'flying' as const,
     totalStake,
-    bets: sanitizePublicBets(betsMap),
+    bets: sanitizePublicBets(finalBetsMap),
     newDepositBalance,
     newPlayerBalance
+  };
+}
+
+function evaluateRoundTransition(
+  round: DsjRoundRecord,
+  now: number,
+  manualCashoutConsoleId?: 1 | 2
+) {
+  const updatedBets: Record<string, DsjStoredBet> = { ...(round.bets || {}) };
+  let runningTotalPayout = roundNgn(Number(round.totalPayout || 0));
+  let newlyPaidOutTotal = 0;
+  let roundDirty = false;
+  const payoutCredits: Array<{ consoleId: 1 | 2; winPayout: number; mult: number; betAmount: number }> = [];
+
+  // 1. Settle any server-locked Auto-Cashouts that beat crashMultiplier & reached trigger time
+  for (const key of Object.keys(updatedBets)) {
+    const bet = { ...updatedBets[key] };
+    if (
+      bet.status === 'diving' &&
+      bet.isAutoCashout &&
+      round.crashMultiplier > 1.00 &&
+      bet.autoCashoutMultiplier <= round.crashMultiplier &&
+      typeof bet.autoCashoutAtMs === 'number' &&
+      now >= bet.autoCashoutAtMs
+    ) {
+      const capRemaining = roundNgn(Math.max(0, DSJ_MAX_WIN_CAP - runningTotalPayout));
+      const rawWin = roundNgn(bet.betAmount * bet.autoCashoutMultiplier);
+      const winPayout = roundNgn(Math.min(capRemaining, rawWin));
+      bet.status = 'cashed_out';
+      bet.cashoutMultiplier = bet.autoCashoutMultiplier;
+      bet.winAmount = winPayout;
+      bet.settledAtMs = bet.autoCashoutAtMs;
+      updatedBets[key] = bet;
+
+      runningTotalPayout = roundNgn(runningTotalPayout + winPayout);
+      newlyPaidOutTotal = roundNgn(newlyPaidOutTotal + winPayout);
+      payoutCredits.push({
+        consoleId: bet.consoleId,
+        winPayout,
+        mult: bet.autoCashoutMultiplier,
+        betAmount: bet.betAmount
+      });
+      roundDirty = true;
+    }
+  }
+
+  let manualSettledBet: DsjStoredBet | undefined;
+  let manualAlreadySettled = false;
+  let manualMissedCrash = false;
+
+  // 2. Process manual cashout if requested and round is still flying in server time
+  if (manualCashoutConsoleId === 1 || manualCashoutConsoleId === 2) {
+    const key = String(manualCashoutConsoleId);
+    const target = updatedBets[key] ? { ...updatedBets[key] } : undefined;
+    if (!target) {
+      throw new Error(`No active stake on Helm ${manualCashoutConsoleId} for this round.`);
+    }
+
+    if (target.status === 'cashed_out') {
+      manualAlreadySettled = true;
+      manualSettledBet = target;
+    } else if (target.status === 'crashed' || now >= round.crashAtMs || round.status === 'crashed') {
+      manualMissedCrash = true;
+    } else {
+      const serverMult = computeDsjMultiplierAt(now, round.startTime, round.crashMultiplier);
+      const capRemaining = roundNgn(Math.max(0, DSJ_MAX_WIN_CAP - runningTotalPayout));
+      const rawWin = roundNgn(target.betAmount * serverMult);
+      const winPayout = roundNgn(Math.min(capRemaining, rawWin));
+
+      target.status = 'cashed_out';
+      target.cashoutMultiplier = serverMult;
+      target.winAmount = winPayout;
+      target.settledAtMs = now;
+      updatedBets[key] = target;
+
+      runningTotalPayout = roundNgn(runningTotalPayout + winPayout);
+      newlyPaidOutTotal = roundNgn(newlyPaidOutTotal + winPayout);
+      payoutCredits.push({
+        consoleId: target.consoleId,
+        winPayout,
+        mult: serverMult,
+        betAmount: target.betAmount
+      });
+      manualSettledBet = target;
+      roundDirty = true;
+    }
+  }
+
+  // 3. Transition round to crashed if server time passed crashAtMs
+  let nextStatus = round.status;
+  if (now >= round.crashAtMs && round.status !== 'crashed') {
+    nextStatus = 'crashed';
+    for (const key of Object.keys(updatedBets)) {
+      if (updatedBets[key].status === 'diving') {
+        updatedBets[key] = { ...updatedBets[key], status: 'crashed' };
+      }
+    }
+    roundDirty = true;
+  }
+
+  return {
+    updatedBets,
+    runningTotalPayout,
+    newlyPaidOutTotal,
+    roundDirty,
+    payoutCredits,
+    nextStatus,
+    manualSettledBet,
+    manualAlreadySettled,
+    manualMissedCrash
   };
 }
 
@@ -391,21 +650,139 @@ async function syncAndEvaluateRound(
   newlyPaidOutTotal: number;
   newPlayerWallet?: number;
 }> {
-  const db = getServerDb();
-  const roundRef = db.doc(`game_rounds/${roundId}`);
-  const serverTs = getServerTimestamp();
+  if (hasAdminServiceAccount()) {
+    const db = getServerDb();
+    const roundRef = db.doc(`game_rounds/${roundId}`);
+    const adminRef = db.doc('adminStats/global');
+    const serverTs = getServerTimestamp();
 
-  let txResult: {
-    round: DsjRoundRecord;
-    manualSettledBet?: DsjStoredBet;
-    manualAlreadySettled?: boolean;
-    manualMissedCrash?: boolean;
-    newlyPaidOutTotal: number;
-    newPlayerWallet?: number;
-  } | null = null;
+    let txResult: {
+      round: DsjRoundRecord;
+      manualSettledBet?: DsjStoredBet;
+      manualAlreadySettled?: boolean;
+      manualMissedCrash?: boolean;
+      newlyPaidOutTotal: number;
+      newPlayerWallet?: number;
+    } | null = null;
 
-  await db.runTransaction(async (tx: any) => {
-    const snap = await tx.get(roundRef);
+    await db.runTransaction(async (tx: any) => {
+      const snap = await tx.get(roundRef);
+      if (!snap?.exists) {
+        throw new Error('Round not found.');
+      }
+
+      const round = snap.data() as DsjRoundRecord;
+      if (round.gameId !== 'deepSeaJet' || round.userId !== caller.canonicalUid) {
+        throw new Error('Unauthorized access to this round.');
+      }
+
+      const now = Date.now();
+      const evalRes = evaluateRoundTransition(round, now, manualCashoutConsoleId);
+
+      let newPlayerWallet: number | undefined;
+      if (evalRes.newlyPaidOutTotal > 0) {
+        const userRef = db.doc(`users/${caller.canonicalUid}`);
+        const [userSnap, adminSnap] = await Promise.all([tx.get(userRef), tx.get(adminRef)]);
+        const userData = userSnap?.exists ? userSnap.data() || {} : {};
+        const curPlayer = Number(userData.playerWallet || 0) || 0;
+        newPlayerWallet = roundNgn(curPlayer + evalRes.newlyPaidOutTotal);
+
+        tx.set(
+          userRef,
+          {
+            playerWallet: newPlayerWallet,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+
+        const nowIso = new Date(now).toISOString();
+        for (const credit of evalRes.payoutCredits) {
+          if (credit.winPayout <= 0) continue;
+          const winTxId = `${roundId}-WIN-${credit.consoleId}`;
+          const winTx = {
+            id: winTxId,
+            userId: caller.canonicalUid,
+            type: 'game_win',
+            amount: credit.winPayout,
+            currency: 'NGN',
+            status: 'completed',
+            hub: 'GAME_ARENA',
+            gameId: 'deepSeaJet',
+            roundId,
+            consoleId: credit.consoleId,
+            multiplier: credit.mult,
+            reference: winTxId,
+            purpose: `Deep Sea Jet Cashout @ ${credit.mult.toFixed(2)}x (Helm ${credit.consoleId})`,
+            createdAtIso: nowIso,
+            timestamp: serverTs
+          };
+          tx.set(db.doc(`transactions/${winTxId}`), winTx, { merge: true });
+          tx.set(db.doc(`wallets/${caller.canonicalUid}/transactions/${winTxId}`), winTx, { merge: true });
+        }
+
+        if (adminSnap) {
+          const cur = adminSnap.exists ? adminSnap.data() || {} : {};
+          const curGw = cur.gameWallets || {};
+          tx.set(
+            adminRef,
+            {
+              adminWallet: roundNgn(Number(cur.adminWallet || 0) - evalRes.newlyPaidOutTotal),
+              totalHouseGain: roundNgn(Number(cur.totalHouseGain || 0) - evalRes.newlyPaidOutTotal),
+              totalPlayers: Number(cur.totalPlayers || 0),
+              pendingPayouts: Number(cur.pendingPayouts || 0),
+              gameWallets: {
+                spinGame: roundNgn(Number(curGw.spinGame || 0)),
+                moneyCard: roundNgn(Number(curGw.moneyCard || 0)),
+                tradingGame: roundNgn(Number(curGw.tradingGame || 0)),
+                equilibrium: roundNgn(Number(curGw.equilibrium || 0)),
+                deepSeaJet: roundNgn(Number(curGw.deepSeaJet || 0) - evalRes.newlyPaidOutTotal),
+                moneyQuiz: roundNgn(Number(curGw.moneyQuiz || 0))
+              },
+              lastUpdated: serverTs
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      if (evalRes.roundDirty) {
+        tx.set(
+          roundRef,
+          {
+            status: evalRes.nextStatus,
+            bets: evalRes.updatedBets,
+            totalPayout: evalRes.runningTotalPayout,
+            updatedAt: serverTs
+          },
+          { merge: true }
+        );
+      }
+
+      txResult = {
+        round: {
+          ...round,
+          status: evalRes.nextStatus,
+          bets: evalRes.updatedBets,
+          totalPayout: evalRes.runningTotalPayout
+        },
+        manualSettledBet: evalRes.manualSettledBet,
+        manualAlreadySettled: evalRes.manualAlreadySettled,
+        manualMissedCrash: evalRes.manualMissedCrash,
+        newlyPaidOutTotal: evalRes.newlyPaidOutTotal,
+        newPlayerWallet
+      };
+    });
+
+    if (!txResult) {
+      throw new Error('Failed to evaluate Deep Sea Jet round state.');
+    }
+    return txResult;
+  }
+
+  // Authenticated REST optimistic concurrency path (AI Studio preview without service account)
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const snap = await authedDocGet(`game_rounds/${roundId}`, caller.idToken);
     if (!snap?.exists) {
       throw new Error('Round not found.');
     }
@@ -416,186 +793,111 @@ async function syncAndEvaluateRound(
     }
 
     const now = Date.now();
-    const updatedBets: Record<string, DsjStoredBet> = { ...(round.bets || {}) };
-    let runningTotalPayout = roundNgn(Number(round.totalPayout || 0));
-    let newlyPaidOutTotal = 0;
-    let roundDirty = false;
-    const payoutCredits: Array<{ consoleId: 1 | 2; winPayout: number; mult: number; betAmount: number }> = [];
+    const evalRes = evaluateRoundTransition(round, now, manualCashoutConsoleId);
+    const nowDate = new Date(now);
 
-    // 1. Settle any server-locked Auto-Cashouts that beat crashMultiplier & reached trigger time
-    for (const key of Object.keys(updatedBets)) {
-      const bet = { ...updatedBets[key] };
-      if (
-        bet.status === 'diving' &&
-        bet.isAutoCashout &&
-        round.crashMultiplier > 1.00 &&
-        bet.autoCashoutMultiplier <= round.crashMultiplier &&
-        typeof bet.autoCashoutAtMs === 'number' &&
-        now >= bet.autoCashoutAtMs
-      ) {
-        const capRemaining = roundNgn(Math.max(0, DSJ_MAX_WIN_CAP - runningTotalPayout));
-        const rawWin = roundNgn(bet.betAmount * bet.autoCashoutMultiplier);
-        const winPayout = roundNgn(Math.min(capRemaining, rawWin));
-        bet.status = 'cashed_out';
-        bet.cashoutMultiplier = bet.autoCashoutMultiplier;
-        bet.winAmount = winPayout;
-        bet.settledAtMs = bet.autoCashoutAtMs;
-        updatedBets[key] = bet;
-
-        runningTotalPayout = roundNgn(runningTotalPayout + winPayout);
-        newlyPaidOutTotal = roundNgn(newlyPaidOutTotal + winPayout);
-        payoutCredits.push({
-          consoleId: bet.consoleId,
-          winPayout,
-          mult: bet.autoCashoutMultiplier,
-          betAmount: bet.betAmount
-        });
-        roundDirty = true;
-      }
-    }
-
-    let manualSettledBet: DsjStoredBet | undefined;
-    let manualAlreadySettled = false;
-    let manualMissedCrash = false;
-
-    // 2. Process manual cashout if requested and round is still flying in server time
-    if (manualCashoutConsoleId === 1 || manualCashoutConsoleId === 2) {
-      const key = String(manualCashoutConsoleId);
-      const target = updatedBets[key] ? { ...updatedBets[key] } : undefined;
-      if (!target) {
-        throw new Error(`No active stake on Helm ${manualCashoutConsoleId} for this round.`);
-      }
-
-      if (target.status === 'cashed_out') {
-        manualAlreadySettled = true;
-        manualSettledBet = target;
-      } else if (target.status === 'crashed' || now >= round.crashAtMs || round.status === 'crashed') {
-        manualMissedCrash = true;
-      } else {
-        const serverMult = computeDsjMultiplierAt(now, round.startTime, round.crashMultiplier);
-        const capRemaining = roundNgn(Math.max(0, DSJ_MAX_WIN_CAP - runningTotalPayout));
-        const rawWin = roundNgn(target.betAmount * serverMult);
-        const winPayout = roundNgn(Math.min(capRemaining, rawWin));
-
-        target.status = 'cashed_out';
-        target.cashoutMultiplier = serverMult;
-        target.winAmount = winPayout;
-        target.settledAtMs = now;
-        updatedBets[key] = target;
-
-        runningTotalPayout = roundNgn(runningTotalPayout + winPayout);
-        newlyPaidOutTotal = roundNgn(newlyPaidOutTotal + winPayout);
-        payoutCredits.push({
-          consoleId: target.consoleId,
-          winPayout,
-          mult: serverMult,
-          betAmount: target.betAmount
-        });
-        manualSettledBet = target;
-        roundDirty = true;
-      }
-    }
-
-    // 3. Transition round to crashed if server time passed crashAtMs
-    let nextStatus = round.status;
-    if (now >= round.crashAtMs && round.status !== 'crashed') {
-      nextStatus = 'crashed';
-      for (const key of Object.keys(updatedBets)) {
-        if (updatedBets[key].status === 'diving') {
-          updatedBets[key] = { ...updatedBets[key], status: 'crashed' };
+    if (evalRes.roundDirty) {
+      try {
+        await authedDocPatch(
+          `game_rounds/${roundId}`,
+          {
+            status: evalRes.nextStatus,
+            bets: evalRes.updatedBets,
+            totalPayout: evalRes.runningTotalPayout,
+            updatedAt: nowDate
+          },
+          caller.idToken,
+          snap.updateTime
+        );
+      } catch (patchErr: any) {
+        if (isFirestoreContentionError(patchErr) && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 25 + attempt * 20));
+          continue;
         }
+        throw patchErr;
       }
-      roundDirty = true;
     }
 
     let newPlayerWallet: number | undefined;
-    if (newlyPaidOutTotal > 0) {
-      const userRef = db.doc(`users/${caller.canonicalUid}`);
-      const userSnap = await tx.get(userRef);
-      const userData = userSnap?.exists ? userSnap.data() || {} : {};
-      const curPlayer = Number(userData.playerWallet || 0) || 0;
-      newPlayerWallet = roundNgn(curPlayer + newlyPaidOutTotal);
-
-      tx.set(
-        userRef,
-        {
-          playerWallet: newPlayerWallet,
-          updatedAt: serverTs
-        },
-        { merge: true }
-      );
-
-      const nowIso = new Date(now).toISOString();
-      for (const credit of payoutCredits) {
-        if (credit.winPayout <= 0) continue;
-        const winTxId = `${roundId}-WIN-${credit.consoleId}`;
-        const winTx = {
-          id: winTxId,
-          userId: caller.canonicalUid,
-          type: 'game_win',
-          amount: credit.winPayout,
-          currency: 'NGN',
-          status: 'completed',
-          hub: 'GAME_ARENA',
-          gameId: 'deepSeaJet',
-          roundId,
-          consoleId: credit.consoleId,
-          multiplier: credit.mult,
-          reference: winTxId,
-          purpose: `Deep Sea Jet Cashout @ ${credit.mult.toFixed(2)}x (Helm ${credit.consoleId})`,
-          createdAtIso: nowIso,
-          timestamp: serverTs
-        };
-        tx.set(db.doc(`transactions/${winTxId}`), winTx, { merge: true });
-        tx.set(db.doc(`wallets/${caller.canonicalUid}/transactions/${winTxId}`), winTx, { merge: true });
+    if (evalRes.newlyPaidOutTotal > 0) {
+      for (let uAttempt = 0; uAttempt < 4; uAttempt++) {
+        const userSnap = await authedDocGet(`users/${caller.canonicalUid}`, caller.idToken);
+        const userData = userSnap?.exists ? userSnap.data() || {} : {};
+        const curPlayer = Number(userData.playerWallet || 0) || 0;
+        newPlayerWallet = roundNgn(curPlayer + evalRes.newlyPaidOutTotal);
+        try {
+          await authedDocPatch(
+            `users/${caller.canonicalUid}`,
+            { playerWallet: newPlayerWallet, updatedAt: nowDate },
+            caller.idToken,
+            userSnap.exists ? userSnap.updateTime : undefined
+          );
+          break;
+        } catch (uErr: any) {
+          if (isFirestoreContentionError(uErr) && uAttempt < 3) {
+            await new Promise((r) => setTimeout(r, 25 + uAttempt * 20));
+            continue;
+          }
+          throw uErr;
+        }
       }
-    }
 
-    if (roundDirty) {
-      tx.set(
-        roundRef,
-        {
-          status: nextStatus,
-          bets: updatedBets,
-          totalPayout: runningTotalPayout,
-          updatedAt: serverTs
-        },
-        { merge: true }
+      const nowIso = nowDate.toISOString();
+      await Promise.allSettled(
+        evalRes.payoutCredits
+          .filter((c) => c.winPayout > 0)
+          .flatMap((credit) => {
+            const winTxId = `${roundId}-WIN-${credit.consoleId}`;
+            const winTx = {
+              id: winTxId,
+              userId: caller.canonicalUid,
+              type: 'game_win',
+              amount: credit.winPayout,
+              currency: 'NGN',
+              status: 'completed',
+              hub: 'GAME_ARENA',
+              gameId: 'deepSeaJet',
+              roundId,
+              consoleId: credit.consoleId,
+              multiplier: credit.mult,
+              reference: winTxId,
+              purpose: `Deep Sea Jet Cashout @ ${credit.mult.toFixed(2)}x (Helm ${credit.consoleId})`,
+              createdAtIso: nowIso,
+              timestamp: nowDate
+            };
+            return [
+              authedDocCreate(`transactions/${winTxId}`, winTx, caller.idToken),
+              authedDocCreate(`wallets/${caller.canonicalUid}/transactions/${winTxId}`, winTx, caller.idToken)
+            ];
+          })
       );
+
+      void applyServerGameLedgerDelta('deepSeaJet', 0, evalRes.newlyPaidOutTotal);
     }
 
-    txResult = {
+    return {
       round: {
         ...round,
-        status: nextStatus,
-        bets: updatedBets,
-        totalPayout: runningTotalPayout
+        status: evalRes.nextStatus,
+        bets: evalRes.updatedBets,
+        totalPayout: evalRes.runningTotalPayout
       },
-      manualSettledBet,
-      manualAlreadySettled,
-      manualMissedCrash,
-      newlyPaidOutTotal,
+      manualSettledBet: evalRes.manualSettledBet,
+      manualAlreadySettled: evalRes.manualAlreadySettled,
+      manualMissedCrash: evalRes.manualMissedCrash,
+      newlyPaidOutTotal: evalRes.newlyPaidOutTotal,
       newPlayerWallet
     };
-  });
-
-  if (!txResult) {
-    throw new Error('Failed to evaluate Deep Sea Jet round state.');
   }
 
-  if (txResult.newlyPaidOutTotal > 0) {
-    await applyServerGameLedgerDelta('deepSeaJet', 0, txResult.newlyPaidOutTotal);
-  }
-
-  return txResult;
+  throw new Error('Failed to evaluate Deep Sea Jet round state.');
 }
 
 export async function getDsjRoundState(caller: VerifiedGameCaller, roundId: string) {
   const cleanId = String(roundId || '').trim();
   if (!cleanId) throw new Error('roundId is required.');
 
-  const db = getServerDb();
-  const snap = await db.doc(`game_rounds/${cleanId}`).get();
+  const snap = await authedDocGet(`game_rounds/${cleanId}`, caller.idToken);
   if (!snap?.exists) {
     throw new Error('Round not found.');
   }
@@ -651,7 +953,7 @@ export async function getDsjRoundState(caller: VerifiedGameCaller, roundId: stri
     };
   }
 
-  // Crash time reached or auto-cashout due: run atomic settlement transaction
+  // Crash time reached or auto-cashout due: run atomic settlement
   const evaluated = await syncAndEvaluateRound(caller, cleanId);
   const { round, newPlayerWallet } = evaluated;
   const settledNow = Date.now();

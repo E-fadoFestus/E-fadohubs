@@ -155,6 +155,9 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   const isPracticeModeRef = useRef(isPracticeMode);
   isPracticeModeRef.current = isPracticeMode;
 
+  const currentBalanceRef = useRef(currentBalance);
+  currentBalanceRef.current = currentBalance;
+
   const autoBetConsole1Ref = useRef(autoBetConsole1);
   autoBetConsole1Ref.current = autoBetConsole1;
 
@@ -264,6 +267,9 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
   }, [isSessionActive]);
 
   const getBearerHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    if (typeof (auth as any)?.authStateReady === 'function') {
+      await (auth as any).authStateReady().catch(() => {});
+    }
     const currentUser = auth.currentUser;
     const token = currentUser ? await currentUser.getIdToken() : '';
     const headers: Record<string, string> = {
@@ -625,11 +631,82 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
           : []),
       ];
 
-      if (practiceMode) {
-        // PRACTICE DEMO MODE: Purely local simulation, never touches real wallets
-        const totalStake = placedBets.reduce((s, b) => s + b.betAmount, 0);
-        if (totalStake > 0) {
-          setPracticeBalance((prev) => Math.max(0, Number((prev - totalStake).toFixed(2))));
+      let effectivePracticeMode = practiceMode;
+      let spectatorUnauthed = false;
+
+      if (!effectivePracticeMode) {
+        // REAL STAKES MODE: Server decides crash point & locks stake upfront!
+        const headers = await getBearerHeaders();
+        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
+
+        if (!headers.Authorization) {
+          if (placedBets.length === 0) {
+            // Spectator dive (no stake placed, no auth session yet): animate locally instead of error-looping
+            effectivePracticeMode = true;
+            spectatorUnauthed = true;
+            roundPracticeModeRef.current = true;
+          } else {
+            showTempNotice('Please sign in with your EFADO account to stake Real NGN (or switch to Practice Demo in Cashier).');
+            setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+            setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+            startBettingPhaseRef.current();
+            return;
+          }
+        }
+
+        if (!spectatorUnauthed) {
+          const abortCtrl = new AbortController();
+          launchAbortRef.current = abortCtrl;
+
+          const startResp = await fetch(getBackendUrl('/api/game/dsj/start'), {
+            method: 'POST',
+            headers,
+            signal: abortCtrl.signal,
+            body: JSON.stringify({
+              clientSeed: currentClientSeedRef.current,
+              nonce: currentNonceRef.current,
+              launchToken: mySlotToken,
+              bets: placedBets,
+            }),
+          });
+          if (launchAbortRef.current === abortCtrl) {
+            launchAbortRef.current = null;
+          }
+          if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
+
+          const startData = await startResp.json().catch(() => ({}));
+          if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
+
+          if (!startResp.ok || !startData?.success || !startData?.roundId) {
+            const errMsg = startData?.error || 'Could not start round — check your wallet balance.';
+            showTempNotice(errMsg);
+            setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+            setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
+            startBettingPhaseRef.current();
+            return;
+          }
+
+          // Server locked stake & started round — client NEVER receives crashMultiplier!
+          setCurrentRoundId(startData.roundId);
+          currentRoundIdRef.current = startData.roundId;
+          if (startData.serverSeedHash) {
+            setCurrentServerSeedHash(startData.serverSeedHash);
+            currentServerSeedHashRef.current = startData.serverSeedHash;
+          }
+          practiceCrashRef.current = 0;
+          growthRateRef.current = Number(startData.growthRate || DSJ_GROWTH_RATE);
+          serverStartTimeRef.current = Number(startData.startTime || Date.now());
+          serverSkewMsRef.current = Date.now() - Number(startData.serverTime || Date.now());
+        }
+      }
+
+      if (effectivePracticeMode) {
+        // PRACTICE DEMO / UN-AUTHED SPECTATOR: Purely local simulation, never touches real wallets
+        if (practiceMode) {
+          const totalStake = placedBets.reduce((s, b) => s + b.betAmount, 0);
+          if (totalStake > 0) {
+            setPracticeBalance((prev) => Math.max(0, Number((prev - totalStake).toFixed(2))));
+          }
         }
 
         const houseEdgeRoll = Math.random();
@@ -639,68 +716,13 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
         if (rawCrash > 1000.0) rawCrash = 1000.0;
         const targetCrash = Number(rawCrash.toFixed(2));
 
-        const demoRoundId = `demo-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+        const demoRoundId = `${spectatorUnauthed ? 'spec' : 'demo'}-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
         setCurrentRoundId(demoRoundId);
         currentRoundIdRef.current = demoRoundId;
         practiceCrashRef.current = targetCrash;
         growthRateRef.current = DSJ_GROWTH_RATE;
         serverStartTimeRef.current = Date.now();
         serverSkewMsRef.current = 0;
-      } else {
-        // REAL STAKES MODE: Server decides crash point & locks stake upfront!
-        const headers = await getBearerHeaders();
-        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
-
-        if (!headers.Authorization) {
-          showTempNotice('Please sign in to launch a real Deep Sea Jet dive.');
-          setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
-          setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
-          startBettingPhaseRef.current();
-          return;
-        }
-
-        const abortCtrl = new AbortController();
-        launchAbortRef.current = abortCtrl;
-
-        const startResp = await fetch(getBackendUrl('/api/game/dsj/start'), {
-          method: 'POST',
-          headers,
-          signal: abortCtrl.signal,
-          body: JSON.stringify({
-            clientSeed: currentClientSeedRef.current,
-            nonce: currentNonceRef.current,
-            launchToken: mySlotToken,
-            bets: placedBets,
-          }),
-        });
-        if (launchAbortRef.current === abortCtrl) {
-          launchAbortRef.current = null;
-        }
-        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
-
-        const startData = await startResp.json().catch(() => ({}));
-        if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
-
-        if (!startResp.ok || !startData?.success || !startData?.roundId) {
-          const errMsg = startData?.error || 'Could not start round — check your wallet balance.';
-          showTempNotice(errMsg);
-          setBet1((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
-          setBet2((prev) => (prev.status === 'placed' ? { ...prev, status: 'idle' } : prev));
-          startBettingPhaseRef.current();
-          return;
-        }
-
-        // Server locked stake & started round — client NEVER receives crashMultiplier!
-        setCurrentRoundId(startData.roundId);
-        currentRoundIdRef.current = startData.roundId;
-        if (startData.serverSeedHash) {
-          setCurrentServerSeedHash(startData.serverSeedHash);
-          currentServerSeedHashRef.current = startData.serverSeedHash;
-        }
-        practiceCrashRef.current = 0;
-        growthRateRef.current = Number(startData.growthRate || DSJ_GROWTH_RATE);
-        serverStartTimeRef.current = Number(startData.startTime || Date.now());
-        serverSkewMsRef.current = Date.now() - Number(startData.serverTime || Date.now());
       }
 
       if (!isSessionActive() || roundSeqRef.current !== mySeq) return;
@@ -751,7 +773,7 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
       gameStateRef.current = 'diving';
 
       // Start server polling in Real mode (immediate 160ms check + every 250ms, non-overlapping)
-      if (!practiceMode) {
+      if (!effectivePracticeMode) {
         instantPollTimeoutRef.current = setTimeout(() => {
           instantPollTimeoutRef.current = null;
           if (isSessionActive() && roundSeqRef.current === mySeq) {
@@ -896,17 +918,31 @@ export const DeepSeaJetGame: React.FC<DeepSeaJetGameProps> = ({
     setMultiplier(1.0);
     multiplierRef.current = 1.0;
 
-    // Handle Auto-Bet
+    // Handle Auto-Bet with balance check so insolvent auto-bet doesn't loop errors
+    const availBal = currentBalanceRef.current;
+    const wantAuto1 = autoBetConsole1Ref.current && availBal >= bet1Ref.current.betAmount;
+    const remAfter1 = wantAuto1 ? availBal - bet1Ref.current.betAmount : availBal;
+    const wantAuto2 = autoBetConsole2Ref.current && remAfter1 >= bet2Ref.current.betAmount;
+
+    if (autoBetConsole1Ref.current && !wantAuto1) {
+      setAutoBetConsole1(false);
+      showTempNotice('Auto-Bet Helm 1 paused: insufficient wallet balance.');
+    }
+    if (autoBetConsole2Ref.current && !wantAuto2) {
+      setAutoBetConsole2(false);
+      showTempNotice('Auto-Bet Helm 2 paused: insufficient wallet balance.');
+    }
+
     setBet1((prev) => ({
       ...prev,
-      status: autoBetConsole1Ref.current ? 'placed' : 'idle',
+      status: wantAuto1 ? 'placed' : 'idle',
       winAmount: undefined,
       cashoutMultiplier: undefined,
     }));
 
     setBet2((prev) => ({
       ...prev,
-      status: autoBetConsole2Ref.current ? 'placed' : 'idle',
+      status: wantAuto2 ? 'placed' : 'idle',
       winAmount: undefined,
       cashoutMultiplier: undefined,
     }));
