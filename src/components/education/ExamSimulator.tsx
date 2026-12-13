@@ -2147,164 +2147,166 @@ export const ExamSimulator: React.FC<{
   if (view === 'subjects') {
     const englishSubject = subjectsPool.find((s) => s.id === 'english') || subjectsPool[0];
     const otherSubjects = subjectsPool.filter((s) => s.id !== englishSubject?.id);
+    const hasPickedAllFour = selectedSubjectIds.length >= 4;
 
     return (
-      <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
-        <div className="max-w-md mx-auto w-full flex-grow flex flex-col justify-between pb-6">
-          <div>
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <button
-                type="button"
-                onClick={() => setView('mode')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
-              </button>
-              <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
-            </div>
+      <div className="min-h-full bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col">
+        <div
+          className={`max-w-md mx-auto w-full px-3 pt-3 sm:px-6 sm:pt-5 flex flex-col gap-3 ${
+            hasPickedAllFour ? 'pb-4' : 'pb-6'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setView('mode')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/90 border border-sky-200 text-[#0A1D4E] hover:bg-white text-sm font-bold shadow-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
+            <CurrencySelector allowedCodes={ALLOWED_JAMB_CURRENCY_CODES} />
+          </div>
 
-            <div className="text-center mb-5 space-y-1.5">
-              <h1 className="text-3xl font-black tracking-tight text-[#0A1D4E] leading-tight">
-                Choose Your
-                <br />4 Subjects
-              </h1>
-              <p className="text-sm font-medium text-slate-600">
-                Pick 4 subjects to practice. Use of English is compulsory.
-              </p>
-            </div>
+          <div className="text-center space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#0A1D4E] leading-tight">
+              Choose Your 4 Subjects
+            </h1>
+            <p className="text-xs sm:text-sm font-medium text-slate-600">
+              Pick 4 subjects to practice. Use of English is compulsory.
+            </p>
+          </div>
 
-            {/* White Checklist Card matching Picture 6 Phones 1 & 2 */}
-            <div className="bg-white rounded-[1.75rem] border border-sky-100 shadow-md overflow-hidden">
-              {/* Locked Use of English row + JAMB Novel Section Selector (English ONLY) */}
-              {englishSubject && (
-                <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Lock className="w-5 h-5 text-[#0A1D4E] shrink-0" />
-                      <div className="min-w-0">
-                        <span className="block text-base sm:text-lg font-black text-[#0A1D4E] truncate">
-                          {englishSubject.name}
+          {/* White Checklist Card */}
+          <div className="bg-white rounded-[1.5rem] sm:rounded-[1.75rem] border border-sky-100 shadow-md overflow-hidden">
+            {/* Locked Use of English row + JAMB Novel Section Selector (English ONLY) */}
+            {englishSubject && (
+              <div className="px-4 py-3 sm:px-5 sm:py-4 bg-slate-50/80 border-b border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Lock className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D4E] shrink-0" />
+                    <div className="min-w-0">
+                      <span className="block text-sm sm:text-lg font-black text-[#0A1D4E] truncate">
+                        {englishSubject.name}
+                      </span>
+                      {examType === 'JAMB' && (
+                        <span className="block text-[11px] font-bold text-slate-600 leading-tight">
+                          {englishSubject.questions.length} Questions (incl. Wounds to Wings Novel)
                         </span>
-                        {examType === 'JAMB' && (
-                          <span className="block text-[11px] font-bold text-slate-600">
-                            {englishSubject.questions.length} Questions (incl. Wounds to Wings Novel)
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-[11px] font-extrabold shrink-0">
-                      <Lock className="w-3 h-3" />
-                      Compulsory
-                    </span>
-                  </div>
-
-                  {examType === 'JAMB' && (
-                    <div className="rounded-xl bg-white border border-sky-200 p-2.5 space-y-2">
-                      <p className="text-[11px] font-extrabold text-[#0A1D4E]">
-                        Use of English Sections:
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEnglishSectionFilter('all');
-                            setIsWoundsNovelOnlyRun(false);
-                          }}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-black text-left transition-all cursor-pointer border ${
-                            englishSectionFilter === 'all'
-                              ? 'bg-[#0066F5] text-white border-[#0066F5] shadow-sm'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
-                          }`}
-                        >
-                          All English + Novel ({englishSubject.questions.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEnglishSectionFilter('wounds_to_wings')}
-                          className={`px-2.5 py-2 rounded-lg text-[11px] font-black text-left transition-all cursor-pointer border ${
-                            englishSectionFilter === 'wounds_to_wings'
-                              ? 'bg-[#0A4D2E] text-white border-[#0A4D2E] shadow-sm'
-                              : 'bg-emerald-50/70 text-[#0A4D2E] border-emerald-200 hover:bg-emerald-100/70'
-                          }`}
-                        >
-                          {WOUNDS_TO_WINGS_SECTION_TITLE}
-                        </button>
-                      </div>
-
-                      {englishSectionFilter === 'wounds_to_wings' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsWoundsNovelOnlyRun(true);
-                            setView('instructions');
-                          }}
-                          className="w-full py-2 px-3 rounded-lg bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black tracking-wide transition-all cursor-pointer"
-                        >
-                          Practice Wounds to Wings (150 Qs) — English Only →
-                        </button>
                       )}
                     </div>
-                  )}
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-200 text-slate-700 text-[10px] sm:text-[11px] font-extrabold shrink-0">
+                    <Lock className="w-3 h-3" />
+                    Compulsory
+                  </span>
                 </div>
-              )}
 
-              {/* Scrollable Subject Checkboxes */}
-              <div className="max-h-[46vh] overflow-y-auto divide-y divide-slate-100">
-                {otherSubjects.map((s) => {
-                  const isSelected = selectedSubjectIds.includes(s.id);
-                  const isFull = selectedSubjectIds.length >= 4 && !isSelected;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      disabled={isFull}
-                      onClick={() => toggleSubject(s.id)}
-                      className={`w-full px-5 py-3.5 flex items-center gap-3.5 text-left transition-colors ${
-                        isFull ? 'opacity-45 cursor-not-allowed' : 'hover:bg-sky-50/60 cursor-pointer'
+                {examType === 'JAMB' && (
+                  <div className="rounded-xl bg-white border border-sky-200 p-2 space-y-1.5">
+                    <p className="text-[11px] font-extrabold text-[#0A1D4E]">
+                      Use of English Sections:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEnglishSectionFilter('all');
+                          setIsWoundsNovelOnlyRun(false);
+                        }}
+                        className={`px-2.5 py-2 rounded-lg text-[11px] font-black text-left transition-all cursor-pointer border ${
+                          englishSectionFilter === 'all'
+                            ? 'bg-[#0066F5] text-white border-[#0066F5] shadow-sm'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50'
+                        }`}
+                      >
+                        All English + Novel ({englishSubject.questions.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEnglishSectionFilter('wounds_to_wings')}
+                        className={`px-2.5 py-2 rounded-lg text-[11px] font-black text-left transition-all cursor-pointer border ${
+                          englishSectionFilter === 'wounds_to_wings'
+                            ? 'bg-[#0A4D2E] text-white border-[#0A4D2E] shadow-sm'
+                            : 'bg-emerald-50/70 text-[#0A4D2E] border-emerald-200 hover:bg-emerald-100/70'
+                        }`}
+                      >
+                        {WOUNDS_TO_WINGS_SECTION_TITLE}
+                      </button>
+                    </div>
+
+                    {englishSectionFilter === 'wounds_to_wings' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsWoundsNovelOnlyRun(true);
+                          setView('instructions');
+                        }}
+                        className="w-full py-2 px-3 rounded-lg bg-[#0A4D2E] hover:bg-[#083D24] text-white text-xs font-black tracking-wide transition-all cursor-pointer"
+                      >
+                        Practice Wounds to Wings (150 Qs) — English Only →
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Scrollable Subject Checkboxes */}
+            <div className="max-h-[38vh] sm:max-h-[44vh] overflow-y-auto divide-y divide-slate-100">
+              {otherSubjects.map((s) => {
+                const isSelected = selectedSubjectIds.includes(s.id);
+                const isFull = selectedSubjectIds.length >= 4 && !isSelected;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    disabled={isFull}
+                    onClick={() => toggleSubject(s.id)}
+                    className={`w-full px-4 py-2.5 sm:px-5 sm:py-3.5 flex items-center gap-3 text-left transition-colors ${
+                      isFull ? 'opacity-45 cursor-not-allowed' : 'hover:bg-sky-50/60 cursor-pointer'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
+                        isSelected
+                          ? 'bg-[#0066F5] border-[#0066F5] text-white'
+                          : 'bg-white border-slate-400 text-transparent'
                       }`}
                     >
-                      <span
-                        className={`w-6 h-6 rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
-                          isSelected
-                            ? 'bg-[#0066F5] border-[#0066F5] text-white'
-                            : 'bg-white border-slate-400 text-transparent'
-                        }`}
-                      >
-                        <Check className="w-4 h-4 stroke-[3]" />
-                      </span>
-                      <span
-                        className={`text-base sm:text-lg font-extrabold truncate ${
-                          isSelected ? 'text-[#0A1D4E]' : 'text-slate-700'
-                        }`}
-                      >
-                        {s.name}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                    </span>
+                    <span
+                      className={`text-sm sm:text-lg font-extrabold truncate ${
+                        isSelected ? 'text-[#0A1D4E]' : 'text-slate-700'
+                      }`}
+                    >
+                      {s.name}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Bottom Counter & START EXAM Button matching Picture 6 */}
-          <div className="mt-5 space-y-3">
-            <div className="rounded-2xl bg-[#DCEBFF] px-5 py-3.5 text-center">
+          {/* Inline Counter & START EXAM Button directly below the subject list */}
+          <div className="space-y-2.5">
+            <div className="rounded-2xl bg-[#DCEBFF] px-4 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between">
               <p className="text-xs sm:text-sm font-bold text-[#0A1D4E]">You have picked</p>
-              <p className="text-2xl font-black text-[#0A1D4E] tabular-nums">
+              <p className="text-xl sm:text-2xl font-black text-[#0A1D4E] tabular-nums">
                 {selectedSubjectIds.length} / 4
               </p>
             </div>
 
             <button
               type="button"
-              disabled={selectedSubjectIds.length < 4}
+              disabled={!hasPickedAllFour}
               onClick={() => {
                 setIsWoundsNovelOnlyRun(false);
                 setView('instructions');
               }}
-              className={`w-full min-h-[54px] py-3.5 px-6 rounded-2xl text-lg font-black tracking-wide transition-all ${
-                selectedSubjectIds.length < 4
+              className={`w-full min-h-[52px] py-3 px-6 rounded-2xl text-base sm:text-lg font-black tracking-wide transition-all ${
+                !hasPickedAllFour
                   ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                   : 'bg-[#0066F5] hover:bg-[#0052CC] text-white shadow-md active:scale-[0.98] cursor-pointer'
               }`}
@@ -2313,6 +2315,32 @@ export const ExamSimulator: React.FC<{
             </button>
           </div>
         </div>
+
+        {/* Sticky Bottom Bar on Phone when 4 Subjects are Selected */}
+        {hasPickedAllFour && (
+          <div className="sticky bottom-0 left-0 right-0 z-50 mt-auto bg-white/95 backdrop-blur-md border-t-2 border-sky-200 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 shadow-[0_-8px_24px_rgba(10,29,78,0.14)]">
+            <div className="max-w-md mx-auto flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black text-[#0A1D4E] leading-tight">
+                  4 Subjects Selected
+                </p>
+                <p className="text-[11px] font-bold text-[#0066F5] leading-tight">
+                  Ready to begin
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWoundsNovelOnlyRun(false);
+                  setView('instructions');
+                }}
+                className="shrink-0 min-h-[48px] px-5 py-3 rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-sm sm:text-base font-black tracking-wide shadow-md active:scale-[0.98] transition-all cursor-pointer"
+              >
+                START EXAM NOW
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -2356,8 +2384,8 @@ export const ExamSimulator: React.FC<{
         : '2 Hours (CBT Mock) — Result shown after Submit';
 
     return (
-      <div className="min-h-screen bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-4 sm:p-6 flex flex-col overflow-y-auto">
-        <div className="max-w-md mx-auto w-full flex-grow flex flex-col justify-between pb-6">
+      <div className="min-h-full bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] p-3 sm:p-6 flex flex-col">
+        <div className="max-w-md mx-auto w-full flex flex-col gap-4 pb-6">
           <div>
             <div className="flex items-center justify-between gap-3 mb-4">
               <button
@@ -2421,7 +2449,7 @@ export const ExamSimulator: React.FC<{
             </div>
           </div>
 
-          <div className="mt-5">
+          <div className="mt-1">
             <button
               type="button"
               onClick={() => handleStartExam()}

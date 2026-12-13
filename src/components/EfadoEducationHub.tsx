@@ -1454,7 +1454,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             initial={{ opacity: 0, x: 100 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 100 }}
-            className="fixed inset-0 z-[60] bg-[#E8F4FF]"
+            className="fixed inset-0 z-[60] bg-[#E8F4FF] overflow-y-auto overscroll-contain"
           >
              <ExamSimulator 
                 onClose={() => {
