@@ -1,8 +1,10 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
+import App from '@app-entry';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
+
+const isPlayStoreCbtOnly = import.meta.env.VITE_PLAYSTORE_CBT_ONLY === 'true';
 
 // Detect if we are in development or within the AI Studio preview frame
 const isDevContext = typeof window !== 'undefined' && (
@@ -12,8 +14,8 @@ const isDevContext = typeof window !== 'undefined' && (
   window !== window.parent
 );
 
-if (isDevContext) {
-  // Active Service Worker Unregistration to fix reload loops, flickering, and blank screens in dev preview frames
+if (isDevContext || isPlayStoreCbtOnly) {
+  // Active Service Worker Unregistration to fix reload loops, flickering, and blank screens in dev preview frames or Capacitor WebView
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then((registrations) => {
       for (const registration of registrations) {

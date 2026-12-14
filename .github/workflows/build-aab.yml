@@ -1,0 +1,121 @@
+name: Build Signed Release AAB
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode (1 for new app, 5 if updating existing EFADO JAMB CBT)'
+        required: false
+        default: '1'
+      version_name:
+        description: 'Android versionName (1.0.0 for new app, 1.0.4 if updating existing)'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build-aab:
+    name: Build Signed Release AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Java 21 (required by Capacitor 8)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses and install SDK 36
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build CBT-only web assets and sync Capacitor Android
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          VITE_PLAYSTORE_CBT_ONLY: 'true'
+          VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL || 'https://e-fado.com' }}
+          VITE_PAYSTACK_PUBLIC_KEY: ${{ secrets.VITE_PAYSTACK_PUBLIC_KEY }}
+        run: npm run cap:android
+
+      - name: Validate and decode Android release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          for var_name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var_name}" ]; then
+              echo "Error: GitHub Secret $var_name is missing or empty."
+              exit 1
+            fi
+          done
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ github.workspace }}/android/efado-release.jks"
+          test -s "${{ github.workspace }}/android/efado-release.jks"
+
+          keytool -list \
+            -keystore "${{ github.workspace }}/android/efado-release.jks" \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" > /dev/null
+
+      - name: Build Signed Release AAB
+        working-directory: android
+        env:
+          EFADO_KEYSTORE_FILE: ${{ github.workspace }}/android/efado-release.jks
+          EFADO_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          EFADO_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          EFADO_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon --stacktrace \
+            -PefadoVersionCode="${{ github.event.inputs.version_code || '1' }}" \
+            -PefadoVersionName="${{ github.event.inputs.version_name || '1.0.0' }}"
+
+      - name: Verify Signed Release AAB
+        run: |
+          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB_PATH"
+          jarsigner -verify "$AAB_PATH"
+          ls -lh "$AAB_PATH"
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "${{ github.workspace }}/android/efado-release.jks"
+
+      - name: Upload Signed AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30

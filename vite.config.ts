@@ -6,11 +6,14 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const isPlayStoreCbtOnly =
+    process.env.VITE_PLAYSTORE_CBT_ONLY === 'true' || env.VITE_PLAYSTORE_CBT_ONLY === 'true';
   return {
     plugins: [
       react(), 
       tailwindcss(),
       VitePWA({
+        disable: isPlayStoreCbtOnly,
         registerType: 'autoUpdate',
         devOptions: {
           enabled: false
@@ -97,10 +100,15 @@ export default defineConfig(({mode}) => {
       'import.meta.env.VITE_PAYPAL_HOSTED_BUTTON_ID': JSON.stringify(env.VITE_PAYPAL_HOSTED_BUTTON_ID || ''),
       'import.meta.env.VITE_PAYPAL_CLIENT_ID': JSON.stringify(env.VITE_PAYPAL_CLIENT_ID || ''),
       'import.meta.env.VITE_PAYSTACK_PUBLIC_KEY': JSON.stringify(env.VITE_PAYSTACK_PUBLIC_KEY || env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || ''),
+      'import.meta.env.VITE_PLAYSTORE_CBT_ONLY': JSON.stringify(isPlayStoreCbtOnly ? 'true' : 'false'),
     },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+        '@app-entry': path.resolve(
+          __dirname,
+          isPlayStoreCbtOnly ? 'src/PlayStoreCbtApp.tsx' : 'src/App.tsx'
+        ),
       },
     },
     server: {

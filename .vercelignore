@@ -1,0 +1,9 @@
+# Exclude native Android build, GitHub workflows, and Play Store bundle artifacts from Vercel deployments
+android/
+.github/
+PLAY_STORE_LAUNCH_GUIDE.md
+*.jks
+*.keystore
+*.aab
+*.apk
+keystore.properties

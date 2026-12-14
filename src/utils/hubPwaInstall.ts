@@ -91,6 +91,63 @@ export interface BeforeInstallPromptEventLike extends Event {
 
 const GLOBAL_PROMPT_KEY = '__efadoDeferredInstallPrompt';
 const PROMPT_UPDATED_EVENT = 'efado:pwa-prompt-updated';
+const INSTALLED_HUBS_STORAGE_KEY = 'efado_installed_pwa_hubs_v1';
+const INSTALLED_UPDATED_EVENT = 'efado:pwa-installed-updated';
+
+export function getInstalledHubIds(): InstallableHubId[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(INSTALLED_HUBS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isHubMarkedInstalled(hubId: InstallableHubId): boolean {
+  return getInstalledHubIds().includes(hubId);
+}
+
+export function markHubInstalled(hubId: InstallableHubId): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = new Set(getInstalledHubIds());
+    current.add(hubId);
+    window.localStorage.setItem(INSTALLED_HUBS_STORAGE_KEY, JSON.stringify(Array.from(current)));
+    window.dispatchEvent(new CustomEvent(INSTALLED_UPDATED_EVENT));
+  } catch {}
+}
+
+export function clearHubInstalled(hubId: InstallableHubId): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = getInstalledHubIds();
+    if (!current.includes(hubId)) return;
+    const next = current.filter((id) => id !== hubId);
+    window.localStorage.setItem(INSTALLED_HUBS_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(INSTALLED_UPDATED_EVENT));
+  } catch {}
+}
+
+export function subscribeInstalledHubs(cb: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(INSTALLED_UPDATED_EVENT, cb);
+  return () => window.removeEventListener(INSTALLED_UPDATED_EVENT, cb);
+}
+
+export async function checkRelatedInstalledApps(): Promise<boolean> {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    const fn = (navigator as any).getInstalledRelatedApps;
+    if (typeof fn !== 'function') return false;
+    const related = await fn.call(navigator);
+    return Array.isArray(related) && related.length > 0;
+  } catch {
+    return false;
+  }
+}
 
 export function getStoredInstallPrompt(): BeforeInstallPromptEventLike | null {
   if (typeof window === 'undefined') return null;

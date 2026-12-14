@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "NODE_OPTIONS=--max-old-space-size=1536 vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build:cbt": "VITE_PLAYSTORE_CBT_ONLY=true VITE_BACKEND_URL=https://e-fado.com NODE_OPTIONS=--max-old-space-size=1536 vite build",
     "start": "node dist/server.cjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "cap:sync": "npx cap sync android",
-    "cap:android": "npm run build && npx cap sync android"
+    "cap:android": "npm run build:cbt && rm -rf dist/assets/deepsea-jet.* dist/assets/market dist/assets/fairly-used dist/assets/aistudio dist/manifests dist/play-store dist/efado_super_app_* && npx cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
