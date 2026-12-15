@@ -355,7 +355,7 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
       (snap) => {
         const now = Date.now();
         const items = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as AdListing))
+          .map((d) => ({ ...d.data(), id: d.id } as AdListing))
           .filter(
             (ad) =>
               ad.status !== 'deleted' &&
@@ -1134,9 +1134,9 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {freshAdverts.map((ad) => (
+            {freshAdverts.map((ad, adIdx) => (
               <AdvertCard
-                key={ad.id}
+                key={`${ad.id || 'ad'}-${adIdx}`}
                 ad={ad}
                 user={user}
                 onOpenDetail={(target) => {

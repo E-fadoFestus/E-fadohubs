@@ -1740,7 +1740,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pr-2 mb-6 relative z-10">
                 {activeHubDetails.subCategories.map((sub: any, idx: number) => (
                   <motion.div 
-                    key={sub.title}
+                    key={`${sub.title}-${idx}`}
                     initial={{ opacity: 0, y: 15 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: idx * 0.05 }}
@@ -1830,9 +1830,9 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                         </div>
                         {sub.tags && (
                           <div className="flex flex-col gap-1.5 items-end">
-                            {sub.tags.map((tag: any) => (
+                            {sub.tags.map((tag: any, tagIdx: number) => (
                               <span 
-                                key={tag} 
+                                key={`${tag}-${tagIdx}`} 
                                 className={`px-2.5 py-0.5 rounded text-[8px] font-black uppercase tracking-widest ${
                                   tag === 'Most Visited' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' : 
                                   'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'

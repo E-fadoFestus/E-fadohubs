@@ -31,7 +31,6 @@ import {
   sendEmailVerification 
 } from 'firebase/auth';
 import { UserProfile, Transaction, AdminStats, Announcement } from './types';
-import { WalletCard, WalletGrid } from './components/WalletCard';
 import { LuckySpinWheel } from './components/LuckySpinWheel';
 import { DigitalMoneyTrading } from './components/DigitalMoneyTrading';
 import { EfadoMoneyCard } from './components/EfadoMoneyCard';
@@ -834,6 +833,7 @@ function AppContent() {
     <AnimatePresence>
       {showWallet && user && (
         <motion.div
+          key="wallet-modal-backdrop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -983,7 +983,7 @@ function AppContent() {
   const [gistInitialView, setGistInitialView] = useState<'FEED' | 'REELS' | 'CHAT' | 'ADS' | 'PROFILE' | 'CATEGORIES' | 'BLOG' | 'FAQ' | 'TOOLS'>('FEED');
   const [gistAutoStartLive, setGistAutoStartLive] = useState(false);
   const [gistBargainContext, setGistBargainContext] = useState<any>(null);
-  const [activeHub, setActiveHub] = useState<'HOME' | 'DASHBOARD' | 'GAMES' | 'MARKET' | 'GIST' | 'SERVICE_CORPS' | 'COMMUNITY_HUBS' | 'HEPIHANDS_LOAN' | 'DOMAIN_HUB' | 'ZOOM' | 'TECH' | 'ADVERTISING' | 'QUIZ' | 'PARTNER_HUB' | 'TECH_HUB' | 'FAIRLY_USED' | 'DIGITAL_SERVICES_HUB'>('HOME');
+  const [activeHub, setActiveHub] = useState<'HOME' | 'GAMES' | 'MARKET' | 'GIST' | 'SERVICE_CORPS' | 'COMMUNITY_HUBS' | 'HEPIHANDS_LOAN' | 'DOMAIN_HUB' | 'ZOOM' | 'TECH' | 'ADVERTISING' | 'QUIZ' | 'PARTNER_HUB' | 'TECH_HUB' | 'FAIRLY_USED' | 'DIGITAL_SERVICES_HUB'>('HOME');
   const [digitalServicesSection, setDigitalServicesSection] = useState<'crypto' | 'money' | 'vending'>('crypto');
   const [activeReferralCode, setActiveReferralCode] = useState<string | null>(() => localStorage.getItem('efado_referral_code'));
   const [showAgeGate, setShowAgeGate] = useState(false);
@@ -1133,6 +1133,11 @@ function AppContent() {
   const handleNavigate = (hub: any, subview?: any, extraProps?: any) => {
     if (hub === 'HOME' || hub === 'home') {
       handleNavigateHome();
+      return;
+    }
+
+    if (hub === 'DASHBOARD' || hub === 'dashboard') {
+      navigateToVerticalHub('dashboard');
       return;
     }
 
@@ -1460,7 +1465,7 @@ function AppContent() {
           orderBy('timestamp', 'desc')
         );
         unsubTx = onSnapshot(txQuery, (snapshot) => {
-          const txs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Transaction));
+          const txs = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Transaction));
           setTransactions(txs);
         }, (e) => console.warn("Transactions listener notice:", e.message));
 
@@ -1477,7 +1482,7 @@ function AppContent() {
           };
 
           const ann = snapshot.docs
-            .map(doc => ({ id: doc.id, ...doc.data() } as Announcement))
+            .map(doc => ({ ...doc.data(), id: doc.id } as Announcement))
             .filter(a => a.active)
             .sort((a, b) => getTime(b.timestamp) - getTime(a.timestamp));
           setAnnouncements(ann);
@@ -1485,7 +1490,7 @@ function AppContent() {
 
         // Listen for global user ad_listings
         unsubAds = onSnapshot(collection(db, 'ad_listings'), (snapshot) => {
-          const ads = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          const ads = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
           setGlobalAdListings(ads);
         }, (e) => console.warn("Global ad_listings load notice:", e.message));
 
@@ -2158,10 +2163,12 @@ function AppContent() {
       setShowJobMyPinsPage(false);
 
       if (cleanRoutePath === '/dashboard') {
-        setVerticalHubSlug(null);
+        clearSubOverlays();
+        setVerticalHubSlug('dashboard');
         setHubItemId(null);
         setShowVerticalHubsDirectory(false);
-        setActiveHub('DASHBOARD');
+        setActiveHub('HOME');
+        navigate('/hub/dashboard', { replace: true });
         return;
       }
 
@@ -2247,6 +2254,7 @@ function AppContent() {
     setPendingDestination(null);
 
     if (dest === 'EDUCATION_CBT' || Capacitor.isNativePlatform()) {
+      clearSubOverlays();
       setVerticalHubSlug(null);
       setHubItemId(null);
       setShowVerticalHubsDirectory(false);
@@ -2254,25 +2262,15 @@ function AppContent() {
       return;
     }
 
-    if (dest && dest.startsWith('/hub/')) {
-      navigateToVerticalHub(dest);
-      return;
-    }
-
-    if (dest) {
-      const matched = getHubBySlug(dest);
-      if (matched) {
-        navigateToVerticalHub(matched.slug);
-        return;
-      }
-    }
-
-    setVerticalHubSlug(null);
+    // Route all Welcome Page / web sign-ins & completed profiles directly to the single NEW Profile/Wallet Dashboard
+    clearSubOverlays();
+    setVerticalHubSlug('dashboard');
     setHubItemId(null);
     setShowVerticalHubsDirectory(false);
     setShowEducationHub(false);
-    setActiveHub('DASHBOARD');
-    navigate('/dashboard', { replace: true });
+    setActiveHub('HOME');
+    applyHubManifestMeta('super-app');
+    navigate('/hub/dashboard', { replace: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -3224,6 +3222,7 @@ function AppContent() {
           onLogin={handleLogin}
         />
         {renderWalletModal()}
+        {renderCompleteProfileModal()}
       </>
     );
   }
@@ -3283,6 +3282,7 @@ function AppContent() {
               console.error('Balance update failed:', err);
             }
           }}
+          onWalletUpdate={handleWalletUpdate}
         />
         {renderWalletModal()}
         {renderCompleteProfileModal()}
@@ -4436,6 +4436,7 @@ function AppContent() {
               { id: 'DIGITAL_SERVICES_HUB', label: 'ServicesHub', icon: Coins, gradient: 'from-amber-500 via-amber-600 to-amber-700', border: 'border-amber-800/80', ring: 'ring-amber-400/40' },
             ].map((item) => {
               const isActive = (activeHub === item.id || 
+                               (item.id === 'DASHBOARD' && verticalHubSlug === 'dashboard') ||
                                (item.id === 'EDUCATION' && (verticalHubSlug === 'education' || showEducationHub)) ||
                                (item.id === 'ADVERTISING' && showAdvertisingHub && adInitialType === 'ADVERT') ||
                                (item.id === 'GIST' && showGistHub));
@@ -4598,7 +4599,7 @@ function AppContent() {
         {announcements.filter(ann => ann.active !== false && !dismissedAnnouncements.includes(ann.id || '') && (!ann.type || ann.type === 'banner')).length > 0 && (
           <div className="mb-8 space-y-3">
             {announcements.filter(ann => ann.active !== false && !dismissedAnnouncements.includes(ann.id || '') && (!ann.type || ann.type === 'banner')).map((ann, idx) => {
-              const key = ann.id || `banner-${idx}`;
+              const key = `banner-${ann.id || 'item'}-${idx}`;
               const tierStyles = 
                 ann.tier === 'success' ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-emerald-500/15' :
                 ann.tier === 'warning' ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-amber-500/15' :
@@ -4668,135 +4669,6 @@ function AppContent() {
             {/* Main Content Area */}
             <div className="lg:col-span-2 space-y-8">
               
-              {activeHub === 'DASHBOARD' && (
-              <motion.div 
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="space-y-8"
-              >
-                 {/* Strategic Intelligence Alert */}
-                <EfadoIntelligenceFeed mode="ticker-only" />
-
-                {/* Private Account Summary Banner */}
-                <div className="p-5 sm:p-6 bg-slate-900/90 border border-emerald-500/25 rounded-2xl shadow-lg">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="flex items-start sm:items-center gap-4">
-                      {user.photoURL ? (
-                        <img
-                          src={user.photoURL}
-                          alt={user.fullName || user.displayName || 'Profile'}
-                          className="w-12 h-12 rounded-xl object-cover border border-emerald-500/40 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 bg-emerald-950/80 rounded-xl border border-emerald-500/30 flex items-center justify-center shrink-0">
-                          <Lock className="w-5 h-5 text-emerald-400" />
-                        </div>
-                      )}
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-semibold text-emerald-400">Private Account Dashboard</span>
-                          {user.efadoId && (
-                            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-mono font-bold text-amber-300">
-                              {user.efadoId}
-                            </span>
-                          )}
-                        </div>
-                        <h2 className="text-lg font-bold text-white mt-0.5">
-                          {user.fullName || user.displayName || 'Your Account Summary'}
-                        </h2>
-                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mt-1">
-                          Signed in as <span className="text-emerald-300 font-semibold">{user.email}</span>
-                          {user.phoneNumber ? ` • ${user.phoneNumber}` : ''}. Your wallets, deposits, winnings, and order history are private to your account.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openWalletWithTab('profile')}
-                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-colors shrink-0 shadow-md cursor-pointer"
-                    >
-                      Edit Profile
-                    </button>
-                  </div>
-                </div>
-
-                {/* Wallets */}
-                <section>
-                  <div className="flex items-center justify-between mb-5">
-                    <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5">
-                      <Wallet className="w-5 h-5 text-indigo-400" />
-                      Your Wallet Balance
-                    </h2>
-                    <button 
-                      onClick={() => openWalletWithTab('overview')}
-                      className="px-4 py-2 bg-white/5 border border-white/10 text-slate-200 rounded-xl text-xs font-semibold hover:bg-white/10 hover:text-white transition-colors"
-                    >
-                      Manage Wallet
-                    </button>
-                  </div>
-                  <WalletGrid wallets={user} isAdmin={false} />
-                </section>
-
-                {/* Quick Access Hubs */}
-                <section>
-                  <h2 className="text-sm font-semibold text-slate-400 mb-4 pb-2 border-b border-white/10">Quick Access Hubs</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <button 
-                      onClick={() => setActiveHub('GAMES')}
-                      className="bg-slate-900/80 border border-white/10 hover:border-orange-500/40 p-6 rounded-2xl text-left group transition-all flex flex-col justify-between h-full"
-                    >
-                      <div className="w-12 h-12 bg-orange-500/15 rounded-xl flex items-center justify-center mb-4 group-hover:bg-orange-500 transition-colors">
-                        <Gamepad2 className="w-6 h-6 text-orange-400 group-hover:text-white" />
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-white mb-1.5 group-hover:text-orange-400 transition-colors">Game Arena</h3>
-                        <p className="text-slate-400 text-sm leading-relaxed">Play 6 interactive games with instant rewards sent to your Winning Wallet.</p>
-                      </div>
-                    </button>
-
-                    <button 
-                      onClick={() => setActiveHub('MARKET')}
-                      className="bg-slate-900/80 border border-white/10 hover:border-emerald-500/40 p-6 rounded-2xl text-left group transition-all flex flex-col justify-between h-full"
-                    >
-                      <div className="w-12 h-12 bg-emerald-500/15 rounded-xl flex items-center justify-center mb-4 group-hover:bg-emerald-500 transition-colors">
-                        <ShoppingBag className="w-6 h-6 text-emerald-400 group-hover:text-white" />
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-white mb-1.5 group-hover:text-emerald-400 transition-colors">EFADO Marketplace</h3>
-                        <p className="text-slate-400 text-sm leading-relaxed">Shop new and fairly used items from verified sellers with buyer protection.</p>
-                      </div>
-                    </button>
-
-                    <button 
-                      onClick={() => setActiveHub('GIST')}
-                      className="bg-slate-900/80 border border-white/10 hover:border-indigo-500/40 p-6 rounded-2xl text-left group transition-all flex flex-col justify-between h-full"
-                    >
-                      <div className="w-12 h-12 bg-indigo-500/15 rounded-xl flex items-center justify-center mb-4 group-hover:bg-indigo-500 transition-colors">
-                        <MessageSquare className="w-6 h-6 text-indigo-400 group-hover:text-white" />
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-white mb-1.5 group-hover:text-indigo-400 transition-colors">EFADO Social &amp; Reels</h3>
-                        <p className="text-slate-400 text-sm leading-relaxed">Connect with friends, share updates, watch short videos, and chat with sellers.</p>
-                      </div>
-                    </button>
-
-                    <button 
-                      onClick={() => navigateToVerticalHub('education')}
-                      className="bg-slate-900/80 border border-white/10 hover:border-sky-500/40 p-6 rounded-2xl text-left group transition-all flex flex-col justify-between h-full"
-                    >
-                      <div className="w-12 h-12 bg-sky-500/15 rounded-xl flex items-center justify-center mb-4 group-hover:bg-sky-500 transition-colors">
-                        <GraduationCap className="w-6 h-6 text-sky-400 group-hover:text-white" />
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-white mb-1.5 group-hover:text-sky-400 transition-colors">Education Hub</h3>
-                        <p className="text-slate-400 text-sm leading-relaxed">Exam prep, study tools, and school resources from primary to postgraduate.</p>
-                      </div>
-                    </button>
-                  </div>
-                </section>
-              </motion.div>
-            )}
-
             {activeHub === 'GAMES' && (
               <motion.section
                 initial={{ opacity: 0, x: -20 }}
@@ -5953,7 +5825,7 @@ function AppContent() {
       {/* Global Dialogs & Utility Overlays (Accessible from Home and all views) */}
       <AnimatePresence>
         {showSmsPopup && authorizedSmsRecipient === 'festdanemh@gmail.com' && (
-          <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] w-full max-w-sm p-5 bg-slate-900/95 border-2 border-amber-500/80 rounded-2xl shadow-2xl backdrop-blur-md animate-bounce">
+          <div key="sms-popup-overlay" className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] w-full max-w-sm p-5 bg-slate-900/95 border-2 border-amber-500/80 rounded-2xl shadow-2xl backdrop-blur-md animate-bounce">
             <div className="flex items-start gap-3">
               <div className="p-2 bg-amber-500/10 text-amber-500 rounded-xl shrink-0">
                 <MessageSquare className="w-5 h-5 text-amber-500" />
@@ -5973,6 +5845,7 @@ function AppContent() {
 
         {showCeoVerification && (
           <CeoVerification 
+            key="ceo-verification-modal"
             onSuccess={() => {
               setIsCeoVerified(true);
               setShowCeoVerification(false);
@@ -5984,6 +5857,7 @@ function AppContent() {
 
         {showServiceCorps && (
           <motion.div 
+            key="service-corps-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6008,6 +5882,7 @@ function AppContent() {
 
         {showCSCCRegistration && user && (
           <motion.div 
+            key="cscc-registration-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6034,6 +5909,7 @@ function AppContent() {
 
         {showEfadoMining && user && (
           <EfadoMining 
+            key="efado-mining-modal"
             user={user} 
             onClose={() => setShowEfadoMining(false)} 
             onUpdateBalance={handleMiningUpdate}
@@ -6042,6 +5918,7 @@ function AppContent() {
 
         {showBrowserAddonModal && (
           <motion.div
+            key="browser-addon-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6195,6 +6072,7 @@ function AppContent() {
         )}
 
         <UserGuideModal 
+          key="user-guide-modal"
           isOpen={showUserGuide}
           onClose={() => setShowUserGuide(false)}
           onOpenProfile={() => {
@@ -6204,6 +6082,7 @@ function AppContent() {
         />
 
         <AboutCeoModal 
+          key="about-ceo-modal"
           isOpen={showAboutCeo}
           onClose={() => setShowAboutCeo(false)}
         />
@@ -6213,6 +6092,7 @@ function AppContent() {
       <AnimatePresence>
         {showAgeGate && (
           <motion.div 
+            key="age-gate-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -6275,7 +6155,7 @@ function AppContent() {
         {announcements
           .filter(ann => ann.active !== false && !dismissedAnnouncements.includes(ann.id || '') && ann.type === 'modal')
           .map((ann, idx) => {
-            const key = ann.id || `modal-${idx}`;
+            const key = `modal-${ann.id || 'item'}-${idx}`;
             const tierColors = 
               ann.tier === 'success' ? { bg: 'bg-emerald-950/95 border-emerald-500/20', text: 'text-emerald-200', btn: 'bg-emerald-600 hover:bg-emerald-500 text-white', icon: CheckCircle2, iconColor: 'text-emerald-400 bg-emerald-500/10' } :
               ann.tier === 'warning' ? { bg: 'bg-amber-950/95 border-amber-500/20', text: 'text-amber-200', btn: 'bg-amber-600 hover:bg-amber-500 text-white', icon: AlertCircle, iconColor: 'text-amber-400 bg-amber-500/10' } :
@@ -6352,7 +6232,7 @@ function AppContent() {
           {announcements
             .filter(ann => ann.active !== false && !dismissedAnnouncements.includes(ann.id || '') && ann.type === 'toast')
             .map((ann, idx) => {
-              const key = ann.id || `toast-${idx}`;
+              const key = `toast-${ann.id || 'item'}-${idx}`;
               const tierStyles = 
                 ann.tier === 'success' ? { border: 'border-emerald-500/20 bg-emerald-950/95 text-emerald-200', side: 'bg-emerald-500' } :
                 ann.tier === 'warning' ? { border: 'border-amber-500/20 bg-amber-950/95 text-amber-200', side: 'bg-amber-500' } :

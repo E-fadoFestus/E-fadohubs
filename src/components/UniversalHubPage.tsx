@@ -52,6 +52,7 @@ interface UniversalHubPageProps {
   onResult: (winAmount: number, gameId: string, stake: number, metadata?: any) => void;
   onStakeDeduction?: (amount: number, gameId: string) => Promise<void>;
   onUpdateBalance?: (amount: number) => void;
+  onWalletUpdate?: (amount: number, type: 'deposit' | 'withdrawal' | 'game_bet' | 'game_win', accountDetails?: any) => Promise<void>;
 }
 
 export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
@@ -65,7 +66,8 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
   onLogin,
   onResult,
   onStakeDeduction,
-  onUpdateBalance
+  onUpdateBalance,
+  onWalletUpdate
 }) => {
   const [marketView, setMarketView] = useState<'new' | 'used'>('new');
   const hubConfig = getHubBySlug(slug) || (slug === 'home' ? { name: 'Home', slug: 'home', tag: 'HOME', desc: 'Home', color: 'from-emerald-600 to-teal-600', route: '/home' } : (HUBS.find(h => h.slug === 'nexus-hub') || HUBS[0]));
@@ -97,7 +99,7 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
               onNavigateHub('advertising/my-adverts');
             }
           } else if (hub === 'dashboard') {
-            if (user) onOpenCashier?.('profile');
+            if (user) onNavigateHub('dashboard');
             else onLogin?.();
           } else {
             onNavigateHub(String(hub));
@@ -316,7 +318,7 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
         return (
           <UserWallet
             user={effectiveUser}
-            onUpdateBalance={async () => {}}
+            onUpdateBalance={onWalletUpdate || (async () => {})}
             onClose={onNavigateHome}
             initialTab="overview"
           />

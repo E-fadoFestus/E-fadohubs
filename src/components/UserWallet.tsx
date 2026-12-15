@@ -479,7 +479,7 @@ export const UserWallet: React.FC<UserWalletProps> = ({
     const unsubTx = onSnapshot(txQ, (snap) => {
       const list: Transaction[] = [];
       snap.forEach((docSnap) => {
-        list.push({ id: docSnap.id, ...(docSnap.data() as any) });
+        list.push({ ...(docSnap.data() as any), id: docSnap.id });
       });
       list.sort((a: any, b: any) => {
         const ta = new Date(a.createdAtIso || a.timestamp?.toDate?.() || 0).getTime();
@@ -1244,10 +1244,12 @@ export const UserWallet: React.FC<UserWalletProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close Wallet"
-                className="p-2.5 rounded-xl border border-purple-100 bg-white hover:bg-purple-50 text-slate-700 transition-colors"
+                aria-label="Back to Home"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-purple-200 bg-white hover:bg-purple-50 text-slate-800 text-xs font-extrabold transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <Home className="w-4 h-4 text-[#7C3AED]" />
+                <span>Back / Home</span>
+                <X className="w-4 h-4 text-slate-500" />
               </button>
             )}
           </div>
@@ -1257,6 +1259,7 @@ export const UserWallet: React.FC<UserWalletProps> = ({
         <AnimatePresence>
           {showAlertsDrawer && (
             <motion.div
+              key="wallet-alerts-drawer"
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
@@ -1276,8 +1279,8 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                 <p className="text-xs text-slate-500 m-0 max-w-none">No recent notifications.</p>
               ) : (
                 <div className="space-y-2 max-h-56 overflow-y-auto">
-                  {alerts.slice(0, 6).map((a) => (
-                    <div key={a.id} className="p-3 rounded-xl bg-purple-50/60 border border-purple-100">
+                  {alerts.slice(0, 6).map((a, idx) => (
+                    <div key={`${a.id || 'alert'}-${idx}`} className="p-3 rounded-xl bg-purple-50/60 border border-purple-100">
                       <div className="text-xs font-bold text-slate-900">{a.title}</div>
                       <p className="text-xs text-slate-600 m-0 max-w-none mt-0.5">{a.message}</p>
                     </div>
@@ -1292,6 +1295,7 @@ export const UserWallet: React.FC<UserWalletProps> = ({
         <AnimatePresence>
           {toast && (
             <motion.div
+              key="wallet-toast-banner"
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
@@ -1603,11 +1607,11 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                   </div>
                 ) : (
                   <div className="divide-y divide-purple-50">
-                    {recentTransactions.slice(0, 5).map((tx: any) => {
+                    {recentTransactions.slice(0, 5).map((tx: any, idx: number) => {
                       const isIn = ['deposit', 'reward', 'game_win'].includes(String(tx.type || '').toLowerCase());
                       return (
                         <button
-                          key={tx.id || tx.reference}
+                          key={`${tx.id || tx.reference || 'tx'}-${idx}`}
                           type="button"
                           onClick={() => setSelectedReceiptTx(tx)}
                           className="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-purple-50/50 rounded-xl px-2 transition-colors"
@@ -1892,8 +1896,8 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-purple-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#7C3AED]"
                   >
-                    {(bankDirectory.length > 0 ? bankDirectory : FLUTTERWAVE_BANKS.filter((b) => b.country === 'NG')).map((b) => (
-                      <option key={`${b.code}-${b.name}`} value={b.code}>
+                    {(bankDirectory.length > 0 ? bankDirectory : FLUTTERWAVE_BANKS.filter((b) => b.country === 'NG')).map((b, idx) => (
+                      <option key={`${b.code}-${b.name}-${idx}`} value={b.code}>
                         {b.name}
                       </option>
                     ))}
@@ -2471,8 +2475,8 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-purple-200 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#7C3AED]"
                   >
-                    {bankDirectory.map((b) => (
-                      <option key={`${b.code}-${b.name}`} value={b.code}>
+                    {bankDirectory.map((b, idx) => (
+                      <option key={`${b.code}-${b.name}-${idx}`} value={b.code}>
                         {b.name}
                       </option>
                     ))}
@@ -2846,10 +2850,10 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                         Active browser session verified.
                       </p>
                     ) : (
-                      loginHistory.slice(0, 6).map((log) => {
+                      loginHistory.slice(0, 6).map((log, idx) => {
                         const dt = log.createdAtIso ? new Date(log.createdAtIso) : new Date();
                         return (
-                          <div key={log.id} className="py-2.5 flex items-center justify-between gap-3">
+                          <div key={`${log.id || 'log'}-${idx}`} className="py-2.5 flex items-center justify-between gap-3">
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-slate-900 truncate">
                                 {log.description || log.eventType || 'Wallet Session'}
@@ -2955,9 +2959,9 @@ export const UserWallet: React.FC<UserWalletProps> = ({
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {paymentMethods.map((pm) => (
+                      {paymentMethods.map((pm, idx) => (
                         <div
-                          key={pm.id}
+                          key={`${pm.id || 'pm'}-${idx}`}
                           className="p-3 rounded-xl border border-purple-100 bg-purple-50/30 flex items-center justify-between gap-3"
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -3048,6 +3052,7 @@ export const UserWallet: React.FC<UserWalletProps> = ({
       <AnimatePresence>
         {showSwapModal && (
           <motion.div
+            key="wallet-swap-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -3206,6 +3211,7 @@ export const UserWallet: React.FC<UserWalletProps> = ({
       <AnimatePresence>
         {showPinSetupModal && (
           <motion.div
+            key="wallet-pin-setup-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -3287,6 +3293,7 @@ export const UserWallet: React.FC<UserWalletProps> = ({
       <AnimatePresence>
         {show2faModal && (
           <motion.div
+            key="wallet-2fa-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

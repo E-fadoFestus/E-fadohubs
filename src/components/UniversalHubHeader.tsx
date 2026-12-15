@@ -170,7 +170,13 @@ export const UniversalHubHeader: React.FC<UniversalHubHeaderProps> = ({
           {/* 1 Unified Wallet Display */}
           <button
             type="button"
-            onClick={() => onOpenCashier?.('overview')}
+            onClick={() => {
+              if (currentHub?.slug === 'dashboard') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              } else {
+                onOpenCashier?.('overview');
+              }
+            }}
             className="relative z-10 pointer-events-auto flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-gradient-to-r from-emerald-950/80 to-slate-900 border border-emerald-500/40 hover:border-emerald-400 transition-all text-xs sm:text-sm font-black text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.15)] group cursor-pointer"
             title="1 Unified Wallet across all 10 Hubs"
           >

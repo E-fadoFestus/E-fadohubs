@@ -102,8 +102,8 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
       (snapshot) => {
         if (!active) return;
         const txs = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...d.data()
+          ...d.data(),
+          id: d.id
         })) as Transaction[];
         setTransactions(txs);
         setLoading(false);
@@ -562,7 +562,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
       ) : filteredTxs.length === 0 && lookupHits.length > 0 ? (
         <div className="space-y-3">
           {lookupHits.map((hit: any, idx: number) => (
-            <div key={hit.reference || hit.id || idx} className="bg-white rounded-2xl border border-purple-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div key={`${hit.reference || hit.id || 'hit'}-${idx}`} className="bg-white rounded-2xl border border-purple-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
               <div>
                 <p className="text-sm font-bold text-slate-900 m-0">{hit.purpose || hit.productType || 'Payment Record'}</p>
                 <p className="text-xs font-mono text-slate-500 m-0">{hit.reference} · {hit.status || 'VERIFIED'}</p>
@@ -672,6 +672,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.div
+                      key={`tx-expand-${uniqueId}-${idx}`}
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
@@ -735,6 +736,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ user, on
       <AnimatePresence>
         {selectedTx && (
           <StrategicReceipt
+            key="tx-receipt-modal"
             transaction={selectedTx}
             userEmail={user.email}
             onClose={() => setSelectedTx(null)}

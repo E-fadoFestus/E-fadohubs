@@ -223,7 +223,7 @@ export const CompleteProfileModal: React.FC<CompleteProfileModalProps> = ({
             <span>
               {saving
                 ? 'Saving Profile...'
-                : pendingDestinationLabel
+                : pendingDestinationLabel === 'EFADO CBT - JAMB, Post-UTME'
                   ? `Save & Continue to ${pendingDestinationLabel}`
                   : 'Save & Go to Dashboard'}
             </span>
