@@ -61,6 +61,7 @@ import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
 import { HubPwaInstallButton } from './HubPwaInstallButton';
+import { applyHubManifestMeta, detectActiveHubPwaId } from '../utils/hubPwaInstall';
 
 export interface EfadoNexusHubViewProps {
   user: UserProfile;
@@ -176,6 +177,14 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   const [feedLastDoc, setFeedLastDoc] = useState<any>(null);
   const [feedHasMore, setFeedHasMore] = useState(true);
   const [loadingMorePosts, setLoadingMorePosts] = useState(false);
+
+  // Switch active PWA manifest to Nexus Hub while inside Nexus Hub
+  useEffect(() => {
+    applyHubManifestMeta('nexus-hub');
+    return () => {
+      applyHubManifestMeta(detectActiveHubPwaId());
+    };
+  }, []);
 
   // Sync URL sub-page cleanly with browser Back/Forward
   useEffect(() => {

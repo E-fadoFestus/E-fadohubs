@@ -168,6 +168,8 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
 
   return (
     <div className="fixed inset-0 z-[58] overflow-y-auto bg-[#F1FAF6] text-[#022C22] flex flex-col justify-between pb-24">
+      {!activeSimulator && (
+      <>
       <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-2 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -535,6 +537,8 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
           </button>
         </div>
       </nav>
+      </>
+      )}
 
       <AnimatePresence>
         {activeSimulator && (

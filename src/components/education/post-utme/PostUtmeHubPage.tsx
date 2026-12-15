@@ -508,6 +508,8 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
 
   return (
     <div className="fixed inset-0 z-[58] overflow-y-auto bg-[#EBF0F5] text-[#1E293B] flex flex-col justify-between pb-24">
+      {!activeSimulator && (
+      <>
       {/* BLUEPRINT TOP HEADER BAR */}
       <header ref={topHeroRef} className="w-full max-w-6xl mx-auto px-4 pt-3 pb-2 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1702,6 +1704,8 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
           </button>
         </div>
       </nav>
+      </>
+      )}
 
       {/* Privacy / Terms / FAQ Modal */}
       {infoModal && (

@@ -90,9 +90,54 @@ export interface BeforeInstallPromptEventLike extends Event {
 }
 
 const GLOBAL_PROMPT_KEY = '__efadoDeferredInstallPrompt';
+const GLOBAL_PROMPT_HUB_KEY = '__efadoDeferredPromptHubId';
 const PROMPT_UPDATED_EVENT = 'efado:pwa-prompt-updated';
-const INSTALLED_HUBS_STORAGE_KEY = 'efado_installed_pwa_hubs_v1';
+const INSTALLED_HUBS_STORAGE_KEY = 'efado_installed_pwa_hubs_v2';
 const INSTALLED_UPDATED_EVENT = 'efado:pwa-installed-updated';
+const MODAL_UPDATED_EVENT = 'efado:pwa-modal-updated';
+
+let openInstallModalHubId: InstallableHubId | null = null;
+
+export function getOpenInstallModalHubId(): InstallableHubId | null {
+  return openInstallModalHubId;
+}
+
+export function openHubInstallModal(hubId: InstallableHubId): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.has('openInstall')) {
+      sp.delete('openInstall');
+      const qs = sp.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    }
+  } catch {}
+  applyHubManifestMeta(hubId);
+  openInstallModalHubId = hubId;
+  window.dispatchEvent(new CustomEvent(MODAL_UPDATED_EVENT));
+}
+
+export function closeHubInstallModal(): void {
+  if (typeof window === 'undefined') return;
+  openInstallModalHubId = null;
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.has('openInstall') || sp.has('installHub')) {
+      sp.delete('openInstall');
+      sp.delete('installHub');
+      const qs = sp.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    }
+  } catch {}
+  applyHubManifestMeta(detectActiveHubPwaId());
+  window.dispatchEvent(new CustomEvent(MODAL_UPDATED_EVENT));
+}
+
+export function subscribeInstallModal(cb: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(MODAL_UPDATED_EVENT, cb);
+  return () => window.removeEventListener(MODAL_UPDATED_EVENT, cb);
+}
 
 export function getInstalledHubIds(): InstallableHubId[] {
   if (typeof window === 'undefined') return [];
@@ -104,10 +149,6 @@ export function getInstalledHubIds(): InstallableHubId[] {
   } catch {
     return [];
   }
-}
-
-export function isHubMarkedInstalled(hubId: InstallableHubId): boolean {
-  return getInstalledHubIds().includes(hubId);
 }
 
 export function markHubInstalled(hubId: InstallableHubId): void {
@@ -137,16 +178,20 @@ export function subscribeInstalledHubs(cb: () => void): () => void {
   return () => window.removeEventListener(INSTALLED_UPDATED_EVENT, cb);
 }
 
-export async function checkRelatedInstalledApps(): Promise<boolean> {
-  if (typeof navigator === 'undefined') return false;
-  try {
-    const fn = (navigator as any).getInstalledRelatedApps;
-    if (typeof fn !== 'function') return false;
-    const related = await fn.call(navigator);
-    return Array.isArray(related) && related.length > 0;
-  } catch {
-    return false;
-  }
+export function resolveManifestHubIdFromHref(href?: string | null): InstallableHubId {
+  const clean = String(href || '').toLowerCase();
+  if (clean.includes('job-cbt.json')) return 'job-cbt';
+  if (clean.includes('cbt.json')) return 'efado-cbt';
+  if (clean.includes('nexus-hub.json')) return 'nexus-hub';
+  if (clean.includes('game-arena.json')) return 'game-arena';
+  return 'super-app';
+}
+
+export function getActiveManifestHubId(): InstallableHubId {
+  if (typeof document === 'undefined') return 'super-app';
+  const manifestLink = document.getElementById('efado-manifest-link') as HTMLLinkElement | null
+    || document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  return resolveManifestHubIdFromHref(manifestLink?.getAttribute('href'));
 }
 
 export function getStoredInstallPrompt(): BeforeInstallPromptEventLike | null {
@@ -154,9 +199,20 @@ export function getStoredInstallPrompt(): BeforeInstallPromptEventLike | null {
   return (window as any)[GLOBAL_PROMPT_KEY] || null;
 }
 
-export function setStoredInstallPrompt(promptEvent: BeforeInstallPromptEventLike | null): void {
+export function getStoredInstallPromptHubId(): InstallableHubId | null {
+  if (typeof window === 'undefined') return null;
+  return (window as any)[GLOBAL_PROMPT_HUB_KEY] || null;
+}
+
+export function setStoredInstallPrompt(
+  promptEvent: BeforeInstallPromptEventLike | null,
+  hubId?: InstallableHubId | null
+): void {
   if (typeof window === 'undefined') return;
   (window as any)[GLOBAL_PROMPT_KEY] = promptEvent;
+  (window as any)[GLOBAL_PROMPT_HUB_KEY] = promptEvent
+    ? hubId || getActiveManifestHubId()
+    : null;
   window.dispatchEvent(new CustomEvent(PROMPT_UPDATED_EVENT));
 }
 
@@ -164,6 +220,46 @@ export function subscribeInstallPrompt(cb: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
   window.addEventListener(PROMPT_UPDATED_EVENT, cb);
   return () => window.removeEventListener(PROMPT_UPDATED_EVENT, cb);
+}
+
+export async function waitForPromptForHub(
+  targetHubId: InstallableHubId,
+  timeoutMs = 800
+): Promise<BeforeInstallPromptEventLike | null> {
+  const current = getStoredInstallPrompt();
+  const currentHub = getStoredInstallPromptHubId();
+  if (current && (!currentHub || currentHub === targetHubId)) {
+    return current;
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ev: BeforeInstallPromptEventLike | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      unsub();
+      resolve(ev);
+    };
+
+    const unsub = subscribeInstallPrompt(() => {
+      const next = getStoredInstallPrompt();
+      const nextHub = getStoredInstallPromptHubId();
+      if (next && (!nextHub || nextHub === targetHubId)) {
+        finish(next);
+      }
+    });
+
+    const timer = window.setTimeout(() => {
+      const fallbackPrompt = getStoredInstallPrompt();
+      const fallbackHub = getStoredInstallPromptHubId();
+      if (fallbackPrompt && (!fallbackHub || fallbackHub === targetHubId)) {
+        finish(fallbackPrompt);
+      } else {
+        finish(null);
+      }
+    }, timeoutMs);
+  });
 }
 
 export function isRunningStandalonePwa(): boolean {
@@ -190,16 +286,22 @@ export function detectActiveHubPwaId(): InstallableHubId {
     const hubParam = sp.get('hub')?.toUpperCase();
     const sectionParam = sp.get('section')?.toUpperCase();
 
-    if (installHub === 'efado-cbt' || appParam === 'efado-cbt' || appParam === 'jamb-cbt') {
-      return 'efado-cbt';
-    }
-    if (installHub === 'job-cbt' || appParam === 'job-cbt' || sectionParam === 'JOB_CBT') {
+    if (installHub === 'job-cbt' || appParam === 'job-cbt' || sectionParam === 'JOB_CBT' || pathname.startsWith('/job-cbt')) {
       return 'job-cbt';
     }
-    if (installHub === 'nexus-hub' || appParam === 'nexus-hub' || pathname === '/hub/nexus-hub') {
+    if (
+      installHub === 'efado-cbt' ||
+      appParam === 'efado-cbt' ||
+      appParam === 'jamb-cbt' ||
+      pathname === '/hub/education' ||
+      pathname === '/education'
+    ) {
+      return 'efado-cbt';
+    }
+    if (installHub === 'nexus-hub' || appParam === 'nexus-hub' || pathname.startsWith('/hub/nexus-hub')) {
       return 'nexus-hub';
     }
-    if (installHub === 'game-arena' || appParam === 'game-arena' || pathname === '/hub/arena') {
+    if (installHub === 'game-arena' || appParam === 'game-arena' || pathname.startsWith('/hub/arena')) {
       return 'game-arena';
     }
     if (hubParam === 'EDUCATION') {
@@ -214,7 +316,9 @@ export function applyHubManifestMeta(hubId: InstallableHubId): HubPwaConfig {
   if (typeof document === 'undefined') return cfg;
 
   try {
-    const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const manifestLink =
+      (document.getElementById('efado-manifest-link') as HTMLLinkElement | null) ||
+      document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (manifestLink && manifestLink.getAttribute('href') !== cfg.manifestPath) {
       manifestLink.setAttribute('href', cfg.manifestPath);
     }

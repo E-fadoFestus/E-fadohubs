@@ -2,16 +2,19 @@ import { useEffect, useState, useCallback } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   getStoredInstallPrompt,
+  getStoredInstallPromptHubId,
   setStoredInstallPrompt,
   subscribeInstallPrompt,
+  waitForPromptForHub,
   isRunningStandalonePwa,
   isAppleIosDevice,
   detectActiveHubPwaId,
+  getActiveManifestHubId,
+  applyHubManifestMeta,
   getInstalledHubIds,
   markHubInstalled,
   clearHubInstalled,
   subscribeInstalledHubs,
-  checkRelatedInstalledApps,
   type BeforeInstallPromptEventLike,
   type InstallableHubId,
 } from '../utils/hubPwaInstall';
@@ -19,6 +22,9 @@ import {
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEventLike | null>(() =>
     getStoredInstallPrompt()
+  );
+  const [promptHubId, setPromptHubId] = useState<InstallableHubId | null>(() =>
+    getStoredInstallPromptHubId()
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => isRunningStandalonePwa());
   const [installedHubIds, setInstalledHubIds] = useState<InstallableHubId[]>(() =>
@@ -31,6 +37,7 @@ export function usePWAInstall() {
   useEffect(() => {
     const syncFromStore = () => {
       setDeferredPrompt(getStoredInstallPrompt());
+      setPromptHubId(getStoredInstallPromptHubId());
     };
     const syncInstalledHubs = () => {
       setInstalledHubIds(getInstalledHubIds());
@@ -42,29 +49,24 @@ export function usePWAInstall() {
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       const promptEv = e as BeforeInstallPromptEventLike;
-      // Chrome only fires beforeinstallprompt when the active manifest PWA is not currently installed
-      clearHubInstalled(detectActiveHubPwaId());
-      setStoredInstallPrompt(promptEv);
+      const manifestHub = getActiveManifestHubId();
+      clearHubInstalled(manifestHub);
+      setStoredInstallPrompt(promptEv, manifestHub);
       setDeferredPrompt(promptEv);
+      setPromptHubId(manifestHub);
     };
 
     const handleAppInstalled = () => {
-      const currentHub = detectActiveHubPwaId();
+      const currentHub = getActiveManifestHubId() || detectActiveHubPwaId();
       markHubInstalled(currentHub);
       setIsInstalled(true);
-      setStoredInstallPrompt(null);
+      setStoredInstallPrompt(null, null);
       setDeferredPrompt(null);
+      setPromptHubId(null);
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
-
-    // Check browser's getInstalledRelatedApps when available (Chromium Android/Desktop)
-    void checkRelatedInstalledApps().then((relatedInstalled) => {
-      if (relatedInstalled) {
-        markHubInstalled(detectActiveHubPwaId());
-      }
-    });
 
     return () => {
       unsubscribeStore();
@@ -76,18 +78,37 @@ export function usePWAInstall() {
 
   const triggerInstall = useCallback(
     async (hubId?: InstallableHubId): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-      const promptToUse = deferredPrompt || getStoredInstallPrompt();
-      if (!promptToUse) return 'unavailable';
-      await promptToUse.prompt();
-      const { outcome } = await promptToUse.userChoice;
-      if (outcome === 'accepted') {
-        const targetHub = hubId || detectActiveHubPwaId();
-        markHubInstalled(targetHub);
-        setIsInstalled(true);
-        setStoredInstallPrompt(null);
-        setDeferredPrompt(null);
+      const targetHub = hubId || detectActiveHubPwaId();
+      applyHubManifestMeta(targetHub);
+
+      let promptToUse: BeforeInstallPromptEventLike | null = null;
+      const storedPrompt = deferredPrompt || getStoredInstallPrompt();
+      const storedHub = getStoredInstallPromptHubId();
+
+      if (storedPrompt && (!storedHub || storedHub === targetHub)) {
+        promptToUse = storedPrompt;
+      } else {
+        promptToUse = await waitForPromptForHub(targetHub, 850);
       }
-      return outcome;
+
+      if (!promptToUse) {
+        return 'unavailable';
+      }
+
+      try {
+        await promptToUse.prompt();
+        const { outcome } = await promptToUse.userChoice;
+        if (outcome === 'accepted') {
+          markHubInstalled(targetHub);
+          setIsInstalled(true);
+          setStoredInstallPrompt(null, null);
+          setDeferredPrompt(null);
+          setPromptHubId(null);
+        }
+        return outcome;
+      } catch {
+        return 'unavailable';
+      }
     },
     [deferredPrompt]
   );
@@ -107,6 +128,7 @@ export function usePWAInstall() {
 
   return {
     canInstallNativePrompt: Boolean(deferredPrompt || getStoredInstallPrompt()),
+    promptHubId,
     isInstalled,
     isStandalone: isRunningStandalonePwa(),
     isIOS,

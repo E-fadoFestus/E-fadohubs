@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { InternalScrollController } from './education/InternalScrollController';
 import { openSupportHelpForm } from '../utils/helpSupport';
+import { applyHubManifestMeta, detectActiveHubPwaId } from '../utils/hubPwaInstall';
 import { 
   GraduationCap, 
   Search, 
@@ -491,14 +492,39 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
   const [activeHubDetails, setActiveHubDetails] = useState<any | null>(null);
   const [activeInteractiveTool, setActiveInteractiveTool] = useState<{ type: string; title: string } | null>(null);
 
+  const clearEduSubViews = React.useCallback(() => {
+    setActiveExam(null);
+    setShowSeminarPortal(false);
+    setShowJambGuide(false);
+    setShowJambPaymentModal(false);
+    setShowAiStudyPortal(false);
+    setShowWaecCardPortal(false);
+    setShowWaecHub(false);
+    setShowNecoHub(false);
+    setShowPostUtmeHub(false);
+    setShowJobCbtHub(false);
+    setActiveHubDetails(null);
+    setActiveInteractiveTool(null);
+    setShowMarketplace(false);
+    setShowMining(false);
+  }, []);
+
+  React.useEffect(() => {
+    applyHubManifestMeta(showJobCbtHub ? 'job-cbt' : 'efado-cbt');
+    return () => {
+      applyHubManifestMeta(detectActiveHubPwaId());
+    };
+  }, [showJobCbtHub]);
+
   React.useEffect(() => {
     if (initialSectionId) {
       const found = educationData.find(sec => sec.id === initialSectionId);
       if (found) {
+        clearEduSubViews();
         setActiveHubDetails(found);
       }
     }
-  }, [initialSectionId]);
+  }, [initialSectionId, clearEduSubViews]);
 
   const filteredData = useMemo(() => {
     if (!searchQuery.trim()) return educationData;
@@ -858,6 +884,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       Icon: FileCheck2,
       onSelect: () => {
         setComingSoonNotice(null);
+        clearEduSubViews();
         setShowJambGuide(true);
       }
     },
@@ -873,6 +900,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       Icon: GraduationCap,
       onSelect: () => {
         setComingSoonNotice(null);
+        clearEduSubViews();
         setPostUtmeGroupFilter('ALL');
         setPostUtmeSubSector('POSTUTME_UNI');
         try {
@@ -893,6 +921,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       Icon: Building2,
       onSelect: () => {
         setComingSoonNotice(null);
+        clearEduSubViews();
         setPostUtmeGroupFilter('POLYTECHNIC');
         setPostUtmeSubSector('POSTUTME_POLY');
         try {
@@ -913,6 +942,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       Icon: BookOpen,
       onSelect: () => {
         setComingSoonNotice(null);
+        clearEduSubViews();
         setShowWaecHub(true);
       }
     },
@@ -928,6 +958,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       Icon: Pencil,
       onSelect: () => {
         setComingSoonNotice(null);
+        clearEduSubViews();
         setShowNecoHub(true);
       }
     },
@@ -945,10 +976,28 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
       Icon: Briefcase,
       onSelect: () => {
         setComingSoonNotice(null);
+        clearEduSubViews();
         setShowJobCbtHub(true);
       }
     }
   ];
+
+  const hasActiveSubScreen = Boolean(
+    showMarketplace ||
+    showMining ||
+    activeExam ||
+    showSeminarPortal ||
+    showJambGuide ||
+    showJambPaymentModal ||
+    showAiStudyPortal ||
+    showWaecCardPortal ||
+    showWaecHub ||
+    showNecoHub ||
+    showPostUtmeHub ||
+    showJobCbtHub ||
+    activeHubDetails ||
+    activeInteractiveTool
+  );
 
   return (
     <div className="fixed inset-0 z-[55] overflow-y-auto bg-[#F3F6FA] text-[#0A1D4E] flex flex-col justify-between pb-24">
@@ -974,6 +1023,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         />
       )}
 
+      {!showSplash && !showWelcomePage && !hasActiveSubScreen && (
+      <>
       {/* Minimal Clean Top Bar + Top-Right EFADO SUPER APP Menu */}
       <header className="w-full max-w-2xl mx-auto px-4 pt-4 pb-2 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1085,6 +1136,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         <EfadoJambTopAdvertBanner
           onStartPracticing={() => {
             setComingSoonNotice(null);
+            clearEduSubViews();
             setActiveExam({ type: 'JAMB', view: 'mode' });
           }}
         />
@@ -1256,6 +1308,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               type="button"
               onClick={() => {
                 setComingSoonNotice(null);
+                clearEduSubViews();
                 setActiveExam({ type: 'JAMB', view: 'mode' });
               }}
               className="min-h-[46px] px-2.5 py-2.5 rounded-xl bg-[#065F46] hover:bg-[#064E3B] text-white text-xs sm:text-sm font-black shadow-sm flex items-center justify-center text-center cursor-pointer transition-colors"
@@ -1266,6 +1319,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               type="button"
               onClick={() => {
                 setComingSoonNotice(null);
+                clearEduSubViews();
                 setPostUtmeGroupFilter('ALL');
                 setPostUtmeSubSector('POSTUTME_UNI');
                 try {
@@ -1281,6 +1335,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
               type="button"
               onClick={() => {
                 setComingSoonNotice(null);
+                clearEduSubViews();
                 setShowJobCbtHub(true);
               }}
               className="min-h-[46px] px-2.5 py-2.5 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs sm:text-sm font-black shadow-sm flex items-center justify-center text-center cursor-pointer transition-colors"
@@ -1409,7 +1464,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         <div className="max-w-2xl mx-auto grid grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={() => setShowSeminarPortal(true)}
+            onClick={() => {
+              clearEduSubViews();
+              setShowSeminarPortal(true);
+            }}
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#D0E2FF] hover:bg-[#BED6FF] text-[#1D4ED8] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
           >
             <BookOpen className="w-4 h-4 shrink-0" />
@@ -1418,7 +1476,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
           <button
             type="button"
-            onClick={() => setActiveExam({ type: 'JAMB', view: 'mode' })}
+            onClick={() => {
+              clearEduSubViews();
+              setActiveExam({ type: 'JAMB', view: 'mode' });
+            }}
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#E5E7EB] hover:bg-[#D1D5DB] text-[#1E293B] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
           >
             <Target className="w-4 h-4 shrink-0" />
@@ -1427,7 +1488,10 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
           <button
             type="button"
-            onClick={() => setActiveExam({ type: 'JAMB', view: 'results' })}
+            onClick={() => {
+              clearEduSubViews();
+              setActiveExam({ type: 'JAMB', view: 'results' });
+            }}
             className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-full bg-[#E5E7EB] hover:bg-[#D1D5DB] text-[#1E293B] text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
           >
             <BarChart3 className="w-4 h-4 shrink-0" />
@@ -1435,8 +1499,11 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
           </button>
         </div>
       </nav>
+      </>
+      )}
 
-      <AnimatePresence>
+      {!showSplash && !showWelcomePage && (
+      <>
         {showMarketplace && (
           <VendorMarketplace
             key="edu-marketplace"
@@ -1646,7 +1713,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
 
         {/* Academic Hub Detail Overlay */}
         {activeHubDetails && (
-          <div key="edu-hub-details" className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
+          <div key="edu-hub-details" className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
             <div className="w-full max-w-4xl bg-slate-900 border border-white/5 rounded-[2.5rem] shadow-2xl overflow-hidden relative p-8 md:p-10 max-h-[85vh] flex flex-col justify-between bg-slate-900">
               
               <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600/10 rounded-full blur-[100px] pointer-events-none -mr-32 -mt-32" />
@@ -1678,6 +1745,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: idx * 0.05 }}
                     onClick={() => {
+                      clearEduSubViews();
                       if (sub.serviceType === 'PORTAL') {
                         setShowSeminarPortal(true);
                         return;
@@ -1719,17 +1787,14 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                         return;
                       }
                       if (sub.examType === 'WAEC') {
-                        setActiveHubDetails(null);
                         setShowWaecHub(true);
                         return;
                       }
                       if (sub.examType === 'NECO') {
-                        setActiveHubDetails(null);
                         setShowNecoHub(true);
                         return;
                       }
                       if (sub.examType === 'POST_UTME') {
-                        setActiveHubDetails(null);
                         setPostUtmeGroupFilter('ALL');
                         setShowPostUtmeHub(true);
                         return;
@@ -1983,7 +2048,8 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             onClose={() => setShowFacilitatorModal(false)}
           />
         )}
-      </AnimatePresence>
+      </>
+      )}
 
       <EnterPinModal
         isOpen={showEnterPinModal}

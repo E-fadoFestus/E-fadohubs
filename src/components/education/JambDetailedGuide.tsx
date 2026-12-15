@@ -1039,10 +1039,10 @@ export const JambDetailedGuide: React.FC<JambDetailedGuideProps> = ({
       </div>
 
       {/* Close Button Overlay */}
-      <div className="fixed top-8 right-8 flex items-center gap-4">
+      <div className="fixed top-8 right-8 z-30 flex items-center gap-4">
         <button 
           onClick={onClose}
-          className="p-4 bg-white border border-slate-200 rounded-full text-slate-900 shadow-2xl hover:scale-110 active:scale-95 transition-all flex items-center gap-3 font-black text-xs uppercase tracking-widest"
+          className="p-4 bg-white border border-slate-200 rounded-full text-slate-900 shadow-2xl hover:scale-110 active:scale-95 transition-all flex items-center gap-3 font-black text-xs uppercase tracking-widest cursor-pointer"
         >
           <X className="w-6 h-6" /> Close Portal
         </button>

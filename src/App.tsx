@@ -99,11 +99,10 @@ import { EfadoIntelligenceFeed } from './components/EfadoIntelligenceFeed';
 import { UserGuideModal } from './components/UserGuideModal';
 import { LegalHub } from './components/LegalHub';
 import { AboutCeoModal } from './components/AboutCeoModal';
-import { HubPwaInstallButton } from './components/HubPwaInstallButton';
+import { HubPwaInstallButton, HubPwaInstallModalPortal } from './components/HubPwaInstallButton';
 import {
   applyHubManifestMeta,
   detectActiveHubPwaId,
-  setStoredInstallPrompt,
 } from './utils/hubPwaInstall';
 import { PaymentCallback } from './components/PaymentCallback';
 import { getBackendUrl } from './config/backend';
@@ -258,6 +257,7 @@ export default function App() {
     <BrowserRouter>
       <CurrencyProvider>
         <AppContent />
+        <HubPwaInstallModalPortal />
       </CurrencyProvider>
     </BrowserRouter>
   );
@@ -476,27 +476,13 @@ function AppContent() {
   useAutoRetryPendingPayments();
 
   useEffect(() => {
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setStoredInstallPrompt(e as any);
-    };
-
-    const handleAppInstalled = () => {
-      setStoredInstallPrompt(null);
-      console.log('EFADO: Progressive Web App installed successfully!');
-    };
-
     const handleOnlineStatus = () => setIsOnline(true);
     const handleOfflineStatus = () => setIsOnline(false);
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt as any);
-    window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('online', handleOnlineStatus);
     window.addEventListener('offline', handleOfflineStatus);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt as any);
-      window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('online', handleOnlineStatus);
       window.removeEventListener('offline', handleOfflineStatus);
     };
@@ -1053,12 +1039,43 @@ function AppContent() {
     return false;
   });
 
+  const clearSubOverlays = () => {
+    setShowEducationHub(false);
+    setEduSectionId(undefined);
+    setEduSubHub(undefined);
+    setShowModernMarket(false);
+    setShowMarketHub(false);
+    setShowGistHub(false);
+    setShowAdvertisingHub(false);
+    setShowDomainHub(false);
+    setShowServiceCorps(false);
+    setShowTechHub(false);
+    setShowHepiHandsLoan(false);
+    setShowCommunityHub(false);
+    setShowMoneyQuiz(false);
+    setShowEquilibrium(false);
+    setShowDeepSeaJet(false);
+    setShowSpinWheel(false);
+    setShowTradingGame(false);
+    setShowMoneyCard(false);
+    setShowEfadoMining(false);
+    setShowCeoPortal(false);
+    setShowCeoVerification(false);
+    setShowBrowserAddonModal(false);
+    setShowZoomPlans(false);
+    setShowEfadoZoom(false);
+    setShowCSCCRegistration(false);
+    setShowWallet(false);
+  };
+
   const navigateToVerticalHub = (slug: string, inNewTab?: boolean, itemId?: string) => {
     if (slug === 'all-hubs' || slug === 'hubs') {
       if (inNewTab) {
         window.open('/hubs', '_blank', 'noopener,noreferrer');
         return;
       }
+      clearSubOverlays();
+      applyHubManifestMeta('super-app');
       navigate('/hubs');
       setShowVerticalHubsDirectory(true);
       setVerticalHubSlug(null);
@@ -1085,9 +1102,16 @@ function AppContent() {
       return;
     }
 
-    if (targetSlug !== 'education') {
-      setShowEducationHub(false);
-    }
+    clearSubOverlays();
+    applyHubManifestMeta(
+      targetSlug === 'nexus-hub'
+        ? 'nexus-hub'
+        : targetSlug === 'arena'
+          ? 'game-arena'
+          : targetSlug === 'education'
+            ? 'efado-cbt'
+            : 'super-app'
+    );
     navigate(url);
     setVerticalHubSlug(targetSlug);
     setHubItemId(cleanItemId || null);
@@ -1096,28 +1120,24 @@ function AppContent() {
   };
 
   const handleNavigateHome = () => {
-    navigate('/home');
+    clearSubOverlays();
     setVerticalHubSlug(null);
     setHubItemId(null);
     setShowVerticalHubsDirectory(false);
     setActiveHub('HOME');
-    setShowGistHub(false);
-    setShowAdvertisingHub(false);
-    setShowDomainHub(false);
-    setShowZoomPlans(false);
-    setShowModernMarket(false);
-    setShowMarketHub(false);
-    setShowServiceCorps(false);
-    setShowEducationHub(false);
-    setShowTechHub(false);
-    setShowHepiHandsLoan(false);
-    setShowCommunityHub(false);
+    applyHubManifestMeta('super-app');
+    navigate('/home');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigate = (hub: any, subview?: any, extraProps?: any) => {
     if (hub === 'HOME' || hub === 'home') {
       handleNavigateHome();
+      return;
+    }
+
+    if (hub === 'USER_GUIDE') {
+      setShowUserGuide(true);
       return;
     }
 
@@ -1169,6 +1189,7 @@ function AppContent() {
 
     if (hub === 'ADVERTISING') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      clearSubOverlays();
       setVerticalHubSlug(null);
       setHubItemId(null);
       setShowVerticalHubsDirectory(false);
@@ -1183,13 +1204,11 @@ function AppContent() {
       return;
     }
 
-    // Reset vertical hub overlay when explicit navigation triggered
+    // Reset vertical hub & overlay flags cleanly when switching non-vertical hubs
+    clearSubOverlays();
     setVerticalHubSlug(null);
     setHubItemId(null);
     setShowVerticalHubsDirectory(false);
-    // Reset overlay modal flags when switching hubs
-    setShowGistHub(hub === 'GIST');
-    setShowAdvertisingHub(hub === 'ADVERTISING');
     setShowDomainHub(hub === 'DOMAIN_HUB');
     setShowZoomPlans(hub === 'ZOOM');
     setShowModernMarket(hub === 'MARKET');
@@ -1198,7 +1217,6 @@ function AppContent() {
     setShowEducationHub(hub === 'EDUCATION');
     setShowTechHub(hub === 'TECH_HUB' || hub === 'TECH');
     setShowHepiHandsLoan(hub === 'HEPIHANDS_LOAN');
-    if (hub !== 'COMMUNITY_HUBS') setShowCommunityHub(false);
 
     if (hub === 'DIGITAL_SERVICES_HUB') {
       setDigitalServicesSection(subview || 'crypto');
@@ -1814,28 +1832,33 @@ function AppContent() {
       // 2. Clean hash and pathname routing
       const rawHash = (window.location.hash || '').replace('#', '').split('?')[0].toLowerCase().trim();
       const pathname = window.location.pathname.toLowerCase().trim();
+      let isEduQuery = false;
+      let isDeepItemQuery = false;
       try {
         const searchParams = new URLSearchParams(window.location.search);
         const deepItem = searchParams.get('item');
         if (deepItem && deepItem.startsWith('prod_')) {
+          isDeepItemQuery = true;
           setHubItemId(deepItem);
           setShowModernMarket(true);
         }
         const appParam = searchParams.get('app')?.toLowerCase();
         const sectionParam = searchParams.get('section')?.toUpperCase();
-        if (
+        isEduQuery =
           searchParams.get('hub')?.toUpperCase() === 'EDUCATION' ||
           appParam === 'jamb-cbt' ||
           appParam === 'efado-cbt' ||
           appParam === 'job-cbt' ||
-          Capacitor.isNativePlatform()
-        ) {
+          Capacitor.isNativePlatform();
+        if (isEduQuery) {
           setShowEducationHub(true);
           if (sectionParam === 'JOB_CBT' || appParam === 'job-cbt') {
             setEduSubHub('JOB_CBT');
           } else {
             setEduSubHub(undefined);
           }
+        } else if (!isDeepItemQuery) {
+          clearSubOverlays();
         }
         applyHubManifestMeta(detectActiveHubPwaId());
       } catch {
@@ -2195,6 +2218,9 @@ function AppContent() {
         setHubItemId(null);
         setShowVerticalHubsDirectory(false);
         setActiveHub('HOME');
+        if (!isEduQuery && !isDeepItemQuery && !Capacitor.isNativePlatform()) {
+          clearSubOverlays();
+        }
         return;
       }
     };
@@ -3862,6 +3888,16 @@ function AppContent() {
           setShowEducationHub(false);
           setEduSectionId(undefined);
           setEduSubHub(undefined);
+          if (!Capacitor.isNativePlatform()) {
+            applyHubManifestMeta('super-app');
+            if (
+              window.location.search.includes('hub=') ||
+              window.location.search.includes('app=') ||
+              window.location.search.includes('section=')
+            ) {
+              navigate('/', { replace: true });
+            }
+          }
         }}
         user={offlinePracticeGuest}
         onUpdateMining={handleMiningUpdate}
@@ -4136,10 +4172,33 @@ function AppContent() {
     }
   };
 
+  const hasFullscreenOverlay = Boolean(
+    showEducationHub ||
+    showModernMarket ||
+    showMarketHub ||
+    showGistHub ||
+    showAdvertisingHub ||
+    showDomainHub ||
+    showTechHub ||
+    showCommunityHub ||
+    showHepiHandsLoan ||
+    showMoneyQuiz ||
+    showEquilibrium ||
+    showDeepSeaJet ||
+    showSpinWheel ||
+    showTradingGame ||
+    showMoneyCard ||
+    showCeoPortal ||
+    showEfadoZoom ||
+    showZoomPlans
+  );
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-indigo-500/30 relative flex flex-col overflow-x-clip pt-[max(0.5rem,env(safe-area-inset-top))]">
       <NocturnalBackground />
       
+      {!hasFullscreenOverlay && (
+      <>
       {/* Global Live CEO Broadcast Ticker Banner */}
       {announcements.filter(ann => ann.active !== false).length > 0 && (
         <div className="bg-gradient-to-r from-amber-600 via-indigo-600 to-purple-600 text-white text-xs font-bold py-2 px-3 sm:px-4 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 relative z-30 border-b border-white/10">
@@ -4976,727 +5035,113 @@ function AppContent() {
               </motion.section>
             )}
 
-            {showSpinWheel && user && (
-              <LuckySpinWheel 
-                onClose={() => setShowSpinWheel(false)} 
-                user={user}
-                onResult={onResult}
-                onOpenWallet={openWalletWithTab}
-              />
-            )}
-
-            {showTradingGame && user && (
-              <DigitalMoneyTrading 
-                onClose={() => setShowTradingGame(false)} 
-                user={user}
-                onResult={onResult}
-                onOpenWallet={openWalletWithTab}
-              />
-            )}
-
-            {showMoneyCard && user && (
-              <EfadoMoneyCard 
-                onClose={() => setShowMoneyCard(false)} 
-                user={user}
-                onResult={onResult}
-                onUpdateBalance={handleWalletUpdate}
-                onOpenWallet={openWalletWithTab}
-              />
-            )}
-
-            {showMarketHub && user && (
-              <FairlyUsedMarket 
-                user={user}
-                onClose={() => setShowMarketHub(false)} 
-                onOpenMining={() => setShowEfadoMining(true)}
-                onNavigate={handleNavigate}
-              />
-            )}
-
-            {showModernMarket && user && (
-              <ModernMarketHub 
-                user={user}
-                onClose={() => setShowModernMarket(false)} 
-                onOpenMining={() => setShowEfadoMining(true)}
-                onNavigate={handleNavigate}
-                initialItemId={hubItemId || undefined}
-              />
-            )}
-
-            {showGistHub && user && (
-              <EfadoGistHub 
-                user={user}
-                onClose={() => setShowGistHub(false)} 
-                initialView={gistInitialView}
-                autoStartLive={gistAutoStartLive}
-                onOpenMining={() => setShowEfadoMining(true)}
-                onNavigate={handleNavigate}
-                bargainContext={gistBargainContext}
-              />
-            )}
-
-            {showEducationHub && user && (
-              <EfadoEducationHub 
-                onClose={() => {
-                  setShowEducationHub(false);
-                  setEduSectionId(undefined);
-                  setEduSubHub(undefined);
-                }} 
-                user={user}
-                onUpdateMining={handleMiningUpdate}
-                onNavigate={handleNavigate}
-                onOpenMining={() => setShowEfadoMining(true)}
-                initialSectionId={eduSectionId}
-                initialSubHub={eduSubHub}
-                isStandaloneCbtMode={isJambStandaloneLaunch}
-                onOpenLogin={() => openWalletWithTab('profile')}
-                onOpenSuperApp={() => {
-                  if (Capacitor.isNativePlatform()) {
-                    window.open('https://e-fado.com', '_blank', 'noopener,noreferrer');
-                    return;
-                  }
-                  setShowEducationHub(false);
-                  handleNavigateHome();
-                }}
-                onOpenNexusHub={() => {
-                  if (Capacitor.isNativePlatform()) {
-                    window.open('https://e-fado.com/hub/nexus-hub', '_blank', 'noopener,noreferrer');
-                    return;
-                  }
-                  setShowEducationHub(false);
-                  handleNavigate('nexus-hub');
-                }}
-                onOpenAdminPinGenerator={() => {
-                  setShowEducationHub(false);
-                  setAdminRouteSection('pin-generator');
-                  navigate('/admin/pin-generator');
-                }}
-                onOpenBuyPinPage={() => {
-                  setShowEducationHub(false);
-                  setShowBuyPinPage(true);
-                  navigate('/buy-pin');
-                }}
-                onOpenMyPinsPage={() => {
-                  setShowEducationHub(false);
-                  setShowMyPinsPage(true);
-                  navigate('/my-pins');
-                }}
-                onOpenWaecAdminPinGenerator={() => {
-                  setShowEducationHub(false);
-                  setWaecAdminRouteSection('pin-generator');
-                  navigate('/waec-admin/pin-generator');
-                }}
-                onOpenWaecBuyPinPage={() => {
-                  setShowEducationHub(false);
-                  setShowWaecBuyPinPage(true);
-                  navigate('/waec/buy-pin');
-                }}
-                onOpenWaecMyPinsPage={() => {
-                  setShowEducationHub(false);
-                  setShowWaecMyPinsPage(true);
-                  navigate('/waec/my-pins');
-                }}
-                onOpenNecoAdminPinGenerator={() => {
-                  setShowEducationHub(false);
-                  setNecoAdminRouteSection('pin-generator');
-                  navigate('/neco-admin/pin-generator');
-                }}
-                onOpenNecoBuyPinPage={() => {
-                  setShowEducationHub(false);
-                  setShowNecoBuyPinPage(true);
-                  navigate('/neco/buy-pin');
-                }}
-                onOpenNecoMyPinsPage={() => {
-                  setShowEducationHub(false);
-                  setShowNecoMyPinsPage(true);
-                  navigate('/neco/my-pins');
-                }}
-                onOpenPostUtmeAdminPinGenerator={() => {
-                  setShowEducationHub(false);
-                  setPostUtmeAdminRouteSection('pin-generator');
-                  navigate('/post-utme-admin/pin-generator');
-                }}
-                onOpenPostUtmeBuyPinPage={(pkgId, schoolScope, subSector) => {
-                  const nextSub: PostUtmeSubSector =
-                    subSector === 'POSTUTME_POLY'
-                      ? 'POSTUTME_POLY'
-                      : subSector === 'POSTUTME_UNI'
-                        ? 'POSTUTME_UNI'
-                        : (() => {
-                            try {
-                              return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
-                                ? 'POSTUTME_POLY'
-                                : 'POSTUTME_UNI';
-                            } catch {
-                              return 'POSTUTME_UNI';
-                            }
-                          })();
-                  setShowEducationHub(false);
-                  setPostUtmeBuyPinPkgId(pkgId);
-                  setPostUtmeBuyPinSchool(schoolScope ?? null);
-                  setPostUtmeBuyPinSubSector(nextSub);
-                  try {
-                    sessionStorage.setItem('efado_post_utme_buy_sub_sector', nextSub);
-                  } catch {
-                    // Ignore storage restrictions
-                  }
-                  setShowPostUtmeBuyPinPage(true);
-                  navigate('/post-utme/buy-pin');
-                }}
-                onOpenPostUtmeMyPinsPage={() => {
-                  setShowEducationHub(false);
-                  setShowPostUtmeMyPinsPage(true);
-                  navigate('/post-utme/my-pins');
-                }}
-                onOpenJobBuyPinPage={() => {
-                  setShowEducationHub(false);
-                  setShowJobBuyPinPage(true);
-                  navigate('/job-cbt/buy-pin');
-                }}
-                onOpenJobMyPinsPage={() => {
-                  setShowEducationHub(false);
-                  setShowJobMyPinsPage(true);
-                  navigate('/job-cbt/my-pins');
-                }}
-              />
-            )}
-
-            {/* global EFADO Zoom hooks */}
-            <AnimatePresence>
-              {showZoomPlans && (
-                <EfadoZoomPlanSelection 
-                  onClose={() => setShowZoomPlans(false)}
-                  onSelect={(plan) => {
-                    setSelectedZoomPlan(plan);
-                    setShowZoomPlans(false);
-                    handleStartZoom('Global Reach', 'Strategic Session: Interconnectivity');
-                  }}
-                />
-              )}
-              {showEfadoZoom && activeZoomSession && (
-                <EfadoZoom 
-                  {...activeZoomSession}
-                  user={user}
-                  onClose={() => {
-                    setShowEfadoZoom(false);
-                    setSelectedZoomPlan(null);
-                  }}
-                />
-              )}
-            </AnimatePresence>
-
-            <AnimatePresence>
-              {/* Simulated SMS Gateway Floating Banner */}
-              {showSmsPopup && authorizedSmsRecipient === 'festdanemh@gmail.com' && (
-                <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] w-full max-w-sm p-5 bg-slate-900/95 border-2 border-amber-500/80 rounded-2xl shadow-2xl backdrop-blur-md animate-bounce">
-                  <div className="flex items-start gap-3">
-                    <div className="p-2 bg-amber-500/10 text-amber-500 rounded-xl shrink-0">
-                      <MessageSquare className="w-5 h-5 text-amber-500" />
-                    </div>
-                    <div className="flex-grow text-left">
-                      <p className="text-[10px] font-black text-amber-500 uppercase tracking-[0.2em]">Sovereign SMS Gateway</p>
-                      <p className="text-xs font-bold text-white mt-1.5 leading-relaxed">
-                        Secure SMS to 08072456836: Your EFADO Verification Key is <span className="text-amber-400 font-mono font-black text-sm tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-white/5">{simulatedSmsCode}</span>. Valid for 10 minutes.
-                      </p>
-                    </div>
-                    <button onClick={() => { setShowSmsPopup(false); setAuthorizedSmsRecipient(''); }} className="text-slate-400 hover:text-white shrink-0 p-1">
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {showCeoVerification && (
-                <CeoVerification 
-                  onSuccess={() => {
-                    setIsCeoVerified(true);
-                    setShowCeoVerification(false);
-                    setShowCeoPortal(true);
-                  }}
-                  onClose={() => setShowCeoVerification(false)}
-                />
-              )}
-
-              {showServiceCorps && (
-                <motion.div 
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+              {activeHub === 'HEPIHANDS_LOAN' && user && !showHepiHandsLoan && (
+                <motion.section
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
                 >
-                  <div className="relative w-full max-w-6xl max-h-[90vh] overflow-y-auto no-scrollbar bg-white rounded-3xl">
+                  <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-8 sm:p-10 rounded-2xl shadow-xl text-white text-center border border-white/10 max-w-2xl mx-auto">
+                    <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                      <HandCoins className="w-7 h-7 text-emerald-100" />
+                    </div>
+                    <h3 className="text-2xl font-bold mb-2">HEPIHANDS Loan</h3>
+                    <p className="text-emerald-100 mb-6 text-sm leading-relaxed">Apply for transparent member loans with clear repayment schedules and quick verification.</p>
                     <button 
-                      onClick={() => setShowServiceCorps(false)}
-                      className="absolute top-4 right-4 z-10 p-2 bg-black/10 hover:bg-black/20 rounded-full text-gray-600 transition-colors"
+                      onClick={() => setShowHepiHandsLoan(true)}
+                      className="w-full sm:w-auto px-8 py-3.5 bg-white hover:bg-emerald-50 text-emerald-700 font-semibold rounded-xl shadow-md transition-all text-sm cursor-pointer"
                     >
-                      <X className="w-6 h-6" />
+                      Open Loan Hub
                     </button>
-                  <EfadoServiceCorps 
-                    user={user} 
-                    onClose={() => setShowServiceCorps(false)} 
-                    onOpenMining={() => setShowEfadoMining(true)} 
-                    onNavigate={handleNavigate}
-                  />
                   </div>
-                </motion.div>
+                </motion.section>
               )}
 
-              {showCSCCRegistration && user && (
-                <motion.div 
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+              {activeHub === 'DOMAIN_HUB' && (
+                <motion.section
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
                 >
-                  <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden">
+                  <div className="bg-gradient-to-br from-indigo-600 to-blue-800 p-8 sm:p-10 rounded-2xl text-white text-center shadow-xl max-w-2xl mx-auto border border-white/10">
+                    <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                      <Globe className="w-7 h-7 text-indigo-100" />
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-bold mb-2">Domain & China Sourcing Hub</h2>
+                    <p className="text-indigo-100 max-w-xl mx-auto text-sm leading-relaxed mb-6">Register web domains or request wholesale factory sourcing and shipping from China.</p>
                     <button 
-                      onClick={() => setShowCSCCRegistration(false)}
-                      className="absolute top-4 right-4 z-10 p-2 bg-black/5 hover:bg-black/10 rounded-full text-gray-400 transition-colors"
+                      onClick={() => setShowDomainHub(true)}
+                      className="px-8 py-3.5 bg-white hover:bg-indigo-50 text-indigo-700 rounded-xl font-semibold text-sm shadow-md transition-all"
                     >
-                      <X className="w-6 h-6" />
+                      Open Domain & Sourcing Hub
                     </button>
-                    <CSCCRegistration 
-                      user={user}
-                      onClose={() => setShowCSCCRegistration(false)}
-                      onSuccess={() => {
-                        setShowCSCCRegistration(false);
-                        setActiveHub('COMMUNITY_HUBS');
-                      }}
-                    />
                   </div>
-                </motion.div>
-              )}
-              {showEfadoMining && user && (
-                <EfadoMining 
-                  user={user} 
-                  onClose={() => setShowEfadoMining(false)} 
-                  onUpdateBalance={handleMiningUpdate}
-                />
+                </motion.section>
               )}
 
-              {showAdvertisingHub && user && (
-                <EfadoAdvertisingHub 
-                  user={user} 
-                  onClose={() => setShowAdvertisingHub(false)} 
-                  initialType={adInitialType}
-                  onNavigate={handleNavigate}
-                  onOpenProfile={() => openWalletWithTab('profile')}
-                />
+              {activeHub === 'TECH_HUB' && (
+                <motion.section
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                >
+                  <div className="bg-gradient-to-br from-cyan-600 to-teal-800 p-8 sm:p-10 rounded-2xl text-white text-center shadow-xl max-w-2xl mx-auto border border-white/10">
+                    <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                      <Cpu className="w-7 h-7 text-cyan-100" />
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-bold mb-2">EFADO Tech Hub</h2>
+                    <p className="text-cyan-100 max-w-xl mx-auto text-sm leading-relaxed mb-6">Explore coding tutorials, AI tools, digital project kits, and developer resources.</p>
+                    <button 
+                      onClick={() => setShowTechHub(true)}
+                      className="px-8 py-3.5 bg-white hover:bg-cyan-50 text-cyan-800 rounded-xl font-semibold text-sm shadow-md transition-all"
+                    >
+                      Open Tech Hub
+                    </button>
+                  </div>
+                </motion.section>
               )}
 
-              {showBrowserAddonModal && (
+              {activeHub === 'FAIRLY_USED' && (
+                <motion.section
+                  initial={{ opacity: 0, x: 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                >
+                  <div className="bg-gradient-to-br from-indigo-700 to-slate-900 p-8 sm:p-10 rounded-2xl text-white text-center shadow-xl max-w-2xl mx-auto border border-white/10">
+                    <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                      <Package className="w-7 h-7 text-indigo-100" />
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-bold mb-2">Fairly Used Market</h2>
+                    <p className="text-indigo-100 max-w-xl mx-auto text-sm leading-relaxed mb-6">Buy or list pre-owned phones, electronics, and household items from verified sellers.</p>
+                    <button 
+                      onClick={() => setShowMarketHub(true)}
+                      className="px-8 py-3.5 bg-white hover:bg-slate-100 text-indigo-800 rounded-xl font-semibold text-sm shadow-md transition-all"
+                    >
+                      Open Fairly Used Market
+                    </button>
+                  </div>
+                </motion.section>
+              )}
+
+              {activeHub === 'PARTNER_HUB' && user && (
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto"
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
                 >
-                  <div className="relative w-full max-w-5xl bg-slate-900 border border-indigo-500/30 rounded-3xl shadow-2xl overflow-hidden my-8">
-                    {/* Modal Header */}
-                    <div className="p-6 bg-gradient-to-r from-indigo-950 via-slate-900 to-purple-950 border-b border-indigo-500/20 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
-                          <Globe className="w-5 h-5 text-white" />
-                        </div>
-                        <div>
-                          <h2 className="text-lg font-black text-white uppercase tracking-tight flex items-center gap-2">
-                            EFADO World Browser Ad-On & Google Search Syndication
-                            <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full text-[9px] font-black uppercase">GLOBAL LIVE</span>
-                          </h2>
-                          <p className="text-xs text-slate-400 font-medium">All user-advertised products and "Sell @ EFADO" listings are broadcasted web-wide to all browsers and buyers.</p>
-                        </div>
-                      </div>
-                      
-                      <button 
-                        onClick={() => setShowBrowserAddonModal(false)}
-                        className="p-2.5 bg-white/5 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-all"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    </div>
-
-                    {/* Network Status Badges */}
-                    <div className="p-4 bg-slate-950/60 border-b border-white/5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                      <div className="p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl">
-                        <p className="text-[9px] font-black text-indigo-400 uppercase tracking-widest">Google Ads Network</p>
-                        <p className="text-xs font-black text-emerald-400 mt-0.5">SYNCHRONIZED ✓</p>
-                      </div>
-                      <div className="p-3 bg-purple-500/10 border border-purple-500/20 rounded-xl">
-                        <p className="text-[9px] font-black text-purple-400 uppercase tracking-widest">Meta & Social Feeds</p>
-                        <p className="text-xs font-black text-emerald-400 mt-0.5">PROPAGATED ✓</p>
-                      </div>
-                      <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl">
-                        <p className="text-[9px] font-black text-rose-400 uppercase tracking-widest">XML Search Sitemap</p>
-                        <p className="text-xs font-black text-emerald-400 mt-0.5">INDEXED ✓</p>
-                      </div>
-                      <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
-                        <p className="text-[9px] font-black text-amber-400 uppercase tracking-widest">Global Extension Ticker</p>
-                        <p className="text-xs font-black text-emerald-400 mt-0.5">ACTIVE BROADCAST ✓</p>
-                      </div>
-                    </div>
-
-                    {/* Modal Body */}
-                    <div className="p-6 max-h-[65vh] overflow-y-auto">
-                      <div className="flex items-center justify-between mb-6">
-                        <h3 className="text-sm font-black text-slate-300 uppercase tracking-wider">
-                          Live Advertised Products & Marketplace Inventory ({globalAdListings.length})
-                        </h3>
-                        <button
-                          onClick={() => {
-                            setShowBrowserAddonModal(false);
-                            handleNavigate('ADVERTISING', 'SELL');
-                          }}
-                          className="px-4 py-2 bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-widest shadow-lg transition-all"
-                        >
-                          + Post Your Product / Advert Now
-                        </button>
-                      </div>
-
-                      {globalAdListings.length === 0 ? (
-                        <div className="text-center py-16 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
-                          <Globe className="w-12 h-12 text-slate-600 mx-auto mb-3 animate-pulse" />
-                          <p className="text-sm font-bold text-slate-400 uppercase">No live products currently advertised in the network.</p>
-                          <p className="text-xs text-slate-500 mt-1">Be the first user to post an ad or sell a product to broadcast it worldwide!</p>
-                          <button
-                            onClick={() => {
-                              setShowBrowserAddonModal(false);
-                              handleNavigate('ADVERTISING', 'SELL');
-                            }}
-                            className="mt-4 px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider"
-                          >
-                            Post First Advert / Product
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {globalAdListings.map((ad, adIdx) => (
-                            <div 
-                              key={`${ad.id || 'ad'}-${adIdx}`}
-                              className="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex gap-4 hover:border-indigo-500/50 transition-all group"
-                            >
-                              <div className="w-28 h-28 bg-slate-900 rounded-xl overflow-hidden shrink-0 relative flex items-center justify-center">
-                                {ad.photos?.[0] ? (
-                                  <img 
-                                    src={ad.photos[0]} 
-                                    alt={ad.title} 
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <ShoppingBag className="w-8 h-8 text-slate-500" />
-                                )}
-                                <span className={`absolute top-1 left-1 px-2 py-0.5 rounded text-[10px] font-semibold text-white ${ad.type === 'SELL' ? 'bg-rose-600' : 'bg-indigo-600'}`}>
-                                  {ad.type === 'SELL' ? 'For Sale' : 'Advert'}
-                                </span>
-                              </div>
-
-                              <div className="flex-1 flex flex-col justify-between">
-                                <div>
-                                  <div className="flex items-start justify-between gap-2">
-                                    <h4 className="text-sm font-black text-white uppercase line-clamp-1">{ad.title}</h4>
-                                    <span className="text-xs font-black text-emerald-400 italic shrink-0">
-                                      ₦{Number(ad.price || 0).toLocaleString()}
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-slate-400 line-clamp-2 mt-1">{ad.description}</p>
-                                  <div className="flex items-center gap-2 mt-2 text-[10px] text-slate-500">
-                                    <span>📍 {ad.location?.city || ad.location?.state || 'Nigeria'}</span>
-                                    <span>• 👤 {ad.contact?.email ? ad.contact.email.split('@')[0] : 'Verified Seller'}</span>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-900">
-                                  <button
-                                    onClick={() => handleDirectBuyAdProduct(ad)}
-                                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition-all shadow-md"
-                                  >
-                                    🛒 Buy via Wallet
-                                  </button>
-                                  {ad.contact?.whatsapp && (
-                                    <a
-                                      href={`https://wa.me/${ad.contact.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi! I want to buy your advertised item on EFADO: ${ad.title}`)}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="p-2 bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 rounded-lg text-xs font-bold"
-                                      title="Chat on WhatsApp"
-                                    >
-                                      💬
-                                    </a>
-                                  )}
-                                  {ad.contact?.phone && (
-                                    <a
-                                      href={`tel:${ad.contact.phone}`}
-                                      className="p-2 bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30 rounded-lg text-xs font-bold"
-                                      title="Call Seller"
-                                    >
-                                      📞
-                                    </a>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <EfadoPartnerHub user={user} onNavigate={(hub) => setActiveHub(hub as any)} />
                 </motion.div>
               )}
 
-              <UserGuideModal 
-                isOpen={showUserGuide}
-                onClose={() => setShowUserGuide(false)}
-                onOpenProfile={() => {
-                  setShowUserGuide(false);
-                  openWalletWithTab('profile');
-                }}
-              />
-
-              <AboutCeoModal 
-                isOpen={showAboutCeo}
-                onClose={() => setShowAboutCeo(false)}
-              />
-            </AnimatePresence>
-
-            {showCeoPortal && (
-              <CeoPortal 
-                onClose={() => setShowCeoPortal(false)} 
-                adminStats={adminStats}
-                user={user}
-              />
-            )}
-
-            {activeHub === 'COMMUNITY_HUBS' && user && (
-              <motion.section
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <div className="bg-gradient-to-br from-purple-600 to-indigo-700 p-8 sm:p-10 rounded-2xl shadow-xl text-white text-center border border-white/10 max-w-2xl mx-auto">
-                  <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <Users className="w-7 h-7 text-purple-100" />
-                  </div>
-                  <h3 className="text-2xl font-bold mb-2">Community Savings (CSCC)</h3>
-                  <p className="text-purple-100 mb-6 text-sm leading-relaxed">Join community savings circles with transparent schedules and rotating payouts.</p>
-                  <button 
-                    onClick={() => setShowCommunityHub(true)}
-                    className="w-full sm:w-auto px-8 py-3.5 bg-white hover:bg-purple-50 text-purple-700 font-semibold rounded-xl shadow-md transition-all text-sm"
-                  >
-                    Open Community Hub
-                  </button>
-                </div>
-              </motion.section>
-            )}
-
-            {showCommunityHub && user && (
-              <motion.div 
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 bg-gray-50 overflow-y-auto no-scrollbar"
-              >
-                <div className="relative min-h-screen">
-                  <button 
-                    onClick={() => setShowCommunityHub(false)}
-                    className="fixed top-4 right-4 z-[60] p-2 bg-black/10 hover:bg-black/20 rounded-full text-gray-600 transition-colors"
-                  >
-                    <X className="w-6 h-6" />
-                  </button>
-                  <EfadoCommunityHubs 
-                    user={user} 
-                    onOpenMining={() => setShowEfadoMining(true)} 
-                    onNavigate={handleNavigate}
-                    onClose={() => setShowCommunityHub(false)}
-                  />
-                </div>
-              </motion.div>
-            )}
-
-            {activeHub === 'HEPIHANDS_LOAN' && user && (
-              <motion.section
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-8 sm:p-10 rounded-2xl shadow-xl text-white text-center border border-white/10 max-w-2xl mx-auto">
-                  <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <HandCoins className="w-7 h-7 text-emerald-100" />
-                  </div>
-                  <h3 className="text-2xl font-bold mb-2">HEPIHANDS Loan</h3>
-                  <p className="text-emerald-100 mb-6 text-sm leading-relaxed">Apply for transparent member loans with clear repayment schedules and quick verification.</p>
-                  <button 
-                    onClick={() => setShowHepiHandsLoan(true)}
-                    className="w-full sm:w-auto px-8 py-3.5 bg-white hover:bg-emerald-50 text-emerald-700 font-semibold rounded-xl shadow-md transition-all text-sm"
-                  >
-                    Open Loan Hub
-                  </button>
-                </div>
-              </motion.section>
-            )}
-
-            {activeHub === 'HEPIHANDS_LOAN' && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-              >
-                <EfadoHepiHandsLoan user={user} />
-              </motion.div>
-            )}
-
-            {activeHub === 'DOMAIN_HUB' && (
-              <motion.section
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-              >
-                <div className="bg-gradient-to-br from-indigo-600 to-blue-800 p-8 sm:p-10 rounded-2xl text-white text-center shadow-xl max-w-2xl mx-auto border border-white/10">
-                  <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <Globe className="w-7 h-7 text-indigo-100" />
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-bold mb-2">Domain & China Sourcing Hub</h2>
-                  <p className="text-indigo-100 max-w-xl mx-auto text-sm leading-relaxed mb-6">Register web domains or request wholesale factory sourcing and shipping from China.</p>
-                  <button 
-                    onClick={() => setShowDomainHub(true)}
-                    className="px-8 py-3.5 bg-white hover:bg-indigo-50 text-indigo-700 rounded-xl font-semibold text-sm shadow-md transition-all"
-                  >
-                    Open Domain & Sourcing Hub
-                  </button>
-                </div>
-              </motion.section>
-            )}
-
-            {activeHub === 'TECH_HUB' && (
-              <motion.section
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-              >
-                <div className="bg-gradient-to-br from-cyan-600 to-teal-800 p-8 sm:p-10 rounded-2xl text-white text-center shadow-xl max-w-2xl mx-auto border border-white/10">
-                  <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <Cpu className="w-7 h-7 text-cyan-100" />
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-bold mb-2">EFADO Tech Hub</h2>
-                  <p className="text-cyan-100 max-w-xl mx-auto text-sm leading-relaxed mb-6">Explore coding tutorials, AI tools, digital project kits, and developer resources.</p>
-                  <button 
-                    onClick={() => setShowTechHub(true)}
-                    className="px-8 py-3.5 bg-white hover:bg-cyan-50 text-cyan-800 rounded-xl font-semibold text-sm shadow-md transition-all"
-                  >
-                    Open Tech Hub
-                  </button>
-                </div>
-              </motion.section>
-            )}
-
-            {activeHub === 'FAIRLY_USED' && (
-              <motion.section
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-              >
-                <div className="bg-gradient-to-br from-indigo-700 to-slate-900 p-8 sm:p-10 rounded-2xl text-white text-center shadow-xl max-w-2xl mx-auto border border-white/10">
-                  <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                    <Package className="w-7 h-7 text-indigo-100" />
-                  </div>
-                  <h2 className="text-2xl sm:text-3xl font-bold mb-2">Fairly Used Market</h2>
-                  <p className="text-indigo-100 max-w-xl mx-auto text-sm leading-relaxed mb-6">Buy or list pre-owned phones, electronics, and household items from verified sellers.</p>
-                  <button 
-                    onClick={() => setShowMarketHub(true)}
-                    className="px-8 py-3.5 bg-white hover:bg-slate-100 text-indigo-800 rounded-xl font-semibold text-sm shadow-md transition-all"
-                  >
-                    Open Fairly Used Market
-                  </button>
-                </div>
-              </motion.section>
-            )}
-
-            {activeHub === 'PARTNER_HUB' && user && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-              >
-                <EfadoPartnerHub user={user} onNavigate={(hub) => setActiveHub(hub as any)} />
-              </motion.div>
-            )}
-
-            {activeHub === 'DIGITAL_SERVICES_HUB' && user && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-              >
-                <EfadoDigitalServicesHub
-                  user={user}
-                  initialSection={digitalServicesSection}
-                  onOpenWallet={openWalletWithTab}
-                />
-              </motion.div>
-            )}
-
-            {showMoneyQuiz && user && (
-              <motion.div 
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-3xl overflow-y-auto no-scrollbar py-8 px-4"
-              >
-                <div className="max-w-6xl mx-auto">
-                  <EfadoMoneyQuiz 
+              {activeHub === 'DIGITAL_SERVICES_HUB' && user && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                >
+                  <EfadoDigitalServicesHub
                     user={user}
-                    onUpdateBalance={handleWalletUpdate}
-                    onAddTransaction={handleAddTransaction}
-                    onClose={() => setShowMoneyQuiz(false)}
+                    initialSection={digitalServicesSection}
                     onOpenWallet={openWalletWithTab}
                   />
-                </div>
-              </motion.div>
-            )}
+                </motion.div>
+              )}
 
-            {showEquilibrium && user && (
-              <EfadoEquilibrium 
-                user={user}
-                onClose={() => setShowEquilibrium(false)}
-                onResult={onResult}
-                onGameStart={handleStakeDeduction}
-                onUpdateBalance={handleWalletUpdate}
-                onAddTransaction={handleAddTransaction}
-                onOpenWallet={openWalletWithTab}
-              />
-            )}
-
-            {showDeepSeaJet && user && (
-              <DeepSeaJetGame 
-                user={user}
-                onClose={() => setShowDeepSeaJet(false)}
-                onResult={onResult}
-                onGameStart={handleStakeDeduction}
-                onUpdateBalance={() => {
-                  // User balance is synchronized via real-time firestore onSnapshot or local state in DEV mode
-                }}
-                onOpenWallet={openWalletWithTab}
-              />
-            )}
-
-            {showTechHub && user && (
-              <EfadoTechHub 
-                user={user}
-                onClose={() => setShowTechHub(false)}
-                onStartZoomSession={handleStartZoom}
-              />
-            )}
-
-            {showDomainHub && user && (
-              <motion.div 
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 bg-gray-50 overflow-y-auto no-scrollbar"
-              >
-                <div className="relative min-h-screen">
-                  <button 
-                    onClick={() => setShowDomainHub(false)}
-                    className="fixed top-4 right-4 z-[60] p-2 bg-black/10 hover:bg-black/20 rounded-full text-gray-600 transition-colors"
-                  >
-                    <X className="w-6 h-6" />
-                  </button>
-                  <EfadoDomainHub user={user} initialSection={domainHubSection} />
-                </div>
-              </motion.div>
-            )}
-
-            {/* Transaction History */}
+              {/* Transaction History */}
             <section className="relative">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                 <h2 className="text-xl font-bold flex items-center gap-2">
@@ -6159,6 +5604,611 @@ function AppContent() {
           </div>
         </div>
       </footer>
+      </>
+      )}
+
+      {hasFullscreenOverlay && user && (
+        <div className="relative z-10 w-full flex-1">
+          {showSpinWheel && (
+            <LuckySpinWheel 
+              onClose={() => setShowSpinWheel(false)} 
+              user={user}
+              onResult={onResult}
+              onOpenWallet={openWalletWithTab}
+            />
+          )}
+
+          {showTradingGame && (
+            <DigitalMoneyTrading 
+              onClose={() => setShowTradingGame(false)} 
+              user={user}
+              onResult={onResult}
+              onOpenWallet={openWalletWithTab}
+            />
+          )}
+
+          {showMoneyCard && (
+            <EfadoMoneyCard 
+              onClose={() => setShowMoneyCard(false)} 
+              user={user}
+              onResult={onResult}
+              onUpdateBalance={handleWalletUpdate}
+              onOpenWallet={openWalletWithTab}
+            />
+          )}
+
+          {showMarketHub && (
+            <FairlyUsedMarket 
+              user={user}
+              onClose={() => setShowMarketHub(false)} 
+              onOpenMining={() => setShowEfadoMining(true)}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {showModernMarket && (
+            <ModernMarketHub 
+              user={user}
+              onClose={() => setShowModernMarket(false)} 
+              onOpenMining={() => setShowEfadoMining(true)}
+              onNavigate={handleNavigate}
+              initialItemId={hubItemId || undefined}
+            />
+          )}
+
+          {showGistHub && (
+            <EfadoGistHub 
+              user={user}
+              onClose={() => setShowGistHub(false)} 
+              initialView={gistInitialView}
+              autoStartLive={gistAutoStartLive}
+              onOpenMining={() => setShowEfadoMining(true)}
+              onNavigate={handleNavigate}
+              bargainContext={gistBargainContext}
+            />
+          )}
+
+          {showEducationHub && (
+            <EfadoEducationHub 
+              onClose={() => {
+                if (!Capacitor.isNativePlatform()) {
+                  handleNavigateHome();
+                } else {
+                  setShowEducationHub(false);
+                  setEduSectionId(undefined);
+                  setEduSubHub(undefined);
+                }
+              }} 
+              user={user}
+              onUpdateMining={handleMiningUpdate}
+              onNavigate={handleNavigate}
+              onOpenMining={() => setShowEfadoMining(true)}
+              initialSectionId={eduSectionId}
+              initialSubHub={eduSubHub}
+              isStandaloneCbtMode={isJambStandaloneLaunch}
+              onOpenLogin={() => openWalletWithTab('profile')}
+              onOpenSuperApp={() => {
+                if (Capacitor.isNativePlatform()) {
+                  window.open('https://e-fado.com', '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                handleNavigateHome();
+              }}
+              onOpenNexusHub={() => {
+                if (Capacitor.isNativePlatform()) {
+                  window.open('https://e-fado.com/hub/nexus-hub', '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                setShowEducationHub(false);
+                handleNavigate('nexus-hub');
+              }}
+              onOpenAdminPinGenerator={() => {
+                setShowEducationHub(false);
+                setAdminRouteSection('pin-generator');
+                navigate('/admin/pin-generator');
+              }}
+              onOpenBuyPinPage={() => {
+                setShowEducationHub(false);
+                setShowBuyPinPage(true);
+                navigate('/buy-pin');
+              }}
+              onOpenMyPinsPage={() => {
+                setShowEducationHub(false);
+                setShowMyPinsPage(true);
+                navigate('/my-pins');
+              }}
+              onOpenWaecAdminPinGenerator={() => {
+                setShowEducationHub(false);
+                setWaecAdminRouteSection('pin-generator');
+                navigate('/waec-admin/pin-generator');
+              }}
+              onOpenWaecBuyPinPage={() => {
+                setShowEducationHub(false);
+                setShowWaecBuyPinPage(true);
+                navigate('/waec/buy-pin');
+              }}
+              onOpenWaecMyPinsPage={() => {
+                setShowEducationHub(false);
+                setShowWaecMyPinsPage(true);
+                navigate('/waec/my-pins');
+              }}
+              onOpenNecoAdminPinGenerator={() => {
+                setShowEducationHub(false);
+                setNecoAdminRouteSection('pin-generator');
+                navigate('/neco-admin/pin-generator');
+              }}
+              onOpenNecoBuyPinPage={() => {
+                setShowEducationHub(false);
+                setShowNecoBuyPinPage(true);
+                navigate('/neco/buy-pin');
+              }}
+              onOpenNecoMyPinsPage={() => {
+                setShowEducationHub(false);
+                setShowNecoMyPinsPage(true);
+                navigate('/neco/my-pins');
+              }}
+              onOpenPostUtmeAdminPinGenerator={() => {
+                setShowEducationHub(false);
+                setPostUtmeAdminRouteSection('pin-generator');
+                navigate('/post-utme-admin/pin-generator');
+              }}
+              onOpenPostUtmeBuyPinPage={(pkgId, schoolScope, subSector) => {
+                const nextSub: PostUtmeSubSector =
+                  subSector === 'POSTUTME_POLY'
+                    ? 'POSTUTME_POLY'
+                    : subSector === 'POSTUTME_UNI'
+                      ? 'POSTUTME_UNI'
+                      : (() => {
+                          try {
+                            return sessionStorage.getItem('efado_post_utme_buy_sub_sector') === 'POSTUTME_POLY'
+                              ? 'POSTUTME_POLY'
+                              : 'POSTUTME_UNI';
+                          } catch {
+                            return 'POSTUTME_UNI';
+                          }
+                        })();
+                setShowEducationHub(false);
+                setPostUtmeBuyPinPkgId(pkgId);
+                setPostUtmeBuyPinSchool(schoolScope ?? null);
+                setPostUtmeBuyPinSubSector(nextSub);
+                try {
+                  sessionStorage.setItem('efado_post_utme_buy_sub_sector', nextSub);
+                } catch {
+                  // Ignore storage restrictions
+                }
+                setShowPostUtmeBuyPinPage(true);
+                navigate('/post-utme/buy-pin');
+              }}
+              onOpenPostUtmeMyPinsPage={() => {
+                setShowEducationHub(false);
+                setShowPostUtmeMyPinsPage(true);
+                navigate('/post-utme/my-pins');
+              }}
+              onOpenJobBuyPinPage={() => {
+                setShowEducationHub(false);
+                setShowJobBuyPinPage(true);
+                navigate('/job-cbt/buy-pin');
+              }}
+              onOpenJobMyPinsPage={() => {
+                setShowEducationHub(false);
+                setShowJobMyPinsPage(true);
+                navigate('/job-cbt/my-pins');
+              }}
+            />
+          )}
+
+          {showAdvertisingHub && (
+            <EfadoAdvertisingHub 
+              user={user} 
+              onClose={() => setShowAdvertisingHub(false)} 
+              initialType={adInitialType}
+              onNavigate={handleNavigate}
+              onOpenProfile={() => openWalletWithTab('profile')}
+            />
+          )}
+
+          {showCeoPortal && (
+            <CeoPortal 
+              onClose={() => setShowCeoPortal(false)} 
+              adminStats={adminStats}
+              user={user}
+            />
+          )}
+
+          {showCommunityHub && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-gray-50 overflow-y-auto no-scrollbar"
+            >
+              <div className="relative min-h-screen">
+                <button 
+                  onClick={() => setShowCommunityHub(false)}
+                  className="fixed top-4 right-4 z-[60] p-2 bg-black/10 hover:bg-black/20 rounded-full text-gray-600 transition-colors"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+                <EfadoCommunityHubs 
+                  user={user} 
+                  onOpenMining={() => setShowEfadoMining(true)} 
+                  onNavigate={handleNavigate}
+                  onClose={() => setShowCommunityHub(false)}
+                />
+              </div>
+            </motion.div>
+          )}
+
+          {showHepiHandsLoan && (
+            <div className="min-h-screen bg-slate-950 p-4 sm:p-6">
+              <div className="max-w-7xl mx-auto mb-4">
+                <button
+                  type="button"
+                  onClick={() => setShowHepiHandsLoan(false)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-white/10 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Back</span>
+                </button>
+              </div>
+              <div className="max-w-7xl mx-auto">
+                <EfadoHepiHandsLoan user={user} />
+              </div>
+            </div>
+          )}
+
+          {showMoneyQuiz && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-3xl overflow-y-auto no-scrollbar py-8 px-4"
+            >
+              <div className="max-w-6xl mx-auto">
+                <EfadoMoneyQuiz 
+                  user={user}
+                  onUpdateBalance={handleWalletUpdate}
+                  onAddTransaction={handleAddTransaction}
+                  onClose={() => setShowMoneyQuiz(false)}
+                  onOpenWallet={openWalletWithTab}
+                />
+              </div>
+            </motion.div>
+          )}
+
+          {showEquilibrium && (
+            <EfadoEquilibrium 
+              user={user}
+              onClose={() => setShowEquilibrium(false)}
+              onResult={onResult}
+              onGameStart={handleStakeDeduction}
+              onUpdateBalance={handleWalletUpdate}
+              onAddTransaction={handleAddTransaction}
+              onOpenWallet={openWalletWithTab}
+            />
+          )}
+
+          {showDeepSeaJet && (
+            <DeepSeaJetGame 
+              user={user}
+              onClose={() => setShowDeepSeaJet(false)}
+              onResult={onResult}
+              onGameStart={handleStakeDeduction}
+              onUpdateBalance={() => {}}
+              onOpenWallet={openWalletWithTab}
+            />
+          )}
+
+          {showTechHub && (
+            <EfadoTechHub 
+              user={user}
+              onClose={() => setShowTechHub(false)}
+              onStartZoomSession={handleStartZoom}
+            />
+          )}
+
+          {showDomainHub && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-gray-50 overflow-y-auto no-scrollbar"
+            >
+              <div className="relative min-h-screen">
+                <button 
+                  onClick={() => setShowDomainHub(false)}
+                  className="fixed top-4 right-4 z-[60] p-2 bg-black/10 hover:bg-black/20 rounded-full text-gray-600 transition-colors"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+                <EfadoDomainHub user={user} initialSection={domainHubSection} />
+              </div>
+            </motion.div>
+          )}
+
+          {showZoomPlans && (
+            <EfadoZoomPlanSelection 
+              onClose={() => setShowZoomPlans(false)}
+              onSelect={(plan) => {
+                setSelectedZoomPlan(plan);
+                setShowZoomPlans(false);
+                handleStartZoom('Global Reach', 'Strategic Session: Interconnectivity');
+              }}
+            />
+          )}
+
+          {showEfadoZoom && activeZoomSession && (
+            <EfadoZoom 
+              {...activeZoomSession}
+              user={user}
+              onClose={() => {
+                setShowEfadoZoom(false);
+                setSelectedZoomPlan(null);
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Global Dialogs & Utility Overlays (Accessible from Home and all views) */}
+      <AnimatePresence>
+        {showSmsPopup && authorizedSmsRecipient === 'festdanemh@gmail.com' && (
+          <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] w-full max-w-sm p-5 bg-slate-900/95 border-2 border-amber-500/80 rounded-2xl shadow-2xl backdrop-blur-md animate-bounce">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-amber-500/10 text-amber-500 rounded-xl shrink-0">
+                <MessageSquare className="w-5 h-5 text-amber-500" />
+              </div>
+              <div className="flex-grow text-left">
+                <p className="text-[10px] font-black text-amber-500 uppercase tracking-[0.2em]">Sovereign SMS Gateway</p>
+                <p className="text-xs font-bold text-white mt-1.5 leading-relaxed">
+                  Secure SMS to 08072456836: Your EFADO Verification Key is <span className="text-amber-400 font-mono font-black text-sm tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-white/5">{simulatedSmsCode}</span>. Valid for 10 minutes.
+                </p>
+              </div>
+              <button onClick={() => { setShowSmsPopup(false); setAuthorizedSmsRecipient(''); }} className="text-slate-400 hover:text-white shrink-0 p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showCeoVerification && (
+          <CeoVerification 
+            onSuccess={() => {
+              setIsCeoVerified(true);
+              setShowCeoVerification(false);
+              setShowCeoPortal(true);
+            }}
+            onClose={() => setShowCeoVerification(false)}
+          />
+        )}
+
+        {showServiceCorps && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <div className="relative w-full max-w-6xl max-h-[90vh] overflow-y-auto no-scrollbar bg-white rounded-3xl">
+              <button 
+                onClick={() => setShowServiceCorps(false)}
+                className="absolute top-4 right-4 z-10 p-2 bg-black/10 hover:bg-black/20 rounded-full text-gray-600 transition-colors"
+              >
+                <X className="w-6 h-6" />
+              </button>
+              <EfadoServiceCorps 
+                user={user} 
+                onClose={() => setShowServiceCorps(false)} 
+                onOpenMining={() => setShowEfadoMining(true)} 
+                onNavigate={handleNavigate}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {showCSCCRegistration && user && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden">
+              <button 
+                onClick={() => setShowCSCCRegistration(false)}
+                className="absolute top-4 right-4 z-10 p-2 bg-black/5 hover:bg-black/10 rounded-full text-gray-400 transition-colors"
+              >
+                <X className="w-6 h-6" />
+              </button>
+              <CSCCRegistration 
+                user={user}
+                onClose={() => setShowCSCCRegistration(false)}
+                onSuccess={() => {
+                  setShowCSCCRegistration(false);
+                  setActiveHub('COMMUNITY_HUBS');
+                }}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {showEfadoMining && user && (
+          <EfadoMining 
+            user={user} 
+            onClose={() => setShowEfadoMining(false)} 
+            onUpdateBalance={handleMiningUpdate}
+          />
+        )}
+
+        {showBrowserAddonModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto"
+          >
+            <div className="relative w-full max-w-5xl bg-slate-900 border border-indigo-500/30 rounded-3xl shadow-2xl overflow-hidden my-8">
+              <div className="p-6 bg-gradient-to-r from-indigo-950 via-slate-900 to-purple-950 border-b border-indigo-500/20 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <Globe className="w-5 h-5 text-white" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-white uppercase tracking-tight flex items-center gap-2">
+                      EFADO World Browser Ad-On & Google Search Syndication
+                      <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full text-[9px] font-black uppercase">GLOBAL LIVE</span>
+                    </h2>
+                    <p className="text-xs text-slate-400 font-medium">All user-advertised products and "Sell @ EFADO" listings are broadcasted web-wide to all browsers and buyers.</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setShowBrowserAddonModal(false)}
+                  className="p-2.5 bg-white/5 hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-all"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-4 bg-slate-950/60 border-b border-white/5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="p-3 bg-indigo-500/10 border border-indigo-500/20 rounded-xl">
+                  <p className="text-[9px] font-black text-indigo-400 uppercase tracking-widest">Google Ads Network</p>
+                  <p className="text-xs font-black text-emerald-400 mt-0.5">SYNCHRONIZED ✓</p>
+                </div>
+                <div className="p-3 bg-purple-500/10 border border-purple-500/20 rounded-xl">
+                  <p className="text-[9px] font-black text-purple-400 uppercase tracking-widest">Meta & Social Feeds</p>
+                  <p className="text-xs font-black text-emerald-400 mt-0.5">PROPAGATED ✓</p>
+                </div>
+                <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl">
+                  <p className="text-[9px] font-black text-rose-400 uppercase tracking-widest">XML Search Sitemap</p>
+                  <p className="text-xs font-black text-emerald-400 mt-0.5">INDEXED ✓</p>
+                </div>
+                <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+                  <p className="text-[9px] font-black text-amber-400 uppercase tracking-widest">Global Extension Ticker</p>
+                  <p className="text-xs font-black text-emerald-400 mt-0.5">ACTIVE BROADCAST ✓</p>
+                </div>
+              </div>
+
+              <div className="p-6 max-h-[65vh] overflow-y-auto">
+                <div className="flex items-center justify-between mb-6">
+                  <h3 className="text-sm font-black text-slate-300 uppercase tracking-wider">
+                    Live Advertised Products & Marketplace Inventory ({globalAdListings.length})
+                  </h3>
+                  <button
+                    onClick={() => {
+                      setShowBrowserAddonModal(false);
+                      handleNavigate('ADVERTISING', 'SELL');
+                    }}
+                    className="px-4 py-2 bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-widest shadow-lg transition-all"
+                  >
+                    + Post Your Product / Advert Now
+                  </button>
+                </div>
+
+                {globalAdListings.length === 0 ? (
+                  <div className="text-center py-16 bg-slate-950/50 rounded-2xl border border-dashed border-slate-800">
+                    <Globe className="w-12 h-12 text-slate-600 mx-auto mb-3 animate-pulse" />
+                    <p className="text-sm font-bold text-slate-400 uppercase">No live products currently advertised in the network.</p>
+                    <p className="text-xs text-slate-500 mt-1">Be the first user to post an ad or sell a product to broadcast it worldwide!</p>
+                    <button
+                      onClick={() => {
+                        setShowBrowserAddonModal(false);
+                        handleNavigate('ADVERTISING', 'SELL');
+                      }}
+                      className="mt-4 px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider"
+                    >
+                      Post First Advert / Product
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {globalAdListings.map((ad, adIdx) => (
+                      <div 
+                        key={`${ad.id || 'ad'}-${adIdx}`}
+                        className="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex gap-4 hover:border-indigo-500/50 transition-all group"
+                      >
+                        <div className="w-28 h-28 bg-slate-900 rounded-xl overflow-hidden shrink-0 relative flex items-center justify-center">
+                          {ad.photos?.[0] ? (
+                            <img 
+                              src={ad.photos[0]} 
+                              alt={ad.title} 
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ShoppingBag className="w-8 h-8 text-slate-500" />
+                          )}
+                          <span className={`absolute top-1 left-1 px-2 py-0.5 rounded text-[10px] font-semibold text-white ${ad.type === 'SELL' ? 'bg-rose-600' : 'bg-indigo-600'}`}>
+                            {ad.type === 'SELL' ? 'For Sale' : 'Advert'}
+                          </span>
+                        </div>
+
+                        <div className="flex-1 flex flex-col justify-between">
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="text-sm font-black text-white uppercase line-clamp-1">{ad.title}</h4>
+                              <span className="text-xs font-black text-emerald-400 italic shrink-0">
+                                ₦{Number(ad.price || 0).toLocaleString()}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-400 line-clamp-2 mt-1">{ad.description}</p>
+                            <div className="flex items-center gap-2 mt-2 text-[10px] text-slate-500">
+                              <span>📍 {ad.location?.city || ad.location?.state || 'Nigeria'}</span>
+                              <span>• 👤 {ad.contact?.email ? ad.contact.email.split('@')[0] : 'Verified Seller'}</span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-900">
+                            <button
+                              onClick={() => handleDirectBuyAdProduct(ad)}
+                              className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition-all shadow-md"
+                            >
+                              🛒 Buy via Wallet
+                            </button>
+                            {ad.contact?.whatsapp && (
+                              <a
+                                href={`https://wa.me/${ad.contact.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi! I want to buy your advertised item on EFADO: ${ad.title}`)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-2 bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 rounded-lg text-xs font-bold"
+                                title="Chat on WhatsApp"
+                              >
+                                💬
+                              </a>
+                            )}
+                            {ad.contact?.phone && (
+                              <a
+                                href={`tel:${ad.contact.phone}`}
+                                className="p-2 bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30 rounded-lg text-xs font-bold"
+                                title="Call Seller"
+                              >
+                                📞
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        <UserGuideModal 
+          isOpen={showUserGuide}
+          onClose={() => setShowUserGuide(false)}
+          onOpenProfile={() => {
+            setShowUserGuide(false);
+            openWalletWithTab('profile');
+          }}
+        />
+
+        <AboutCeoModal 
+          isOpen={showAboutCeo}
+          onClose={() => setShowAboutCeo(false)}
+        />
+      </AnimatePresence>
+
       {/* Age Gate Modal */}
       <AnimatePresence>
         {showAgeGate && (

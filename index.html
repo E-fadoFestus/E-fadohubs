@@ -72,7 +72,37 @@
             var appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
             if (appleIcon) appleIcon.setAttribute('href', icon);
           }
+          if (sp.get('openInstall')) {
+            sp.delete('openInstall');
+            var cleanSearch = sp.toString();
+            window.history.replaceState({}, '', window.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + window.location.hash);
+          }
         } catch (e) {}
+      })();
+      (function() {
+        if (typeof window === 'undefined') return;
+        function resolveCurrentManifestHub() {
+          try {
+            var el = document.getElementById('efado-manifest-link');
+            var href = el ? (el.getAttribute('href') || '') : '';
+            if (href.indexOf('cbt.json') !== -1 && href.indexOf('job-cbt') === -1) return 'efado-cbt';
+            if (href.indexOf('job-cbt.json') !== -1) return 'job-cbt';
+            if (href.indexOf('nexus-hub.json') !== -1) return 'nexus-hub';
+            if (href.indexOf('game-arena.json') !== -1) return 'game-arena';
+          } catch (e) {}
+          return 'super-app';
+        }
+        window.addEventListener('beforeinstallprompt', function(e) {
+          e.preventDefault();
+          window.__efadoDeferredInstallPrompt = e;
+          window.__efadoDeferredPromptHubId = resolveCurrentManifestHub();
+          window.dispatchEvent(new CustomEvent('efado:pwa-prompt-updated'));
+        });
+        window.addEventListener('appinstalled', function() {
+          window.__efadoDeferredInstallPrompt = null;
+          window.__efadoDeferredPromptHubId = null;
+          window.dispatchEvent(new CustomEvent('efado:pwa-prompt-updated'));
+        });
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">

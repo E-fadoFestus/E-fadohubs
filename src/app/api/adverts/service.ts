@@ -1,4 +1,4 @@
-import { db } from '../../../firebase';
+import { getServerLiteDb } from '../../../lib/server-firestore.js';
 import {
   collection,
   doc,
@@ -9,7 +9,9 @@ import {
   limit,
   updateDoc,
   increment,
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
+
+const db = getServerLiteDb();
 
 const recentPrepByKey = new Map<string, number>();
 

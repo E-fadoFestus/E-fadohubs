@@ -292,7 +292,7 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
+    <div className="fixed inset-0 z-[65] overflow-y-auto bg-slate-950/95 backdrop-blur-md p-4 md:p-8 flex items-center justify-center">
       <div className="w-full max-w-5xl bg-slate-900 border border-indigo-500/10 rounded-[3rem] shadow-2xl flex flex-col h-[90vh] overflow-hidden relative">
         
         {/* Floating gradient accents */}

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { UserProfile } from '../../../types';
 import { HubPwaInstallButton } from '../../HubPwaInstallButton';
+import { applyHubManifestMeta, detectActiveHubPwaId } from '../../../utils/hubPwaInstall';
 import {
   CORE_CBT_TOPICS,
   JOB_CBT_MODES,
@@ -112,6 +113,13 @@ export const JobCbtHubPage: React.FC<JobCbtHubPageProps> = ({
 }) => {
   const [view, setView] = useState<HubView>('overview');
   const [selectedSectorId, setSelectedSectorId] = useState<JobCbtSectorId>('CORE');
+
+  useEffect(() => {
+    applyHubManifestMeta('job-cbt');
+    return () => {
+      applyHubManifestMeta(detectActiveHubPwaId());
+    };
+  }, []);
   const [coreTopicFilter, setCoreTopicFilter] = useState<JobCbtTopicCategory | 'ALL'>('ALL');
   const [freeTrialUsed, setFreeTrialUsed] = useState<boolean>(() => hasUsedFreeCoreCbtTrial());
   const [history, setHistory] = useState<JobCbtAttemptRecord[]>(() => readJobCbtHistory());

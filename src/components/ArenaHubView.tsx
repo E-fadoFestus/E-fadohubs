@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
   RotateCw,
@@ -20,6 +20,7 @@ import { HubGuideNote } from './HubGuideNote';
 import { UserProfile } from '../types';
 import { db } from '../firebase';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { applyHubManifestMeta, detectActiveHubPwaId } from '../utils/hubPwaInstall';
 
 interface ArenaHubViewProps {
   user: UserProfile | null;
@@ -42,6 +43,13 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
   const [activeGame, setActiveGame] = useState<'none' | 'jet' | 'spin' | 'dmt' | 'card' | 'quiz' | 'equilibrium'>(
     initialGame || 'none'
   );
+
+  useEffect(() => {
+    applyHubManifestMeta('game-arena');
+    return () => {
+      applyHubManifestMeta(detectActiveHubPwaId());
+    };
+  }, []);
 
   const handleGameResult = async (multiplier: number, bet: number, gameId: any, payoutOverride?: number) => {
     const winAmount = payoutOverride !== undefined ? payoutOverride : bet * multiplier;

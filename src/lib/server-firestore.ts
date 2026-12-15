@@ -23,7 +23,7 @@ import {
   runTransaction,
   serverTimestamp as clientServerTimestamp,
   type QueryConstraint
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 
 function loadFirebaseConfig(): any {
   const candidates: string[] = [
@@ -116,23 +116,30 @@ export function auth() {
   return getAuth(getAdminApp());
 }
 
-async function getClientDb() {
+let cachedServerLiteDb: ReturnType<typeof getClientFirestore> | null = null;
+
+export function getServerLiteDb() {
+  if (cachedServerLiteDb) return cachedServerLiteDb;
   const appName = 'efado-server-client-fallback';
   const existing = getClientApps().find((a) => a.name === appName);
   const clientApp = existing || initializeClientApp(cfg, appName);
   const databaseId = cfg.firestoreDatabaseId || '(default)';
   try {
-    return initializeClientFirestore(
+    cachedServerLiteDb = initializeClientFirestore(
       clientApp,
       {
-        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true
       },
       databaseId
     );
   } catch {
-    return getClientFirestore(clientApp, databaseId);
+    cachedServerLiteDb = getClientFirestore(clientApp, databaseId);
   }
+  return cachedServerLiteDb;
+}
+
+async function getClientDb() {
+  return getServerLiteDb();
 }
 
 const CLIENT_FALLBACK_TIMEOUT_MS = 5000;

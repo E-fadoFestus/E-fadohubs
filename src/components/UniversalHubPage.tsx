@@ -107,6 +107,43 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
     );
   }
 
+  if (hubConfig.slug === 'education') {
+    return (
+      <EfadoEducationHub
+        user={effectiveUser}
+        onClose={onNavigateHome}
+        onOpenLogin={onLogin}
+        onOpenSuperApp={onNavigateHome}
+        onOpenNexusHub={() => onNavigateHub('nexus-hub')}
+        onNavigate={(hub, subview, extraProps) => {
+          if (hub === 'nexus-hub' || hub === 'nexus' || hub === 'GIST') {
+            if (extraProps?.discussText) {
+              try {
+                sessionStorage.setItem(
+                  'efado_nexus_prefill_discuss',
+                  String(extraProps.discussText)
+                );
+              } catch {}
+            }
+            const params = new URLSearchParams();
+            if (extraProps?.roomId) params.set('room', String(extraProps.roomId));
+            if (extraProps?.questionId) params.set('question', String(extraProps.questionId));
+            if (extraProps?.fromSource) params.set('from', String(extraProps.fromSource));
+            if (extraProps?.roomName) params.set('roomName', String(extraProps.roomName));
+            if (extraProps?.discussText) {
+              params.set('discuss', String(extraProps.discussText).slice(0, 600));
+            }
+            const sub = String(subview || 'connect').toLowerCase().trim();
+            const qs = params.toString();
+            onNavigateHub(`nexus-hub/${qs ? `${sub}?${qs}` : sub}`);
+          } else {
+            onNavigateHub(String(hub));
+          }
+        }}
+      />
+    );
+  }
+
   const renderHubContent = () => {
     switch (hubConfig.slug) {
       case 'arena':
