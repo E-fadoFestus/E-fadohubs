@@ -295,7 +295,7 @@ export const NecoHubPage: React.FC<NecoHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={handleOpenBuyPin}
                   className="py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black cursor-pointer"
                 >
                   PIN PLANS
@@ -332,7 +332,7 @@ export const NecoHubPage: React.FC<NecoHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={handleOpenBuyPin}
                   className="py-3.5 px-4 rounded-xl bg-violet-50 hover:bg-violet-100 border border-[#4C1D95]/30 text-[#4C1D95] text-sm font-black shadow-sm cursor-pointer"
                 >
                   PIN PLANS
@@ -567,7 +567,7 @@ export const NecoHubPage: React.FC<NecoHubPageProps> = ({
         isOpen={showEnterPinModal}
         onClose={() => setShowEnterPinModal(false)}
         onActivated={() => refreshPinState()}
-        onOpenBuyPin={() => setShowBuyPinModal(true)}
+        onOpenBuyPin={handleOpenBuyPin}
         defaultName={user?.displayName && user.displayName !== 'NECO Student' ? user.displayName : ''}
       />
 

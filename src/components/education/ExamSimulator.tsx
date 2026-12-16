@@ -218,7 +218,16 @@ export const ExamSimulator: React.FC<{
   user?: UserProfile;
   examType?: ExamCategory;
   onOpenSeminar?: () => void;
-}> = ({ onClose, initialView = 'mode', user, examType = 'JAMB', onOpenSeminar }) => {
+  onOpenBuyPin?: () => void;
+}> = ({ onClose, initialView = 'mode', user, examType = 'JAMB', onOpenSeminar, onOpenBuyPin }) => {
+  const handleOpenBuyPin = () => {
+    if (onOpenBuyPin) {
+      onOpenBuyPin();
+    } else {
+      window.history.pushState({}, '', '/buy-pin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  };
   const currentExamConfig = EXAM_DATA[examType];
   const { selectedCurrency } = useCurrency();
   const isOnline = useOnlineStatus();
@@ -1068,7 +1077,7 @@ export const ExamSimulator: React.FC<{
                     </span>
                     <button
                       type="button"
-                      onClick={() => setShowBuyPinModal(true)}
+                      onClick={handleOpenBuyPin}
                       className="px-2.5 py-1 rounded-lg bg-amber-700 text-white text-[11px] font-black cursor-pointer"
                     >
                       BUY JAMB PIN
@@ -1094,7 +1103,7 @@ export const ExamSimulator: React.FC<{
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowBuyPinModal(true)}
+                    onClick={handleOpenBuyPin}
                     className="py-2.5 px-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-xs font-black cursor-pointer"
                   >
                     BUY JAMB PIN
@@ -1253,7 +1262,7 @@ export const ExamSimulator: React.FC<{
                   type="button"
                   onClick={() => {
                     setShowPinGateModal(false);
-                    setShowBuyPinModal(true);
+                    handleOpenBuyPin();
                   }}
                   className="w-full py-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] font-black text-sm cursor-pointer"
                 >
@@ -1278,7 +1287,7 @@ export const ExamSimulator: React.FC<{
             refreshPinState();
             setAuthNotice(null);
           }}
-          onOpenBuyPin={() => setShowBuyPinModal(true)}
+          onOpenBuyPin={handleOpenBuyPin}
           defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
         />
 
@@ -1286,6 +1295,7 @@ export const ExamSimulator: React.FC<{
           isOpen={showBuyPinModal}
           onClose={() => setShowBuyPinModal(false)}
           onOpenEnterPin={() => setShowEnterPinModal(true)}
+          onOpenPaystackBuyPin={handleOpenBuyPin}
         />
       </motion.div>
     );
@@ -2909,7 +2919,7 @@ export const ExamSimulator: React.FC<{
                   type="button"
                   onClick={() => {
                     setShowPinGateModal(false);
-                    setShowBuyPinModal(true);
+                    handleOpenBuyPin();
                   }}
                   className="w-full py-3 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] font-black text-sm cursor-pointer"
                 >
@@ -2934,7 +2944,7 @@ export const ExamSimulator: React.FC<{
           isOpen={showEnterPinModal}
           onClose={() => setShowEnterPinModal(false)}
           onActivated={() => refreshPinState()}
-          onOpenBuyPin={() => setShowBuyPinModal(true)}
+          onOpenBuyPin={handleOpenBuyPin}
           defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
         />
 
@@ -2942,6 +2952,7 @@ export const ExamSimulator: React.FC<{
           isOpen={showBuyPinModal}
           onClose={() => setShowBuyPinModal(false)}
           onOpenEnterPin={() => setShowEnterPinModal(true)}
+          onOpenPaystackBuyPin={handleOpenBuyPin}
         />
       </div>
     );

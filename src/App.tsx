@@ -419,6 +419,7 @@ function AppContent() {
 
   const PENDING_DEST_KEY = 'efado_pending_destination';
   const PENDING_DEST_LABEL_KEY = 'efado_pending_destination_label';
+  const AUTH_REDIRECT_PENDING_KEY = 'efado_auth_redirect_pending';
   const pendingDestinationRef = useRef<string | null>(
     (() => {
       try {
@@ -437,6 +438,8 @@ function AppContent() {
   });
   const loginTriggeredInSessionRef = useRef<boolean>(false);
   const postLoginHandledForUidRef = useRef<string | null>(null);
+  const applyPostLoginDestinationRef = useRef<() => void>(() => {});
+  const [authBusy, setAuthBusy] = useState(false);
   const [showCompleteProfileModal, setShowCompleteProfileModal] = useState(false);
 
   const setPendingDestination = (dest: string | null, label?: string | null) => {
@@ -1324,11 +1327,24 @@ function AppContent() {
           const token = await result.user.getIdToken().catch(() => '');
           if (token) localStorage.setItem('efado_token', token);
           localStorage.setItem('efado_user_session_exists', 'true');
+          try {
+            sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+          } catch {}
           loginTriggeredInSessionRef.current = true;
           const resolved = await resolveOrCreateUserProfile(result.user);
           setUser(resolved.profile);
           localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
           setLoading(false);
+          setAuthBusy(false);
+          if (postLoginHandledForUidRef.current !== resolved.canonicalUid) {
+            postLoginHandledForUidRef.current = resolved.canonicalUid;
+            loginTriggeredInSessionRef.current = false;
+            if (profileNeedsCompletion(resolved.profile)) {
+              setShowCompleteProfileModal(true);
+            } else {
+              applyPostLoginDestinationRef.current();
+            }
+          }
         }
       })
       .catch((e: any) => {
@@ -1400,17 +1416,28 @@ function AppContent() {
             return null;
           }
         })();
+        const hadRedirectPending = (() => {
+          try {
+            return sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === '1';
+          } catch {
+            return false;
+          }
+        })();
+        const needsProfile = profileNeedsCompletion(resolved.profile);
         const shouldRunPostLogin =
-          (loginTriggeredInSessionRef.current || Boolean(storedPending)) &&
+          (loginTriggeredInSessionRef.current || Boolean(storedPending) || hadRedirectPending || needsProfile) &&
           postLoginHandledForUidRef.current !== targetUid;
 
         if (shouldRunPostLogin) {
           postLoginHandledForUidRef.current = targetUid;
           loginTriggeredInSessionRef.current = false;
-          if (profileNeedsCompletion(resolved.profile)) {
+          try {
+            sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+          } catch {}
+          if (needsProfile) {
             setShowCompleteProfileModal(true);
           } else {
-            applyPostLoginDestination();
+            applyPostLoginDestinationRef.current();
           }
         }
 
@@ -2270,9 +2297,10 @@ function AppContent() {
     setShowEducationHub(false);
     setActiveHub('HOME');
     applyHubManifestMeta('super-app');
-    navigate('/hub/dashboard', { replace: true });
+    navigate('/hub/dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  applyPostLoginDestinationRef.current = applyPostLoginDestination;
 
   const handleLogin = async (options?: { preservePendingDestination?: boolean }) => {
     setError(null);
@@ -2285,7 +2313,7 @@ function AppContent() {
     }
     loginTriggeredInSessionRef.current = true;
     postLoginHandledForUidRef.current = null;
-    setLoading(true);
+    setAuthBusy(true);
     try {
       console.log('Initiating secure Google connection...');
       const userCred = await signInWithPopup(auth, googleProvider);
@@ -2306,9 +2334,9 @@ function AppContent() {
           }
         }
       }
-      setLoading(false);
+      setAuthBusy(false);
     } catch (e: any) {
-      setLoading(false);
+      setAuthBusy(false);
       console.error('Google login error details:', e);
       if (e?.code === 'auth/cancelled-popup-request' || e?.code === 'auth/popup-closed-by-user') {
         loginTriggeredInSessionRef.current = false;
@@ -2318,9 +2346,16 @@ function AppContent() {
       }
       if (e?.code === 'auth/popup-blocked') {
         try {
+          try {
+            sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, '1');
+          } catch {}
+          loginTriggeredInSessionRef.current = true;
           await signInWithRedirect(auth, googleProvider);
           return;
         } catch {
+          try {
+            sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+          } catch {}
           setError('Pop-up was blocked by your browser settings. Please allow pop-ups or use Email Sign In below.');
         }
       } else if (e?.code === 'auth/unauthorized-domain') {
@@ -2353,7 +2388,19 @@ function AppContent() {
         user={user}
         pendingDestinationLabel={pendingDestinationLabel}
         onSave={async (updates) => {
-          const patch = await saveCompletedUserProfile(user.uid, updates);
+          let patch: Partial<UserProfile>;
+          try {
+            patch = await saveCompletedUserProfile(user.uid, updates);
+          } catch (saveErr) {
+            console.warn('Profile save sync notice, applying locally:', saveErr);
+            patch = {
+              displayName: updates.displayName.trim(),
+              fullName: updates.displayName.trim(),
+              phoneNumber: updates.phoneNumber.trim(),
+              ...(updates.photoURL?.trim() ? { photoURL: updates.photoURL.trim() } : {}),
+              profileCompleted: true
+            };
+          }
           const updatedUser: UserProfile = {
             ...user,
             ...patch
@@ -2380,7 +2427,7 @@ function AppContent() {
     }
     loginTriggeredInSessionRef.current = true;
     postLoginHandledForUidRef.current = null;
-    setLoading(true);
+    setAuthBusy(true);
     try {
       const cred = await signInWithEmailAndPassword(auth, standardEmail, standardPassword);
       if (cred?.user) {
@@ -2397,10 +2444,10 @@ function AppContent() {
           }
         }
       }
-      setLoading(false);
+      setAuthBusy(false);
     } catch (e: any) {
       loginTriggeredInSessionRef.current = false;
-      setLoading(false);
+      setAuthBusy(false);
       console.error('Email login error:', e);
       if (e?.code === 'auth/invalid-credential' || e?.code === 'auth/wrong-password' || e?.code === 'auth/user-not-found') {
         setError('Incorrect email or password. Please verify your credentials or create a new account.');
@@ -2432,7 +2479,7 @@ function AppContent() {
     }
     loginTriggeredInSessionRef.current = true;
     postLoginHandledForUidRef.current = null;
-    setLoading(true);
+    setAuthBusy(true);
     try {
       const cred = await createUserWithEmailAndPassword(auth, standardEmail, standardPassword);
       if (cred.user) {
@@ -2456,10 +2503,10 @@ function AppContent() {
           }
         }
       }
-      setLoading(false);
+      setAuthBusy(false);
     } catch (e: any) {
       loginTriggeredInSessionRef.current = false;
-      setLoading(false);
+      setAuthBusy(false);
       console.error('Email registration error:', e);
       if (e?.code === 'auth/email-already-in-use') {
         setError('This email address is already registered. Please sign in instead.');
@@ -2679,9 +2726,13 @@ function AppContent() {
     localStorage.removeItem('efado_token');
     localStorage.removeItem('efado_cached_user');
     localStorage.removeItem('efado_user_session_exists');
+    try {
+      sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+    } catch {}
     setPendingDestination(null);
     loginTriggeredInSessionRef.current = false;
     postLoginHandledForUidRef.current = null;
+    setAuthBusy(false);
     setShowCompleteProfileModal(false);
     setVerticalHubSlug(null);
     setHubItemId(null);
@@ -3228,7 +3279,7 @@ function AppContent() {
   }
 
   // 10+ Vertical Hubs System - Dedicated Dynamic Universal Hub
-  if (verticalHubSlug) {
+  if (verticalHubSlug && (verticalHubSlug !== 'dashboard' || user || DEVELOPMENT_MODE)) {
     const totalSharedWallet = (user?.depositWallet || 0) + (user?.playerWallet || 0);
     return (
       <>
@@ -3883,7 +3934,8 @@ function AppContent() {
       hasReceivedSignupBonus: false,
     };
     return (
-      <EfadoEducationHub
+      <>
+        <EfadoEducationHub
         onClose={() => {
           setShowEducationHub(false);
           setEduSectionId(undefined);
@@ -4018,7 +4070,9 @@ function AppContent() {
           setShowJobMyPinsPage(true);
           navigate('/job-cbt/my-pins');
         }}
-      />
+        />
+        {renderCompleteProfileModal()}
+      </>
     );
   }
 
@@ -4031,8 +4085,15 @@ function AppContent() {
           setError(null);
           try {
             console.log('User requested redirect login explicitly...');
+            try {
+              sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, '1');
+            } catch {}
+            loginTriggeredInSessionRef.current = true;
             await signInWithRedirect(auth, googleProvider);
           } catch (e: any) {
+            try {
+              sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+            } catch {}
             setError(`Redirect Connection failed: ${e.message || e}`);
           }
         }}
@@ -4046,7 +4107,7 @@ function AppContent() {
         onVerifyOtp={handleVerifyOtp}
         error={error}
         setError={setError}
-        loading={loading}
+        loading={authBusy}
         isInAppBrowser={isInAppBrowser}
         standardEmail={standardEmail}
         setStandardEmail={setStandardEmail}

@@ -1542,6 +1542,11 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
                   refreshPinState();
                   setShowSeminarPortal(true);
                 }}
+                onOpenBuyPin={() => {
+                  setActiveExam(null);
+                  refreshPinState();
+                  handleOpenBuyPinPage();
+                }}
              />
           </motion.div>
         )}
@@ -1674,7 +1679,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             onOpenBuyPinPage={handleOpenJobBuyPinPage}
             onOpenMyPinsPage={handleOpenJobMyPinsPage}
             onOpenEnterPinModal={() => setShowJobEnterPinModal(true)}
-            onOpenBuyPinModal={() => setShowJobBuyPinModal(true)}
+            onOpenBuyPinModal={handleOpenJobBuyPinPage}
             onOpenCentreDashboardModal={() => setShowJobCentreDashboardModal(true)}
             onOpenNexusDiscuss={(discussText, questionId) => {
               storeNexusDiscussPrefill(discussText);
@@ -2055,7 +2060,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         isOpen={showEnterPinModal}
         onClose={() => setShowEnterPinModal(false)}
         onActivated={() => refreshPinState()}
-        onOpenBuyPin={() => setShowBuyPinModal(true)}
+        onOpenBuyPin={handleOpenBuyPinPage}
         defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
       />
 
@@ -2075,7 +2080,7 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
         isOpen={showJobEnterPinModal}
         onClose={() => setShowJobEnterPinModal(false)}
         onActivated={() => refreshPinState()}
-        onOpenBuyPin={() => setShowJobBuyPinModal(true)}
+        onOpenBuyPin={handleOpenJobBuyPinPage}
         defaultName={user?.displayName && user.displayName !== 'JAMB Student' ? user.displayName : ''}
       />
 

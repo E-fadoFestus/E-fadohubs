@@ -476,7 +476,7 @@ export const PostUtmeExamSimulator: React.FC<PostUtmeExamSimulatorProps> = ({
             setView('exam');
           }
         }}
-        onOpenBuyPin={() => setShowBuyPlansModal(true)}
+        onOpenBuyPin={() => onOpenBuyPinPage()}
         defaultName={user?.displayName || ''}
         schoolScope={
           schoolScopedPinId

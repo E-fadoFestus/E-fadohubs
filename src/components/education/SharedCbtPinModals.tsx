@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   KeyRound,
@@ -12,6 +12,9 @@ import {
   Mail,
   ShieldCheck,
   Sparkles,
+  ShoppingCart,
+  ArrowRight,
+  Loader2,
 } from 'lucide-react';
 import {
   CBT_SECTOR_PIN_CONFIGS,
@@ -24,19 +27,51 @@ import {
   type CbtSectorPackageItem,
 } from '../../constants/cbtSectorPinConfig';
 import {
+  DEFAULT_PIN_PRICING,
   SINGLE_PIN_PACKAGES,
   CENTRE_PIN_PACKAGES,
+  getSinglePackagesWithPricing,
+  getCentrePackagesWithPricing,
+  mergeJambPinPricing,
   normalizeJambPin,
   normalizeNigerianPhoneDigits,
 } from '../../constants/jambPinConfig';
-import { WAEC_SINGLE_PIN_PACKAGES, WAEC_CENTRE_PIN_PACKAGES, normalizeWaecPin } from '../../constants/waecPinConfig';
-import { NECO_SINGLE_PIN_PACKAGES, NECO_CENTRE_PIN_PACKAGES, normalizeNecoPin } from '../../constants/necoPinConfig';
 import {
+  DEFAULT_WAEC_PIN_PRICING,
+  WAEC_SINGLE_PIN_PACKAGES,
+  WAEC_CENTRE_PIN_PACKAGES,
+  getWaecSinglePackagesWithPricing,
+  getWaecCentrePackagesWithPricing,
+  mergeWaecPinPricing,
+  normalizeWaecPin,
+} from '../../constants/waecPinConfig';
+import {
+  DEFAULT_NECO_PIN_PRICING,
+  NECO_SINGLE_PIN_PACKAGES,
+  NECO_CENTRE_PIN_PACKAGES,
+  getNecoSinglePackagesWithPricing,
+  getNecoCentrePackagesWithPricing,
+  mergeNecoPinPricing,
+  normalizeNecoPin,
+} from '../../constants/necoPinConfig';
+import {
+  DEFAULT_POST_UTME_PIN_PRICING,
   POST_UTME_SINGLE_PIN_PACKAGES,
   POST_UTME_CENTRE_PIN_PACKAGES,
+  getPostUtmeSinglePackagesWithPricing,
+  getPostUtmeCentrePackagesWithPricing,
+  mergePostUtmePinPricing,
   normalizePostUtmePin,
 } from '../../constants/postUtmePinConfig';
-import { JOB_SINGLE_PIN_PACKAGES, JOB_CENTRE_PIN_PACKAGES, normalizeJobPin } from '../../constants/jobPinConfig';
+import {
+  DEFAULT_JOB_PIN_PRICING,
+  JOB_SINGLE_PIN_PACKAGES,
+  JOB_CENTRE_PIN_PACKAGES,
+  getJobSinglePackagesWithPricing,
+  getJobCentrePackagesWithPricing,
+  mergeJobPinPricing,
+  normalizeJobPin,
+} from '../../constants/jobPinConfig';
 import { getBackendUrl } from '../../config/backend';
 import { SUPPORT_EMAILS } from '../../constants/businessProfile';
 import { db, doc, getDocFromServer, runTransaction } from '../../firebase';
@@ -59,24 +94,75 @@ export interface SharedStudentRecord {
   expiresAt: string;
 }
 
-function getSectorPackages(sectorCode: CbtSectorCode): {
+function getSectorBuyRoute(sectorCode: CbtSectorCode): string {
+  switch (sectorCode) {
+    case 'WAEC':
+      return '/waec/buy-pin';
+    case 'NECO':
+      return '/neco/buy-pin';
+    case 'POSTUTME':
+    case 'POSTUTME_UNI':
+    case 'POSTUTME_POLY':
+      return '/post-utme/buy-pin';
+    case 'JOB':
+      return '/job-cbt/buy-pin';
+    case 'JAMB':
+    default:
+      return '/buy-pin';
+  }
+}
+
+function getSectorPackages(
+  sectorCode: CbtSectorCode,
+  rawPricing?: any
+): {
   single: CbtSectorPackageItem[];
   centre: CbtCentrePackageItem[];
 } {
   switch (sectorCode) {
-    case 'WAEC':
-      return { single: WAEC_SINGLE_PIN_PACKAGES, centre: WAEC_CENTRE_PIN_PACKAGES };
-    case 'NECO':
-      return { single: NECO_SINGLE_PIN_PACKAGES, centre: NECO_CENTRE_PIN_PACKAGES };
+    case 'WAEC': {
+      if (!rawPricing) return { single: WAEC_SINGLE_PIN_PACKAGES, centre: WAEC_CENTRE_PIN_PACKAGES };
+      const merged = mergeWaecPinPricing(rawPricing || DEFAULT_WAEC_PIN_PRICING);
+      return {
+        single: getWaecSinglePackagesWithPricing(merged),
+        centre: getWaecCentrePackagesWithPricing(merged),
+      };
+    }
+    case 'NECO': {
+      if (!rawPricing) return { single: NECO_SINGLE_PIN_PACKAGES, centre: NECO_CENTRE_PIN_PACKAGES };
+      const merged = mergeNecoPinPricing(rawPricing || DEFAULT_NECO_PIN_PRICING);
+      return {
+        single: getNecoSinglePackagesWithPricing(merged),
+        centre: getNecoCentrePackagesWithPricing(merged),
+      };
+    }
     case 'POSTUTME':
     case 'POSTUTME_UNI':
-    case 'POSTUTME_POLY':
-      return { single: POST_UTME_SINGLE_PIN_PACKAGES, centre: POST_UTME_CENTRE_PIN_PACKAGES };
-    case 'JOB':
-      return { single: JOB_SINGLE_PIN_PACKAGES, centre: JOB_CENTRE_PIN_PACKAGES };
+    case 'POSTUTME_POLY': {
+      if (!rawPricing) return { single: POST_UTME_SINGLE_PIN_PACKAGES, centre: POST_UTME_CENTRE_PIN_PACKAGES };
+      const merged = mergePostUtmePinPricing(rawPricing || DEFAULT_POST_UTME_PIN_PRICING);
+      return {
+        single: getPostUtmeSinglePackagesWithPricing(merged),
+        centre: getPostUtmeCentrePackagesWithPricing(merged),
+      };
+    }
+    case 'JOB': {
+      if (!rawPricing) return { single: JOB_SINGLE_PIN_PACKAGES, centre: JOB_CENTRE_PIN_PACKAGES };
+      const merged = mergeJobPinPricing(rawPricing || DEFAULT_JOB_PIN_PRICING);
+      return {
+        single: getJobSinglePackagesWithPricing(merged),
+        centre: getJobCentrePackagesWithPricing(merged),
+      };
+    }
     case 'JAMB':
-    default:
-      return { single: SINGLE_PIN_PACKAGES, centre: CENTRE_PIN_PACKAGES };
+    default: {
+      if (!rawPricing) return { single: SINGLE_PIN_PACKAGES, centre: CENTRE_PIN_PACKAGES };
+      const merged = mergeJambPinPricing(rawPricing || DEFAULT_PIN_PRICING);
+      return {
+        single: getSinglePackagesWithPricing(merged),
+        centre: getCentrePackagesWithPricing(merged),
+      };
+    }
   }
 }
 
@@ -854,12 +940,55 @@ export const SharedBuyNewPinModal: React.FC<SharedBuyNewPinModalProps> = ({
   onOpenEnterPin,
   onOpenPaystackBuyPin,
 }) => {
-  if (!isOpen) return null;
-
   const cfg = CBT_SECTOR_PIN_CONFIGS[sectorCode];
-  const { single, centre } = getSectorPackages(sectorCode);
-  const standardSingle = single.filter((p) => !p.isBundle);
-  const bundleSingle = single.filter((p) => p.isBundle);
+  const [livePricing, setLivePricing] = useState<any | null>(null);
+  const [loadingPrice, setLoadingPrice] = useState<boolean>(false);
+  const [selectedPkgId, setSelectedPkgId] = useState<string>('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setLoadingPrice(true);
+    fetch(getBackendUrl(`${cfg.apiBasePath}/buy-config`))
+      .then((res) => res.json().catch(() => ({})))
+      .then((data) => {
+        if (!active) return;
+        if (data?.pricing) {
+          setLivePricing(data.pricing);
+        }
+      })
+      .catch(() => {
+        // Keep default synced rates if offline
+      })
+      .finally(() => {
+        if (active) setLoadingPrice(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, cfg.apiBasePath]);
+
+  const { single, centre } = useMemo(
+    () => getSectorPackages(sectorCode, livePricing),
+    [sectorCode, livePricing]
+  );
+  const standardSingle = useMemo(() => single.filter((p) => !p.isBundle), [single]);
+  const bundleSingle = useMemo(() => single.filter((p) => p.isBundle), [single]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const allIds = [...single, ...centre].map((p) => p.id);
+    if (selectedPkgId && allIds.includes(selectedPkgId)) return;
+    const defaultPkg = standardSingle[1] || standardSingle[0] || single[0];
+    setSelectedPkgId(defaultPkg?.id || '');
+  }, [isOpen, single, centre, standardSingle, selectedPkgId]);
+
+  const chosenPackage = useMemo(() => {
+    const all = [...single, ...centre];
+    return all.find((p) => p.id === selectedPkgId) || standardSingle[0] || single[0] || null;
+  }, [single, centre, selectedPkgId, standardSingle]);
+
+  if (!isOpen) return null;
 
   const isViolet = cfg.accentTheme === 'violet';
   const badgeClass = isViolet
@@ -869,6 +998,28 @@ export const SharedBuyNewPinModal: React.FC<SharedBuyNewPinModalProps> = ({
     ? 'bg-gradient-to-r from-[#4C1D95] to-[#6D28D9] hover:from-[#3B0764] hover:to-[#5B21B6]'
     : 'bg-gradient-to-r from-[#0A4D2E] to-[#116941] hover:from-[#083D24] hover:to-[#0C5232]';
   const iconColor = isViolet ? 'text-[#4C1D95]' : 'text-[#0A4D2E]';
+
+  const handleProceedToPay = () => {
+    try {
+      if (chosenPackage?.id) {
+        sessionStorage.setItem('efado_selected_buy_package_id', chosenPackage.id);
+      }
+      if (sectorCode === 'POSTUTME_UNI' || sectorCode === 'POSTUTME_POLY') {
+        sessionStorage.setItem('efado_post_utme_buy_sub_sector', sectorCode);
+      }
+    } catch {}
+
+    onClose();
+
+    if (onOpenPaystackBuyPin) {
+      onOpenPaystackBuyPin();
+      return;
+    }
+
+    const route = getSectorBuyRoute(sectorCode);
+    window.history.pushState({}, '', route);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
 
   return (
     <div className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto">
@@ -883,83 +1034,159 @@ export const SharedBuyNewPinModal: React.FC<SharedBuyNewPinModalProps> = ({
         </button>
 
         <div className="pr-8">
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${badgeClass} text-[11px] font-black`}>
-            <Sparkles className="w-3.5 h-3.5" />
-            {cfg.pinPlansBadge}
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${badgeClass} text-[11px] font-black`}>
+              <Sparkles className="w-3.5 h-3.5" />
+              {cfg.pinPlansBadge}
+            </span>
+            {loadingPrice && <Loader2 className={`w-3.5 h-3.5 animate-spin ${iconColor}`} />}
+          </div>
           <h2 className="text-xl sm:text-2xl font-black text-[#0A1D4E] mt-2">{cfg.modalTitle}</h2>
-          <p className="text-xs font-medium text-slate-600 mt-1">{cfg.supportAskText}</p>
+          <p className="text-xs font-medium text-slate-600 mt-1">
+            Select your {cfg.displaySectorName} PIN plan below and continue to instant payment &amp; activation.
+          </p>
         </div>
 
-        {/* Single PIN Prices */}
+        {/* Single PIN Prices (Selectable) */}
         <div className="space-y-2">
-          <h3 className={`text-xs font-black uppercase tracking-wider ${iconColor}`}>
-            A. SINGLE PIN (1 {cfg.studentNoun}, 1 Phone)
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className={`text-xs font-black uppercase tracking-wider ${iconColor}`}>
+              A. SINGLE PIN (1 {cfg.studentNoun}, 1 Phone)
+            </h3>
+            {chosenPackage && (
+              <span className={`text-xs font-black tabular-nums ${iconColor}`}>
+                Selected: ₦{chosenPackage.priceNgn.toLocaleString()}
+              </span>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
-            {standardSingle.map((pkg) => (
-              <div
-                key={pkg.id}
-                className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5"
-              >
-                <p className="text-sm font-black text-[#0A4D2E]">₦{pkg.priceNgn.toLocaleString()}</p>
-                <p className="text-xs font-bold text-slate-700">
-                  {pkg.id === 'single_season' ? cfg.twelveMonthLabel : pkg.label}
-                </p>
-              </div>
-            ))}
+            {standardSingle.map((pkg) => {
+              const active = chosenPackage?.id === pkg.id;
+              return (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => setSelectedPkgId(pkg.id)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                    active
+                      ? isViolet
+                        ? 'border-[#4C1D95] bg-violet-50 ring-2 ring-[#4C1D95]/25'
+                        : 'border-[#0A4D2E] bg-emerald-50 ring-2 ring-[#0A4D2E]/25'
+                      : 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50'
+                  }`}
+                >
+                  <p className="text-sm font-black text-[#0A4D2E] tabular-nums">₦{pkg.priceNgn.toLocaleString()}</p>
+                  <p className="text-xs font-bold text-slate-700">
+                    {pkg.id === 'single_season' ? cfg.twelveMonthLabel : pkg.label}
+                  </p>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Bundle PIN Prices (Post-UTME Only) */}
+        {/* Bundle PIN Prices (Post-UTME Only, Selectable) */}
         {bundleSingle.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-xs font-black uppercase tracking-wider text-amber-800">
               B. UTME + POST-UTME BUNDLE (CHEAPER TOGETHER)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {bundleSingle.map((pkg) => (
-                <div
-                  key={pkg.id}
-                  className="rounded-xl border-2 border-[#F59E0B] bg-[#FFFBEB] px-3 py-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-black text-[#064E3B]">₦{pkg.priceNgn.toLocaleString()}</p>
-                    {pkg.originalPriceNgn && (
-                      <span className="text-[11px] line-through font-bold text-slate-400">
-                        ₦{pkg.originalPriceNgn.toLocaleString()}
-                      </span>
+              {bundleSingle.map((pkg) => {
+                const active = chosenPackage?.id === pkg.id;
+                return (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    onClick={() => setSelectedPkgId(pkg.id)}
+                    className={`rounded-xl border-2 px-3 py-2.5 text-left transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#0A4D2E] bg-[#FEF3C7] ring-2 ring-[#0A4D2E]/25'
+                        : 'border-[#F59E0B] bg-[#FFFBEB] hover:bg-[#FEF3C7]/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-black text-[#064E3B] tabular-nums">₦{pkg.priceNgn.toLocaleString()}</p>
+                      {pkg.originalPriceNgn && (
+                        <span className="text-[11px] line-through font-bold text-slate-400">
+                          ₦{pkg.originalPriceNgn.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-bold text-slate-800">{pkg.label}</p>
+                    {pkg.savingsBadge && (
+                      <p className="text-[11px] font-black text-amber-800 mt-0.5">{pkg.savingsBadge}</p>
                     )}
-                  </div>
-                  <p className="text-xs font-bold text-slate-800">{pkg.label}</p>
-                  {pkg.savingsBadge && (
-                    <p className="text-[11px] font-black text-amber-800 mt-0.5">{pkg.savingsBadge}</p>
-                  )}
-                </div>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
 
-        {/* Centre PIN Prices */}
+        {/* Centre PIN Prices (Selectable) */}
         <div className="space-y-2">
           <h3 className="text-xs font-black uppercase tracking-wider text-amber-800">
             {bundleSingle.length > 0 ? 'C.' : 'B.'} CENTRE PIN (Tutorial Centre / School / Cyber Cafe)
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {centre.map((pkg) => (
-              <div
-                key={pkg.id}
-                className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5"
-              >
-                <p className="text-sm font-black text-amber-900">₦{pkg.priceNgn.toLocaleString()}</p>
-                <p className="text-xs font-bold text-slate-700">{pkg.label}</p>
-              </div>
-            ))}
+            {centre.map((pkg) => {
+              const active = chosenPackage?.id === pkg.id;
+              return (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => setSelectedPkgId(pkg.id)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                    active
+                      ? 'border-amber-700 bg-amber-100 ring-2 ring-amber-600/25'
+                      : 'border-amber-200 bg-amber-50/70 hover:bg-amber-100/60'
+                  }`}
+                >
+                  <p className="text-sm font-black text-amber-900 tabular-nums">₦{pkg.priceNgn.toLocaleString()}</p>
+                  <p className="text-xs font-bold text-slate-700">{pkg.label}</p>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={handleProceedToPay}
+            className={`w-full py-3.5 px-4 rounded-xl ${primaryGrad} text-white text-sm font-black shadow-md flex items-center justify-center gap-2 cursor-pointer`}
+          >
+            <ShoppingCart className="w-4 h-4 text-[#FDE047]" />
+            <span>
+              BUY {cfg.displaySectorName.toUpperCase()} PIN
+              {chosenPackage ? ` (₦${chosenPackage.priceNgn.toLocaleString()})` : ''}
+            </span>
+            <ArrowRight className="w-4 h-4 text-[#FDE047]" />
+          </button>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenEnterPin();
+              }}
+              className="flex-1 py-3 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-sm font-black cursor-pointer"
+            >
+              ENTER PIN TO ACTIVATE
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="py-3 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
           <p className="font-black text-[#0A1D4E]">Official EFADO PIN Vendor Desk:</p>
           <p className="font-semibold text-slate-700 flex items-center gap-2">
             <Mail className={`w-4 h-4 ${iconColor}`} />
@@ -971,38 +1198,6 @@ export const SharedBuyNewPinModal: React.FC<SharedBuyNewPinModalProps> = ({
               {cfg.vendorAskText} — Format: <strong className="font-mono">{cfg.pinFormatLabel}</strong>
             </span>
           </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          {onOpenPaystackBuyPin && (
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenPaystackBuyPin();
-              }}
-              className={`flex-1 py-3.5 px-4 rounded-xl ${primaryGrad} text-white text-sm font-black shadow-md cursor-pointer`}
-            >
-              BUY PIN NOW (PAYSTACK LIVE)
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenEnterPin();
-            }}
-            className="flex-1 py-3.5 px-4 rounded-xl bg-[#FDE047] hover:bg-[#FACC15] text-[#0A4D2E] text-sm font-black cursor-pointer"
-          >
-            ENTER PIN TO ACTIVATE
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="py-3.5 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold cursor-pointer"
-          >
-            Close
-          </button>
         </div>
       </div>
     </div>

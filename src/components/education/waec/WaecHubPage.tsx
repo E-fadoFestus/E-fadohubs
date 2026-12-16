@@ -295,7 +295,7 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={handleOpenBuyPin}
                   className="py-3.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-black cursor-pointer"
                 >
                   PIN PLANS
@@ -332,7 +332,7 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowBuyPinModal(true)}
+                  onClick={handleOpenBuyPin}
                   className="py-3.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-[#065F46]/30 text-[#064E3B] text-sm font-black shadow-sm cursor-pointer"
                 >
                   PIN PLANS
@@ -568,7 +568,7 @@ export const WaecHubPage: React.FC<WaecHubPageProps> = ({
         isOpen={showEnterPinModal}
         onClose={() => setShowEnterPinModal(false)}
         onActivated={() => refreshPinState()}
-        onOpenBuyPin={() => setShowBuyPinModal(true)}
+        onOpenBuyPin={handleOpenBuyPin}
         defaultName={user?.displayName && user.displayName !== 'WAEC Student' ? user.displayName : ''}
       />
 

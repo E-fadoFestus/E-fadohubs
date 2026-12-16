@@ -1152,10 +1152,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setBuyPinModalSchoolScope(null);
-                    setShowBuyPinModal(true);
-                  }}
+                  onClick={() => handleOpenBuyPin()}
                   className="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#1E3A5F] text-xs font-black cursor-pointer"
                 >
                   PIN PLANS
@@ -1845,8 +1842,7 @@ export const PostUtmeHubPage: React.FC<PostUtmeHubPageProps> = ({
         }}
         onActivated={() => refreshPinState()}
         onOpenBuyPin={() => {
-          setBuyPinModalSchoolScope(enterPinSchoolScope);
-          setShowBuyPinModal(true);
+          handleOpenBuyPin(undefined, enterPinSchoolScope);
         }}
         defaultName={user?.displayName || ''}
         schoolScope={enterPinSchoolScope}
