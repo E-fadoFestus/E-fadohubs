@@ -51,6 +51,7 @@ import { registerJobPinRoutes } from './src/lib/job-pin-routes';
 import { registerPaymentVoucherRoutes } from './src/lib/payment-voucher-routes';
 import { registerOfflineConnectRoutes } from './src/lib/offline-connect-routes';
 import { registerPaymentEngineRoutes } from './src/lib/payments-engine-routes';
+import { registerGistWorldRoutes } from './src/lib/gist-world-routes';
 import { retryPendingPayments } from './src/lib/central-payment-engine';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
@@ -512,6 +513,11 @@ registerOfflineConnectRoutes(app);
 // EFADO CENTRAL PAYMENT & ACCESS ENGINE (AUTO-VERIFY, PLAN B, MULTI-KEY LOOKUP & SQUAD WEBHOOK)
 // ============================================================================
 registerPaymentEngineRoutes(app);
+
+// ============================================================================
+// EFADO GIST WORLD GLOBAL HUB ROUTES (Feed, Stories, Groups, Live, Polls, Creators)
+// ============================================================================
+registerGistWorldRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {
@@ -1506,8 +1512,31 @@ app.post('/api/reels/create', (req, res) => {
   }
 });
 
-// 10.B Resumable Video Chunk Upload & Stream Endpoints (/uploadReelChunk & /api/uploadReelChunk)
+// 10.B Resumable Video & Audio Chunk Upload & Stream Endpoints (/uploadReelChunk & /api/uploadReelChunk)
 const serverReelUploadSessions = new Map<string, any>();
+const STREAM_CACHE_DIR = path.resolve('/tmp', 'efado_streams');
+try {
+  if (!fs.existsSync(STREAM_CACHE_DIR)) {
+    fs.mkdirSync(STREAM_CACHE_DIR, { recursive: true });
+  }
+} catch {
+  // Non-fatal if temp directory creation fails
+}
+
+function getSafeStreamUploadId(rawId: any): string {
+  const clean = String(rawId || '').trim();
+  return /^[a-zA-Z0-9_-]{4,80}$/.test(clean) ? clean : '';
+}
+
+function getConfinedStreamPaths(cleanId: string) {
+  const mediaPath = path.resolve(STREAM_CACHE_DIR, `${cleanId}.media`);
+  const metaPath = path.resolve(STREAM_CACHE_DIR, `${cleanId}.json`);
+  const prefix = STREAM_CACHE_DIR + path.sep;
+  if (!mediaPath.startsWith(prefix) || !metaPath.startsWith(prefix)) {
+    throw new Error('Invalid stream storage path');
+  }
+  return { mediaPath, metaPath };
+}
 
 const handleServerReelChunk = (req: any, res: any) => {
   try {
@@ -1524,33 +1553,39 @@ const handleServerReelChunk = (req: any, res: any) => {
     } = req.body || {};
 
     const rawChunk = chunkData || chunk;
+    const cleanUploadId = getSafeStreamUploadId(uploadId);
 
-    if (!uploadId || chunkIndex === undefined || !totalChunks || !rawChunk) {
+    if (!cleanUploadId || chunkIndex === undefined || !totalChunks || !rawChunk) {
       return res.status(400).json({
         success: false,
-        error: 'Missing required chunk fields: uploadId, chunkIndex, totalChunks, chunkData'
+        error: 'Missing or invalid required chunk fields: uploadId, chunkIndex, totalChunks, chunkData'
       });
     }
 
-    let session = serverReelUploadSessions.get(uploadId);
+    const total = Math.max(1, Math.min(1000, Number(totalChunks)));
+    const idx = Number(chunkIndex);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= total) {
+      return res.status(400).json({ success: false, error: 'Invalid chunkIndex' });
+    }
+
+    let session = serverReelUploadSessions.get(cleanUploadId);
     if (!session) {
       session = {
-        uploadId,
-        fileName,
-        mimeType,
-        totalChunks: Number(totalChunks),
-        chunks: new Array(Number(totalChunks)),
+        uploadId: cleanUploadId,
+        fileName: String(fileName || 'stream.webm').slice(0, 120),
+        mimeType: String(mimeType || 'video/webm').slice(0, 80),
+        totalChunks: total,
+        chunks: new Array(total),
         receivedCount: 0,
         createdAt: Date.now(),
-        userId,
-        caption
+        userId: String(userId || 'user').slice(0, 80),
+        caption: String(caption || '').slice(0, 300)
       };
-      serverReelUploadSessions.set(uploadId, session);
+      serverReelUploadSessions.set(cleanUploadId, session);
     }
 
     const cleanBase64 = String(rawChunk).replace(/^data:[^;]+;base64,/, '');
     const chunkBuffer = Buffer.from(cleanBase64, 'base64');
-    const idx = Number(chunkIndex);
 
     if (!session.chunks[idx]) {
       session.chunks[idx] = chunkBuffer;
@@ -1566,23 +1601,35 @@ const handleServerReelChunk = (req: any, res: any) => {
       session.completed = true;
       session.completedAt = Date.now();
       session.reelId = reelId;
-      session.chunks = null; // free memory
+      session.chunks = null; // free intermediate chunks
 
-      // Clean up after 2 hours
+      try {
+        const { mediaPath, metaPath } = getConfinedStreamPaths(cleanUploadId);
+        fs.writeFileSync(mediaPath, fullBuffer);
+        fs.writeFileSync(
+          metaPath,
+          JSON.stringify({ mimeType: session.mimeType, fileName: session.fileName, sizeBytes: fullBuffer.length })
+        );
+      } catch (diskErr) {
+        console.warn('[server/uploadReelChunk] Disk cache warning:', diskErr);
+      }
+
+      // Free RAM copy after 2 hours (disk copy remains available)
       setTimeout(() => {
-        serverReelUploadSessions.delete(uploadId);
+        const cur = serverReelUploadSessions.get(cleanUploadId);
+        if (cur) cur.fullBuffer = null;
       }, 2 * 60 * 60 * 1000);
 
       return res.status(200).json({
         success: true,
         completed: true,
         progress: 100,
-        uploadId,
+        uploadId: cleanUploadId,
         reelId,
-        videoUrl: `/api/reels/stream/${uploadId}`,
+        videoUrl: `/api/reels/stream/${cleanUploadId}`,
         sizeBytes: fullBuffer.length,
         formattedSize: `${(fullBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
-        message: 'Reel successfully reassembled and ready for streaming'
+        message: 'Media successfully reassembled and ready for streaming'
       });
     }
 
@@ -1605,41 +1652,72 @@ app.post('/uploadReelChunk', handleServerReelChunk);
 app.post('/api/uploadReelChunk', handleServerReelChunk);
 
 const handleServerReelStream = (req: any, res: any) => {
-  const { uploadId } = req.params;
-  const session = serverReelUploadSessions.get(uploadId);
-
-  if (!session || !session.fullBuffer) {
-    return res.status(404).json({ success: false, error: 'Reel stream not found or expired' });
+  const cleanUploadId = getSafeStreamUploadId(req.params?.uploadId);
+  if (!cleanUploadId) {
+    return res.status(400).json({ success: false, error: 'Invalid stream ID' });
   }
 
-  const videoBuffer = session.fullBuffer;
-  const videoSize = videoBuffer.length;
+  const session = serverReelUploadSessions.get(cleanUploadId);
+  let mimeType = session?.mimeType || 'video/mp4';
+  let videoBuffer: Buffer | null = session?.fullBuffer || null;
+  let diskMediaPath = '';
+
+  if (!videoBuffer) {
+    try {
+      const { mediaPath, metaPath } = getConfinedStreamPaths(cleanUploadId);
+      if (fs.existsSync(mediaPath)) {
+        diskMediaPath = mediaPath;
+        if (fs.existsSync(metaPath)) {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          if (meta?.mimeType) mimeType = String(meta.mimeType);
+        }
+      }
+    } catch {
+      return res.status(400).json({ success: false, error: 'Invalid stream path' });
+    }
+  }
+
+  if (!videoBuffer && !diskMediaPath) {
+    return res.status(404).json({ success: false, error: 'Stream not found or expired' });
+  }
+
+  const videoSize = videoBuffer ? videoBuffer.length : fs.statSync(diskMediaPath).size;
   const range = req.headers.range;
 
   if (range) {
-    const parts = range.replace(/bytes=/, "").split("-");
+    const parts = String(range).replace(/bytes=/, '').split('-');
     const start = parseInt(parts[0], 10);
     const end = parts[1] ? parseInt(parts[1], 10) : videoSize - 1;
-    const chunksize = (end - start) + 1;
+    if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || end >= videoSize || start > end) {
+      res.setHeader('Content-Range', `bytes */${videoSize}`);
+      return res.status(416).end();
+    }
+    const chunksize = end - start + 1;
     const head = {
       'Content-Range': `bytes ${start}-${end}/${videoSize}`,
       'Accept-Ranges': 'bytes',
       'Content-Length': chunksize,
-      'Content-Type': session.mimeType || 'video/mp4',
+      'Content-Type': mimeType,
       'Access-Control-Allow-Origin': '*'
     };
     res.writeHead(206, head);
-    res.end(videoBuffer.subarray(start, end + 1));
-  } else {
-    const head = {
-      'Content-Length': videoSize,
-      'Content-Type': session.mimeType || 'video/mp4',
-      'Accept-Ranges': 'bytes',
-      'Access-Control-Allow-Origin': '*'
-    };
-    res.writeHead(200, head);
-    res.end(videoBuffer);
+    if (videoBuffer) {
+      return res.end(videoBuffer.subarray(start, end + 1));
+    }
+    return fs.createReadStream(diskMediaPath, { start, end }).pipe(res);
   }
+
+  const head = {
+    'Content-Length': videoSize,
+    'Content-Type': mimeType,
+    'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': '*'
+  };
+  res.writeHead(200, head);
+  if (videoBuffer) {
+    return res.end(videoBuffer);
+  }
+  return fs.createReadStream(diskMediaPath).pipe(res);
 };
 
 app.get('/reels/stream/:uploadId', handleServerReelStream);

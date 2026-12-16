@@ -473,7 +473,15 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   // ============================================================================
   if (stage === 'SUBPAGE' && activeSubpage) {
     if (activeSubpage === 'gist-world') {
-      return <EfadoGistWorldPage user={user} onBack={backToSuperHub} />;
+      return (
+        <EfadoGistWorldPage
+          user={user}
+          onBack={backToSuperHub}
+          onHome={onClose}
+          onNavigate={onNavigate}
+          onOpenProfile={onOpenProfile}
+        />
+      );
     }
     if (activeSubpage === 'connect') {
       return (

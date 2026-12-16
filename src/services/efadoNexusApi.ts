@@ -313,7 +313,7 @@ export const efadoNexusApi = {
       }
 
       // Fallback 1: Chunk upload for video/audio/files up to 500MB
-      if (file.type.startsWith('video/') || file.size > 650 * 1024) {
+      if (file.type.startsWith('video/') || file.type.startsWith('audio/') || file.size > 650 * 1024) {
         const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const chunkSize = 750 * 1024;
         const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
@@ -426,6 +426,7 @@ export const efadoNexusApi = {
           createdAtIso: new Date().toISOString(),
         };
         if (input.groupId) docData.groupId = input.groupId;
+        if ((input as any).continent) docData.continent = (input as any).continent;
         if (input.poll) docData.poll = input.poll;
         if (input.event) docData.event = input.event;
         if (input.marketplaceItem) docData.marketplaceItem = input.marketplaceItem;
@@ -1144,7 +1145,7 @@ export const efadoNexusApi = {
   live: {
     async startLive(
       user: UserProfile,
-      input: { hub: 'vibes' | 'gist-world' | 'assembly'; mode: 'VIDEO' | 'AUDIO_PODCAST'; title: string }
+      input: { hub: 'vibes' | 'gist-world' | 'assembly'; mode: 'VIDEO' | 'AUDIO_PODCAST'; title: string; continent?: string }
     ) {
       const active = requireActiveUser(user);
       const liveId = `live_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1156,6 +1157,7 @@ export const efadoNexusApi = {
         hostPhoto: active.photoURL || '',
         hub: input.hub,
         mode: input.mode,
+        continent: input.continent || 'Africa',
         title: input.title.trim() || 'EFADO Live Stream',
         status: 'LIVE',
         viewerCount: 1,
@@ -1168,6 +1170,8 @@ export const efadoNexusApi = {
         mutedViewers: [],
         removedViewers: [],
         replaySaved: false,
+        replayUrl: '',
+        replayType: input.mode === 'AUDIO_PODCAST' ? 'audio' : 'video',
         createdAt: serverTimestamp(),
         createdAtIso: nowIso,
       };
@@ -1252,9 +1256,10 @@ export const efadoNexusApi = {
 
     async saveReplay(
       user: UserProfile,
-      input: { liveId: string; hub: 'vibes' | 'gist-world' | 'assembly'; title: string; videoUrl: string }
+      input: { liveId: string; hub: 'vibes' | 'gist-world' | 'assembly'; title: string; videoUrl: string; mediaType?: 'video' | 'audio'; continent?: string }
     ) {
       const active = requireActiveUser(user);
+      const mediaType = input.mediaType === 'audio' ? 'audio' : 'video';
       let postId = '';
       if (input.hub === 'vibes') {
         postId = await efadoNexusApi.vibes.publishVibe(active, {
@@ -1265,12 +1270,15 @@ export const efadoNexusApi = {
         const res = await efadoNexusApi.feed.createPost(active, {
           content: `${input.title} (Live Replay)`,
           category: 'LIVE_REPLAY',
-          media: input.videoUrl ? [{ type: 'video', url: input.videoUrl, name: `${input.title}.webm` }] : [],
-        });
+          ...(input.continent ? { continent: input.continent } : {}),
+          media: input.videoUrl ? [{ type: mediaType, url: input.videoUrl, name: `${input.title}.webm` }] : [],
+        } as any);
         postId = res.id;
       }
       await updateDoc(doc(db, 'lives', input.liveId), {
         replaySaved: true,
+        replayUrl: input.videoUrl || '',
+        replayType: mediaType,
         replayPostId: postId,
       });
       return postId;
@@ -1898,6 +1906,263 @@ export const efadoNexusApi = {
       await deleteDoc(doc(db, collectionName, docId));
     },
   },
+
+  gistWorld: {
+    async getOverview() {
+      const res = await fetch(getBackendUrl('/api/gist-world/overview'));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Overview unavailable');
+      return json;
+    },
+
+    async fetchFeed(params?: { continent?: string; category?: string; kind?: string; search?: string; limit?: number }) {
+      const qs = new URLSearchParams();
+      if (params?.continent) qs.set('continent', params.continent);
+      if (params?.category) qs.set('category', params.category);
+      if (params?.kind) qs.set('kind', params.kind);
+      if (params?.search) qs.set('search', params.search);
+      if (params?.limit) qs.set('limit', String(params.limit));
+      const res = await fetch(getBackendUrl(`/api/gist-world/feed?${qs.toString()}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Feed unavailable');
+      return json;
+    },
+
+    async createGlobalPost(
+      user: UserProfile,
+      input: {
+        content: string;
+        continent?: string;
+        category?: string;
+        groupId?: string;
+        feeling?: string;
+        location?: string;
+        taggedFriends?: string[];
+        media?: Array<{ type: 'image' | 'video' | 'audio' | 'file'; url: string; name?: string }>;
+        poll?: { question: string; options: Array<{ label: string; votes: string[] }> };
+        event?: { title: string; date: string; location: string; rsvps?: Record<string, 'YES' | 'MAYBE' | 'NO'> };
+        marketplaceItem?: { title: string; price: number; condition?: string };
+      }
+    ) {
+      const active = requireActiveUser(user);
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      if (token) {
+        try {
+          const res = await fetch(getBackendUrl('/api/gist-world/feed/post'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              ...input,
+              authorName: active.displayName || active.email?.split('@')[0] || 'EFADO Member',
+              authorPhoto: active.photoURL || '',
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.success) {
+            return { id: String(json.id), post: json.post };
+          }
+          if (res.status >= 400 && res.status < 500 && json?.message) {
+            throw new Error(json.message);
+          }
+        } catch (err: any) {
+          if (err?.message?.includes('exceed') || err?.message?.includes('Too many')) throw err;
+        }
+      }
+      return efadoNexusApi.feed.createPost(active, input as any);
+    },
+
+    async fetchStories(continent?: string) {
+      const qs = continent ? `?continent=${encodeURIComponent(continent)}` : '';
+      const res = await fetch(getBackendUrl(`/api/gist-world/stories${qs}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Stories unavailable');
+      return json;
+    },
+
+    async createGlobalStory(
+      user: UserProfile,
+      input: { caption: string; mediaUrl?: string; continent?: string; location?: string; kind?: 'story' | 'highlight' }
+    ) {
+      const active = requireActiveUser(user);
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      if (token) {
+        try {
+          const res = await fetch(getBackendUrl('/api/gist-world/stories'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              ...input,
+              ownerName: active.displayName || active.email?.split('@')[0] || 'EFADO Member',
+              authorPhoto: active.photoURL || '',
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.success) return String(json.id);
+        } catch {}
+      }
+      return efadoNexusApi.stories.createStory(active, input);
+    },
+
+    async markStoryViewed(storyId: string) {
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      if (!token) return;
+      await fetch(getBackendUrl(`/api/gist-world/stories/${encodeURIComponent(storyId)}/view`), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    },
+
+    async fetchGroups(params?: { continent?: string; search?: string }) {
+      const qs = new URLSearchParams();
+      if (params?.continent) qs.set('continent', params.continent);
+      if (params?.search) qs.set('search', params.search);
+      const res = await fetch(getBackendUrl(`/api/gist-world/groups?${qs.toString()}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Groups unavailable');
+      return json;
+    },
+
+    async createGroupOrChannel(
+      user: UserProfile,
+      input: {
+        kind: 'GROUP' | 'CHANNEL';
+        name: string;
+        description: string;
+        category?: string;
+        continent?: string;
+        privacy?: 'PUBLIC' | 'PRIVATE';
+        rules?: string;
+        onlyAdminsCanPost?: boolean;
+      }
+    ) {
+      const active = requireActiveUser(user);
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      if (token) {
+        try {
+          const res = await fetch(getBackendUrl('/api/gist-world/groups'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              ...input,
+              ownerName: active.displayName || active.email?.split('@')[0] || 'EFADO Member',
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.success) return json;
+        } catch {}
+      }
+      if (input.kind === 'CHANNEL') {
+        const id = await efadoNexusApi.connect.createBroadcastChannel(active, input.name, input.description);
+        return { success: true, id, kind: 'CHANNEL' };
+      }
+      const id = await efadoNexusApi.feed.createGroup(active, input.name, input.description, input.category || 'Community', {
+        privacy: input.privacy,
+        rules: input.rules,
+        onlyAdminsCanPost: input.onlyAdminsCanPost,
+      });
+      return { success: true, id, kind: 'GROUP' };
+    },
+
+    async fetchLiveEvents(continent?: string) {
+      const qs = continent ? `?continent=${encodeURIComponent(continent)}` : '';
+      const res = await fetch(getBackendUrl(`/api/gist-world/live-events${qs}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Live & Events unavailable');
+      return json;
+    },
+
+    async fetchPollsTrends(continent?: string) {
+      const qs = continent ? `?continent=${encodeURIComponent(continent)}` : '';
+      const res = await fetch(getBackendUrl(`/api/gist-world/polls-trends${qs}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Polls & Trends unavailable');
+      return json;
+    },
+
+    async createPoll(user: UserProfile, input: { question: string; options: string[]; continent?: string }) {
+      const active = requireActiveUser(user);
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      if (token) {
+        try {
+          const res = await fetch(getBackendUrl('/api/gist-world/polls'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              ...input,
+              authorName: active.displayName || active.email?.split('@')[0] || 'EFADO Member',
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.success) return json;
+        } catch {}
+      }
+      return efadoNexusApi.feed.createPost(active, {
+        content: input.question,
+        category: 'POLL',
+        poll: {
+          question: input.question,
+          options: input.options.map((label) => ({ label, votes: [] })),
+        },
+      });
+    },
+
+    async fetchCreators() {
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      const res = await fetch(getBackendUrl('/api/gist-world/creators'), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Creators & Rewards unavailable');
+      return json;
+    },
+
+    async claimReward(user: UserProfile, rewardId: string) {
+      requireActiveUser(user);
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error('Please sign in first to claim your reward.');
+      const res = await fetch(getBackendUrl('/api/gist-world/creators/claim-reward'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rewardId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || 'Could not claim reward.');
+      }
+      return json;
+    },
+
+    async exploreContinent(continent: string) {
+      const res = await fetch(getBackendUrl(`/api/gist-world/explore?continent=${encodeURIComponent(continent)}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Continent explore unavailable');
+      return json;
+    },
+
+    async searchGlobal(q: string, continent?: string) {
+      const qs = new URLSearchParams({ q });
+      if (continent) qs.set('continent', continent);
+      const res = await fetch(getBackendUrl(`/api/gist-world/search?${qs.toString()}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error(json?.message || 'Search failed');
+      return json;
+    },
+  },
 };
 
 export interface EfadoWebRtcCallbacks {
@@ -1933,22 +2198,46 @@ export async function startEfadoWebRtcSession(
 
   callbacks.onStatus?.('connecting');
 
-  if (opts.role === 'host') {
-    localStream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: opts.video ? videoConstraints : false,
-    });
-    callbacks.onLocalStream?.(localStream);
+  let mediaMimeType = opts.video ? 'video/webm' : 'audio/webm';
 
-    if (opts.recordReplay && typeof MediaRecorder !== 'undefined') {
+  if (opts.role === 'host') {
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
       try {
-        recorder = new MediaRecorder(localStream);
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) recordedChunks.push(ev.data);
-        };
-        recorder.start(1000);
-      } catch {
-        // Recording optional if codec unsupported
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: opts.video ? videoConstraints : false,
+        });
+      } catch (primaryMediaErr) {
+        if (opts.video) {
+          // Graceful fallback to mic-only if camera hardware is unavailable
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }).catch(() => null);
+          mediaMimeType = 'audio/webm';
+        }
+        if (!localStream) {
+          throw primaryMediaErr;
+        }
+      }
+    }
+    if (localStream) {
+      callbacks.onLocalStream?.(localStream);
+
+      if (opts.recordReplay && typeof MediaRecorder !== 'undefined') {
+        try {
+          const preferredTypes = opts.video
+            ? ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+            : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+          const supportedMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+          recorder = supportedMime
+            ? new MediaRecorder(localStream, { mimeType: supportedMime })
+            : new MediaRecorder(localStream);
+          if (recorder.mimeType) mediaMimeType = recorder.mimeType.split(';')[0];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data.size > 0) recordedChunks.push(ev.data);
+          };
+          recorder.start(1000);
+        } catch {
+          // Recording optional if codec unsupported
+        }
       }
     }
   }
@@ -2080,7 +2369,7 @@ export async function startEfadoWebRtcSession(
           recorder.onstop = () => {
             resolve(
               recordedChunks.length > 0
-                ? new Blob(recordedChunks, { type: 'video/webm' })
+                ? new Blob(recordedChunks, { type: mediaMimeType })
                 : null
             );
           };
@@ -2088,7 +2377,7 @@ export async function startEfadoWebRtcSession(
         } else {
           resolve(
             recordedChunks.length > 0
-              ? new Blob(recordedChunks, { type: 'video/webm' })
+              ? new Blob(recordedChunks, { type: mediaMimeType })
               : null
           );
         }
