@@ -62,6 +62,12 @@ import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
 import { HubPwaInstallButton } from './HubPwaInstallButton';
 import { applyHubManifestMeta, detectActiveHubPwaId } from '../utils/hubPwaInstall';
+import gistWorldLogoImg from '../assets/images/efado_gist_world_logo_1797411089903.jpg';
+import connectLogoImg from '../assets/images/efado_connect_logo_1797411090384.jpg';
+import vibesLogoImg from '../assets/images/efado_vibes_logo_1797411091311.jpg';
+import momentsLogoImg from '../assets/images/efado_moments_logo_1797411093986.jpg';
+import assemblyLogoImg from '../assets/images/efado_assembly_logo_1797411094002.jpg';
+import mindProLogoImg from '../assets/images/efado_mind_pro_logo_1797411094428.jpg';
 
 export interface EfadoNexusHubViewProps {
   user: UserProfile;
@@ -121,6 +127,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
 }) => {
   const detectedSubpage = parseInitialSubpage(initialPage, bargainContext);
   const [stage, setStage] = useState<HubStage>(detectedSubpage ? 'SUBPAGE' : 'DOOR');
+  const [returnStage, setReturnStage] = useState<'DOOR' | 'HUB'>('DOOR');
   const [activeSubpage, setActiveSubpage] = useState<NexusSubPageId | null>(detectedSubpage);
 
   // Top Bar interactive state (Door & Super Hub)
@@ -298,6 +305,9 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   );
 
   const openDedicatedSubpage = (id: NexusSubPageId) => {
+    if (stage === 'DOOR' || stage === 'HUB') {
+      setReturnStage(stage);
+    }
     setActiveSubpage(id);
     setStage('SUBPAGE');
     if (typeof window !== 'undefined') {
@@ -311,7 +321,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
 
   const backToSuperHub = () => {
     setActiveSubpage(null);
-    setStage('HUB');
+    setStage(returnStage);
     if (typeof window !== 'undefined' && window.location.pathname !== '/hub/nexus-hub') {
       window.history.pushState({}, '', '/hub/nexus-hub');
     }
@@ -737,74 +747,378 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   );
 
   // ============================================================================
-  // FIRST PAGE — DOOR PAGE (clean white background, title, big blue Open My Hub button, 3 pastel cards)
+  // FIRST PAGE — DOOR PAGE (EFADO Purple & White, 3 Full-Width Buttons + 2x3 Hub Integrations)
   // ============================================================================
   if (stage === 'DOOR') {
+    const doorIntegrations: Array<{
+      id: NexusSubPageId;
+      name: string;
+      desc: string;
+      logo: string;
+      logoScale: string;
+      fallbackGradient: string;
+      cardClass: string;
+      arrowClass: string;
+    }> = [
+      {
+        id: 'gist-world',
+        name: 'EFADO Gist World',
+        desc: 'Posts, reactions, groups, live feed & more.',
+        logo: gistWorldLogoImg,
+        logoScale: 'scale-[1.18]',
+        fallbackGradient: 'from-[#2E1065] via-[#6D28D9] to-[#F59E0B]',
+        cardClass: 'bg-gradient-to-br from-[#F4F7FF] to-[#E8F0FF] border-[#C8DAFF] hover:border-[#7C3AED]/50',
+        arrowClass: 'bg-[#DCE8FF] text-[#2563EB]',
+      },
+      {
+        id: 'connect',
+        name: 'EFADO Connect',
+        desc: 'Direct chat, voice & video calls.',
+        logo: connectLogoImg,
+        logoScale: 'scale-[1.18]',
+        fallbackGradient: 'from-[#042F2E] via-[#0D9488] to-[#10B981]',
+        cardClass: 'bg-gradient-to-br from-[#EFFDF6] to-[#DCFCEB] border-[#A7F3D0] hover:border-[#059669]/50',
+        arrowClass: 'bg-[#CCFBF1] text-[#059669]',
+      },
+      {
+        id: 'vibes',
+        name: 'EFADO Vibes',
+        desc: 'Short videos, music, duets & live.',
+        logo: vibesLogoImg,
+        logoScale: 'scale-[1.18]',
+        fallbackGradient: 'from-[#4A044E] via-[#DB2777] to-[#9333EA]',
+        cardClass: 'bg-gradient-to-br from-[#FFF1F7] to-[#FFE4F1] border-[#FBCFE8] hover:border-[#DB2777]/50',
+        arrowClass: 'bg-[#FCE7F3] text-[#DB2777]',
+      },
+      {
+        id: 'moments',
+        name: 'EFADO Moments',
+        desc: 'Photos, highlights, close friends.',
+        logo: momentsLogoImg,
+        logoScale: 'scale-[1.03]',
+        fallbackGradient: 'from-[#451A03] via-[#D97706] to-[#F59E0B]',
+        cardClass: 'bg-gradient-to-br from-[#FAF5FF] to-[#F3E8FF] border-[#E9D5FF] hover:border-[#7C3AED]/50',
+        arrowClass: 'bg-[#EDE9FE] text-[#7C3AED]',
+      },
+      {
+        id: 'assembly',
+        name: 'EFADO Assembly',
+        desc: 'Communities, polls & announcements.',
+        logo: assemblyLogoImg,
+        logoScale: 'scale-[1.18]',
+        fallbackGradient: 'from-[#0F172A] via-[#1D4ED8] to-[#38BDF8]',
+        cardClass: 'bg-gradient-to-br from-[#FFFDF0] to-[#FEF3C7] border-[#FDE68A] hover:border-[#D97706]/50',
+        arrowClass: 'bg-[#FDE68A]/80 text-[#D97706]',
+      },
+      {
+        id: 'mind-pro',
+        name: 'EFADO Mind Pro',
+        desc: 'AI assistant, support & mind tools.',
+        logo: mindProLogoImg,
+        logoScale: 'scale-[1.03]',
+        fallbackGradient: 'from-[#1E1B4B] via-[#4F46E5] to-[#7C3AED]',
+        cardClass: 'bg-gradient-to-br from-[#F2F7FF] to-[#E2EEFF] border-[#BFDBFE] hover:border-[#4338CA]/50',
+        arrowClass: 'bg-[#DBEAFE] text-[#4338CA]',
+      },
+    ];
+
     return (
-      <div className="min-h-screen bg-white text-slate-900 pb-24 flex flex-col">
-        {renderTopBar()}
+      <div className="min-h-screen bg-white text-[#1E1044] pb-24 flex flex-col">
+        {/* Top EFADO Royal Purple Header Banner */}
+        <header className="relative overflow-hidden bg-gradient-to-br from-[#190744] via-[#3A1096] to-[#5E21D6] text-white pt-[max(1rem,env(safe-area-inset-top))] pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-[0_10px_30px_rgba(46,16,101,0.28)]">
+          {/* Luminous atmospheric radial glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 right-6 w-56 h-56 rounded-full bg-[#A855F7]/30 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-20 left-8 w-52 h-52 rounded-full bg-[#38BDF8]/20 blur-3xl"
+          />
 
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col justify-center space-y-8">
-          {/* Middle Hero Box */}
-          <section className="p-6 sm:p-10 rounded-3xl bg-sky-50/70 border border-sky-200 text-center space-y-5 shadow-sm">
-            <h1 className={`text-2xl sm:text-4xl tracking-tight leading-snug ${NEXUS_HEADING_CLASS}`}>
-              EFADO Nexus Hub - Chat, Gist and Connect
-            </h1>
-            <p className="text-base sm:text-lg text-slate-700 max-w-xl mx-auto font-medium">
-              One place for all your EFADO life.
-            </p>
+          <div className="relative z-10 max-w-4xl mx-auto space-y-3">
+            <div className="flex items-center justify-between gap-2.5 sm:gap-4">
+              {/* Left: Back Button + EFADO Nexus Hub Brand Lockup */}
+              <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Back to EFADO Home"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/90 hover:bg-white text-[#2E1065] shadow-md flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                >
+                  <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                </button>
 
-            <div className="pt-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {/* Glowing EFADO E Emblem */}
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#0E7490] p-[2px] shadow-[0_0_18px_rgba(167,139,250,0.55)] shrink-0">
+                    <div className="w-full h-full rounded-[14px] bg-[#16073B] flex items-center justify-center">
+                      <svg viewBox="0 0 40 40" className="w-7 h-7" aria-hidden="true">
+                        <defs>
+                          <linearGradient id="nexusHeaderEGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stopColor="#67E8F9" />
+                            <stop offset="50%" stopColor="#FFFFFF" />
+                            <stop offset="100%" stopColor="#C084FC" />
+                          </linearGradient>
+                        </defs>
+                        <rect
+                          x="4"
+                          y="4"
+                          width="32"
+                          height="32"
+                          rx="9"
+                          fill="none"
+                          stroke="url(#nexusHeaderEGlow)"
+                          strokeWidth="2.4"
+                          strokeOpacity="0.85"
+                        />
+                        <path
+                          d="M14 11.5H27.5M14 20H25M14 28.5H27.5M14 11.5V28.5"
+                          stroke="url(#nexusHeaderEGlow)"
+                          strokeWidth="3.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white leading-none truncate">
+                      EFADO
+                    </h1>
+                    <p className="text-xs sm:text-sm font-bold text-purple-200 leading-tight mt-0.5 truncate">
+                      Nexus Hub
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Clean OPEN HUB Button with inline circular arrow */}
               <button
+                type="button"
                 onClick={handleOpenMyHub}
-                className={`min-h-[54px] px-8 sm:px-10 py-3.5 rounded-2xl ${NEXUS_BTN_PRIMARY} active:scale-[0.99] text-base sm:text-lg inline-flex items-center justify-center gap-2.5 transition-all`}
+                className="min-h-[42px] sm:min-h-[44px] pl-4 pr-1.5 py-1.5 rounded-full bg-gradient-to-r from-white via-[#F5F3FF] to-[#EDE9FE] hover:brightness-105 text-[#2E1065] font-black text-xs sm:text-sm tracking-wide shadow-[0_6px_18px_rgba(15,23,42,0.28)] inline-flex items-center gap-2 shrink-0 whitespace-nowrap active:scale-[0.98] transition-all cursor-pointer"
               >
-                <span>Open My Hub</span>
-                <ArrowRight className="w-5 h-5" />
+                <span>OPEN HUB</span>
+                <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#6D28D9] to-[#4C1D95] text-white flex items-center justify-center shadow-sm">
+                  <ArrowRight className="w-4 h-4 stroke-[2.6]" />
+                </span>
               </button>
             </div>
+
+            {/* Subtitle Divider Line */}
+            <div className="flex items-center justify-center gap-3 pt-0.5">
+              <span className="h-px w-8 sm:w-14 bg-white/25" />
+              <p className="text-xs sm:text-sm font-semibold text-purple-100/95 tracking-wide whitespace-nowrap">
+                Chat, Gist and Connect
+              </p>
+              <span className="h-px w-8 sm:w-14 bg-white/25" />
+            </div>
+          </div>
+        </header>
+
+        {/* Main White Content Canvas */}
+        <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-8 space-y-6 sm:space-y-8">
+          {/* TOP: 3 LARGE BOLD FULL-WIDTH BUTTONS (One per row, generous spacing) */}
+          <section aria-label="Core EFADO Nexus Actions" className="space-y-3.5 sm:space-y-4">
+            {/* Button 1: My Chats (Vibrant Royal Purple) */}
+            <button
+              type="button"
+              onClick={() => openDedicatedSubpage('connect')}
+              className="group relative w-full rounded-[22px] p-3.5 sm:p-5 bg-gradient-to-r from-[#5B1FD6] via-[#7C3AED] to-[#6D28D9] text-white text-left flex items-center justify-between gap-2.5 sm:gap-5 overflow-hidden shadow-[0_10px_24px_rgba(109,40,217,0.30)] hover:brightness-[1.04] active:scale-[0.99] transition-all cursor-pointer min-h-[100px] sm:min-h-[116px]"
+            >
+              {/* Subtle glowing EFADO E shape on right background */}
+              <svg
+                viewBox="0 0 120 120"
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-28 h-28 sm:w-36 sm:h-36 opacity-[0.14]"
+              >
+                <path
+                  d="M28 24H92M28 60H80M28 96H92M28 24V96"
+                  stroke="#FFFFFF"
+                  strokeWidth="16"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </svg>
+
+              <div className="relative z-10 flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                {/* Large Luminous Glass Orb Icon */}
+                <div className="relative w-13 h-13 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-br from-[#C4B5FD]/55 via-[#8B5CF6]/70 to-[#4C1D95]/85 border border-white/45 shadow-[0_8px_18px_rgba(46,16,101,0.35),inset_0_2px_6px_rgba(255,255,255,0.55)] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white text-[#7C3AED] flex items-center justify-center shadow-sm">
+                    <MessageCircle className="w-4.5 h-4.5 sm:w-6 sm:h-6 fill-[#7C3AED]/15 stroke-[2.3]" />
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
+                    My Chats
+                  </h2>
+                  <p className="text-[11.5px] sm:text-sm text-purple-100 font-medium leading-snug mt-0.5">
+                    Private messages, voice notes and calls
+                  </p>
+                </div>
+              </div>
+
+              {/* Open Hub Pill + Arrow IN FRONT ON SAME BUTTON */}
+              <span className="relative z-10 shrink-0 pl-3 pr-1.5 py-1.5 min-h-[38px] sm:min-h-[42px] rounded-full bg-white text-[#5B21B6] font-extrabold text-[11px] sm:text-sm shadow-md inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
+                <span>Open Hub</span>
+                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#7C3AED] text-white flex items-center justify-center">
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+                </span>
+              </span>
+            </button>
+
+            {/* Button 2: Group Gist (Vibrant Royal Blue) */}
+            <button
+              type="button"
+              onClick={() => openDedicatedSubpage('assembly')}
+              className="group relative w-full rounded-[22px] p-3.5 sm:p-5 bg-gradient-to-r from-[#1D4ED8] via-[#2563EB] to-[#3B82F6] text-white text-left flex items-center justify-between gap-2.5 sm:gap-5 overflow-hidden shadow-[0_10px_24px_rgba(37,99,235,0.28)] hover:brightness-[1.04] active:scale-[0.99] transition-all cursor-pointer min-h-[100px] sm:min-h-[116px]"
+            >
+              <svg
+                viewBox="0 0 120 120"
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-28 h-28 sm:w-36 sm:h-36 opacity-[0.14]"
+              >
+                <path
+                  d="M28 24H92M28 60H80M28 96H92M28 24V96"
+                  stroke="#FFFFFF"
+                  strokeWidth="16"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </svg>
+
+              <div className="relative z-10 flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                <div className="relative w-13 h-13 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-br from-[#93C5FD]/60 via-[#3B82F6]/70 to-[#1E3A8A]/85 border border-white/45 shadow-[0_8px_18px_rgba(30,58,138,0.35),inset_0_2px_6px_rgba(255,255,255,0.55)] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-sm">
+                    <Users className="w-4.5 h-4.5 sm:w-6 sm:h-6 stroke-[2.3]" />
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
+                    Group Gist
+                  </h2>
+                  <p className="text-[11.5px] sm:text-sm text-blue-100 font-medium leading-snug mt-0.5">
+                    Channels, community groups and polls
+                  </p>
+                </div>
+              </div>
+
+              <span className="relative z-10 shrink-0 pl-3 pr-1.5 py-1.5 min-h-[38px] sm:min-h-[42px] rounded-full bg-white text-[#1D4ED8] font-extrabold text-[11px] sm:text-sm shadow-md inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
+                <span>Open Hub</span>
+                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#2563EB] text-white flex items-center justify-center">
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+                </span>
+              </span>
+            </button>
+
+            {/* Button 3: Reels (Vibrant Rose-Magenta) */}
+            <button
+              type="button"
+              onClick={() => openDedicatedSubpage('vibes')}
+              className="group relative w-full rounded-[22px] p-3.5 sm:p-5 bg-gradient-to-r from-[#DB2777] via-[#EC4899] to-[#FB7185] text-white text-left flex items-center justify-between gap-2.5 sm:gap-5 overflow-hidden shadow-[0_10px_24px_rgba(219,39,119,0.28)] hover:brightness-[1.04] active:scale-[0.99] transition-all cursor-pointer min-h-[100px] sm:min-h-[116px]"
+            >
+              <svg
+                viewBox="0 0 120 120"
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-28 h-28 sm:w-36 sm:h-36 opacity-[0.14]"
+              >
+                <path
+                  d="M28 24H92M28 60H80M28 96H92M28 24V96"
+                  stroke="#FFFFFF"
+                  strokeWidth="16"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              </svg>
+
+              <div className="relative z-10 flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                <div className="relative w-13 h-13 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-br from-[#FBCFE8]/65 via-[#F472B6]/70 to-[#9D174D]/85 border border-white/45 shadow-[0_8px_18px_rgba(157,23,77,0.35),inset_0_2px_6px_rgba(255,255,255,0.55)] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-white text-[#DB2777] flex items-center justify-center shadow-sm">
+                    <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 sm:w-6 sm:h-6 fill-current" aria-hidden="true">
+                      <path d="M8.5 6.8v10.4c0 .8.9 1.3 1.6.9l8.4-5.2c.6-.4.6-1.4 0-1.8l-8.4-5.2c-.7-.4-1.6.1-1.6.9z" />
+                    </svg>
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
+                    Reels
+                  </h2>
+                  <p className="text-[11.5px] sm:text-sm text-pink-100 font-medium leading-snug mt-0.5">
+                    Short videos, music and creator rewards
+                  </p>
+                </div>
+              </div>
+
+              <span className="relative z-10 shrink-0 pl-3 pr-1.5 py-1.5 min-h-[38px] sm:min-h-[42px] rounded-full bg-white text-[#BE185D] font-extrabold text-[11px] sm:text-sm shadow-md inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
+                <span>Open Hub</span>
+                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#DB2777] text-white flex items-center justify-center">
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+                </span>
+              </span>
+            </button>
           </section>
 
-          {/* ONLY 3 small pastel cards below button */}
-          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <button
-              onClick={() => openDedicatedSubpage('connect')}
-              className="p-5 rounded-3xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-left flex items-center gap-4 transition-colors min-h-[92px] shadow-[0_4px_10px_rgba(0,0,0,0.08)]"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#0F4C8C] text-white flex items-center justify-center shrink-0">
-                <MessageCircle className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className={`text-base ${NEXUS_HEADING_CLASS}`}>My Chats</h2>
-                <p className="text-sm text-slate-700 font-medium">Private messages, voice notes & calls</p>
-              </div>
-            </button>
+          {/* BELOW: Hub Integrations — 2 Large Bold Buttons Per Row */}
+          <section aria-label="EFADO Hub Integrations" className="space-y-4">
+            <div className="px-0.5">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1044] tracking-tight">
+                Hub Integrations
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5">
+                Tap any EFADO app to open its full workspace.
+              </p>
+              <div className="w-11 h-1 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#9333EA] mt-2" />
+            </div>
 
-            <button
-              onClick={() => openDedicatedSubpage('assembly')}
-              className="p-5 rounded-3xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-left flex items-center gap-4 transition-colors min-h-[92px] shadow-[0_4px_10px_rgba(0,0,0,0.08)]"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#6D28D9] text-white flex items-center justify-center shrink-0">
-                <Users className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className={`text-base ${NEXUS_HEADING_CLASS}`}>Group Gist</h2>
-                <p className="text-sm text-slate-700 font-medium">Channels, community groups & polls</p>
-              </div>
-            </button>
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+              {doorIntegrations.map((app) => (
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={() => openDedicatedSubpage(app.id)}
+                  className={`group w-full rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-4 border text-left flex items-center justify-between gap-2 sm:gap-3.5 shadow-[0_6px_16px_rgba(30,16,68,0.06)] hover:shadow-[0_10px_22px_rgba(109,40,217,0.14)] active:scale-[0.98] transition-all cursor-pointer min-h-[92px] sm:min-h-[108px] ${app.cardClass}`}
+                >
+                  {/* Brand-New Glowing EFADO E Logo */}
+                  <div
+                    className={`relative w-10 h-10 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl overflow-hidden shrink-0 shadow-[0_6px_14px_rgba(15,23,42,0.25)] bg-gradient-to-br ${app.fallbackGradient} flex items-center justify-center`}
+                  >
+                    <img
+                      src={app.logo}
+                      alt={`${app.name} glowing EFADO E logo`}
+                      referrerPolicy="no-referrer"
+                      className={`w-full h-full object-cover ${app.logoScale}`}
+                    />
+                  </div>
 
-            <button
-              onClick={() => openDedicatedSubpage('vibes')}
-              className="p-5 rounded-3xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-left flex items-center gap-4 transition-colors min-h-[92px] shadow-[0_4px_10px_rgba(0,0,0,0.08)]"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-[#BE123C] text-white flex items-center justify-center shrink-0">
-                <Film className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className={`text-base ${NEXUS_HEADING_CLASS}`}>Reels</h2>
-                <p className="text-sm text-slate-700 font-medium">Short videos, music & creator rewards</p>
-              </div>
-            </button>
+                  {/* Title & One-Line Description */}
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-[12px] sm:text-base font-extrabold text-[#1E1044] leading-tight">
+                      {app.name}
+                    </h3>
+                    <p className="text-[10.5px] sm:text-xs text-slate-600 font-medium leading-snug mt-0.5 line-clamp-3">
+                      {app.desc}
+                    </p>
+                  </div>
+
+                  {/* Open Hub Arrow IN FRONT ON SAME BUTTON */}
+                  <span
+                    aria-hidden="true"
+                    className={`w-6 h-6 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform ${app.arrowClass}`}
+                  >
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
+                  </span>
+                </button>
+              ))}
+            </div>
           </section>
         </main>
 

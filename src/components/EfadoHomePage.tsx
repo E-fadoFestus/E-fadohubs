@@ -30,6 +30,11 @@ import {
   CreditCard,
   WifiOff,
   Radio,
+  KeyRound,
+  Bookmark,
+  HelpCircle,
+  Plus,
+  ChevronUp,
 } from 'lucide-react';
 import { db, collection, query, onSnapshot } from '../firebase';
 import { EfadoLogo } from './EfadoLogo';
@@ -43,6 +48,7 @@ import { AdvertCard } from './AdvertCard';
 import { Capacitor } from '@capacitor/core';
 import { HubPwaInstallButton } from './HubPwaInstallButton';
 import { INSTALLABLE_MINI_HUBS } from '../utils/hubPwaInstall';
+import { openSupportHelpForm } from '../utils/helpSupport';
 
 import heroEcosystemImg from '../assets/images/home_hero_ecosystem_1796495229351.jpg';
 import bentoEducationImg from '../assets/images/home_bento_education_1796495229261.jpg';
@@ -348,6 +354,12 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
   const [freshAdverts, setFreshAdverts] = useState<AdListing[]>([]);
   const [heroIndex, setHeroIndex] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState<HubCategoryFilter>('ALL');
+  const [showAllShortcuts, setShowAllShortcuts] = useState(false);
+
+  const handleOpenMyPins = () => {
+    window.history.pushState({}, '', '/my-pins');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -452,51 +464,179 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
                 <p className="text-xs font-semibold text-slate-300">
                   Direct Quick Shortcuts
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
                   <button
                     type="button"
                     onClick={() => onNavigate('EDUCATION')}
-                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-left transition-colors flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
                   >
                     <GraduationCap className="w-4 h-4 text-sky-300 shrink-0" />
-                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
-                      Study &amp; Job CBT
+                    <span className="text-xs font-bold text-white whitespace-nowrap">
+                      My Exams
                     </span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => onNavigate('DIGITAL_SERVICES_HUB', 'vending')}
-                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                    onClick={handleOpenMyPins}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-left transition-colors flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
                   >
-                    <Zap className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
-                      Airtime &amp; Data
+                    <KeyRound className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap">
+                      My PINs
                     </span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => onNavigate('GAMES')}
-                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                    onClick={() => onNavigate('DASHBOARD')}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/35 text-left transition-colors flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
                   >
-                    <Gamepad2 className="w-4 h-4 text-rose-300 shrink-0" />
-                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
-                      Play &amp; Win
+                    <Wallet className="w-4 h-4 text-indigo-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap">
+                      Wallet
                     </span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => onNavigate('ADVERTISING', 'ADVERT')}
-                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-left transition-colors flex items-center gap-2.5 cursor-pointer"
+                    onClick={() => onNavigate('PARTNER_HUB')}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-left transition-colors flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer"
                   >
-                    <Megaphone className="w-4 h-4 text-emerald-300 shrink-0" />
-                    <span className="text-xs font-bold text-white whitespace-nowrap truncate">
-                      Post an Advert
+                    <UserPlus className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="text-xs font-bold text-white whitespace-nowrap">
+                      Refer &amp; Earn
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAllShortcuts((prev) => !prev)}
+                    aria-expanded={showAllShortcuts}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-left transition-colors flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer"
+                  >
+                    {showAllShortcuts ? (
+                      <ChevronUp className="w-4 h-4 text-amber-300 shrink-0" />
+                    ) : (
+                      <Plus className="w-4 h-4 text-amber-300 shrink-0" />
+                    )}
+                    <span className="text-xs font-bold text-white whitespace-nowrap">
+                      {showAllShortcuts ? 'See Less' : 'See All'}
                     </span>
                   </button>
                 </div>
+
+                {showAllShortcuts && (
+                  <div className="rounded-2xl bg-slate-950/70 border border-white/15 divide-y divide-white/10 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('OFFLINE_CONNECT', 'offline')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <Bookmark className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>Bookmarks</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openSupportHelpForm({ hub: 'EFADO Home', subject: 'Other' })}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <HelpCircle className="w-4 h-4 text-cyan-300 shrink-0" />
+                        <span>Support</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('EDUCATION')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <GraduationCap className="w-4 h-4 text-sky-300 shrink-0" />
+                        <span>Study &amp; Job CBT</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('DIGITAL_SERVICES_HUB', 'vending')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>Airtime &amp; Data</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('GAMES')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <Gamepad2 className="w-4 h-4 text-rose-300 shrink-0" />
+                        <span>Play &amp; Win</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('ADVERTISING', 'ADVERT')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <Megaphone className="w-4 h-4 text-emerald-300 shrink-0" />
+                        <span>Post an Advert</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('ZOOM')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <Video className="w-4 h-4 text-violet-300 shrink-0" />
+                        <span>Live Classes</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('GIST')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <MessageSquare className="w-4 h-4 text-indigo-300 shrink-0" />
+                        <span>EFADO Nexus &amp; Chat</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('USER_GUIDE')}
+                      className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 text-xs font-bold text-white">
+                        <Compass className="w-4 h-4 text-teal-300 shrink-0" />
+                        <span>User Guide</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
