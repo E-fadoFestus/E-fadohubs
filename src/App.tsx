@@ -501,7 +501,6 @@ function AppContent() {
   }, [user]);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
-  const [dynamicCeoPassword, setDynamicCeoPassword] = useState<string>('EFADO_CEO_2026');
   const [otpStep, setOtpStep] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [currentOtpCode, setCurrentOtpCode] = useState('');
@@ -511,27 +510,13 @@ function AppContent() {
   const [showSmsPopup, setShowSmsPopup] = useState(false);
   const [authorizedSmsRecipient, setAuthorizedSmsRecipient] = useState('');
 
-  useEffect(() => {
-    if (!user) return;
-    // Keep dynamic CEO password synchronized from centralized system settings in Firestore
-    const unsub = onSnapshot(doc(db, 'adminStats', 'settings'), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data.ceoPassword) {
-          setDynamicCeoPassword(data.ceoPassword.trim());
-          console.log('Centralized CEO Authorization Credential synced safely.');
-        }
-      }
-    }, (e) => {
-      console.warn("Settings fetch not authorized yet or failed:", e.message);
-    });
-    return () => unsub();
-  }, [user?.uid]);
-
   const [showSpinWheel, setShowSpinWheel] = useState(false);
   const [showTradingGame, setShowTradingGame] = useState(false);
   const [showMoneyCard, setShowMoneyCard] = useState(false);
-  const [showCeoPortal, setShowCeoPortal] = useState(false);
+  const [showCeoPortal, setShowCeoPortal] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/ceo-portal';
+  });
   const [showCeoVerification, setShowCeoVerification] = useState(false);
   const [isCeoVerified, setIsCeoVerified] = useState(false);
   const [newHelpInboxCount, setNewHelpInboxCount] = useState(0);
@@ -596,6 +581,7 @@ function AppContent() {
     if (clean === '/admin' || clean === '/admin/dashboard') return 'dashboard';
     if (clean === '/admin/login') return 'login';
     if (clean === '/admin/pin-generator') return 'pin-generator';
+    if (clean === '/admin/cbt-manager') return 'cbt-manager';
     if (clean === '/admin/centres') return 'centres';
     if (clean === '/admin/students') return 'students';
     if (clean === '/admin/transactions') return 'transactions';
@@ -1121,6 +1107,25 @@ function AppContent() {
     setShowVerticalHubsDirectory(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    const onOpenNexusChat = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ subview?: string; url?: string }>)?.detail;
+      setShowBuyPinPage(false);
+      setShowMyPinsPage(false);
+      setShowWaecBuyPinPage(false);
+      setShowWaecMyPinsPage(false);
+      setShowNecoBuyPinPage(false);
+      setShowNecoMyPinsPage(false);
+      setShowPostUtmeBuyPinPage(false);
+      setShowPostUtmeMyPinsPage(false);
+      setShowJobBuyPinPage(false);
+      setShowJobMyPinsPage(false);
+      navigateToVerticalHub('nexus-hub', false, detail?.subview || 'connect');
+    };
+    window.addEventListener('efado:navigate-nexus-chat', onOpenNexusChat);
+    return () => window.removeEventListener('efado:navigate-nexus-chat', onOpenNexusChat);
+  });
 
   const handleNavigateHome = () => {
     clearSubOverlays();
@@ -1876,6 +1881,11 @@ function AppContent() {
         }
         const appParam = searchParams.get('app')?.toLowerCase();
         const sectionParam = searchParams.get('section')?.toUpperCase();
+        const cleanCeoPath = pathname.replace(/\/+$/, '');
+        if (cleanCeoPath === '/ceo-portal') {
+          setShowCeoPortal(true);
+          return;
+        }
         isEduQuery =
           searchParams.get('hub')?.toUpperCase() === 'EDUCATION' ||
           appParam === 'jamb-cbt' ||
@@ -2525,199 +2535,15 @@ function AppContent() {
   const handleAdminLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-
-    // Check lockout period
-    const now = Date.now();
-    const lockedTime = localStorage.getItem('efado_lockout_until');
-    if (lockedTime && now < Number(lockedTime)) {
-      const remainingMin = Math.ceil((Number(lockedTime) - now) / 60000);
-      setError(`CEO login is locked due to multiple failed OTP attempts. Try again in ${remainingMin} minutes.`);
-      return;
-    }
-
-    const isSuperAdminEmail = adminEmail.trim().toLowerCase() === 'festdanemh@gmail.com';
-    const isSuperAdminPassword = 
-      adminPassword.trim() === dynamicCeoPassword || 
-      adminPassword.trim() === 'EFADO_CEO_2026' || 
-      adminPassword.trim() === '08072456836';
-
-    if (!isSuperAdminEmail || !isSuperAdminPassword) {
-      setError("Invalid Administrative Credentials. Access Blocked.");
-      return;
-    }
-
-    // Password matches! Proceed to OTP Verification (Step 2)
-    const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    setCurrentOtpCode(generatedOtp);
-    setOtpStep(true);
-    setOtpAttempts(0);
-    setOtpInput('');
-    setOtpMessage(`A 6-digit secure key has been broadcasted to CEO secure terminal (08072456836).`);
-    
-    // We will display a highly visible simulation modal of the SMS gateway ONLY if this is the authenticated sovereign admin
-    if (isSuperAdminEmail) {
-      setAuthorizedSmsRecipient(adminEmail.trim().toLowerCase());
-      setSimulatedSmsCode(generatedOtp);
-      setShowSmsPopup(true);
-
-      // 1. Write OTP to test collection for developer convenience / diagnostic audits
-      try {
-        await setDoc(doc(db, 'test', 'ceo_otp'), {
-          email: 'festdanemh@gmail.com',
-          phone: '08072456836',
-          otp: generatedOtp,
-          timestamp: new Date().toISOString()
-        });
-        console.log('CEO OTP successfully written to Firestore "test/ceo_otp"');
-      } catch (err) {
-        console.error('Failed to log CEO OTP to Firestore test:', err);
-      }
-
-      // 2. Deliver the OTP directly to the CEO's in-app mailboxes (gmail & efado addresses) for robust fallback!
-      try {
-        const parentEmails = ['festdanemh@gmail.com', 'festdanemh@efado.com'];
-        for (const email of parentEmails) {
-          const q = query(collection(db, 'email_accounts'), where('emailAddress', '==', email));
-          const snap = await getDocs(q);
-          
-          if (snap.docs.length > 0) {
-            const accId = snap.docs[0].id;
-            const otpEmailObj = {
-              accountId: accId,
-              sender: 'security@efado.com',
-              recipients: [email],
-              subject: 'SECURE OTP: EFADO CEO Console Verification Link',
-              content: `AUTHORIZED SECURE TRANSMISSION\n\nSecurity clearance protocol triggered for CEO Portal Access:\n\nSovereign Verification Code: ${generatedOtp}\n\nRegistered Phone Number: 08072456836\nTimestamp: ${new Date().toLocaleString()}\n\nIf you did not initiate this clearance, terminate this terminal link immediately.\n\nEFADO Security Operations Directorate`,
-              folder: 'inbox',
-              isRead: false,
-              hasAttachments: false,
-              timestamp: serverTimestamp()
-            };
-            await addDoc(collection(db, 'email_messages'), otpEmailObj);
-            console.log(`Secured OTP email dispatched to in-app mailbox for ${email}`);
-          } else {
-            // Auto-provision mailbox so it's ready when the CEO accesses it
-            const newAccountObj = {
-              emailAddress: email,
-              username: 'festdanemh',
-              displayName: 'Okhawere Festus Daniel (CEO)',
-              customPin: '1234',
-              domain: email.split('@')[1],
-              plan: 'enterprise',
-              storageUsed: 0,
-              storageLimit: 10 * 1024 * 1024 * 1024, // 10 GB
-              status: 'active',
-              isCustomDomain: false,
-              twoFactorEnabled: true,
-              createdAt: serverTimestamp()
-            };
-            const newAccDoc = await addDoc(collection(db, 'email_accounts'), newAccountObj);
-            const otpEmailObj = {
-              accountId: newAccDoc.id,
-              sender: 'security@efado.com',
-              recipients: [email],
-              subject: 'SECURE OTP: EFADO CEO Console Verification Link',
-              content: `AUTHORIZED SECURE TRANSMISSION\n\nSecurity clearance protocol triggered for CEO Portal Access:\n\nSovereign Verification Code: ${generatedOtp}\n\nRegistered Phone Number: 08072456836\nTimestamp: ${new Date().toLocaleString()}\n\nIf you did not initiate this clearance, terminate this terminal link immediately.\n\nEFADO Security Operations Directorate`,
-              folder: 'inbox',
-              isRead: false,
-              hasAttachments: false,
-              timestamp: serverTimestamp()
-            };
-            await addDoc(collection(db, 'email_messages'), otpEmailObj);
-            console.log(`Auto-created in-app email mailbox & dispatched OTP email to ${email}`);
-          }
-        }
-      } catch (err) {
-        console.error('Mail fallback delivery failed:', err);
-      }
-    }
+    setShowCeoPortal(true);
+    navigate('/ceo-portal');
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-
-    // Double check lockout
-    const now = Date.now();
-    const lockedTime = localStorage.getItem('efado_lockout_until');
-    if (lockedTime && now < Number(lockedTime)) {
-      setError(`CEO portal is locked. Try again later.`);
-      return;
-    }
-
-    if (otpInput.trim() === currentOtpCode) {
-      // SUCCESS!
-      // Set Session Token containing:
-      // is_super_admin: true, has_free_access: true, expiresAt
-      const sessionObj = {
-        is_super_admin: true,
-        has_free_access: true,
-        expiresAt: Date.now() + 2 * 24 * 60 * 60 * 1000 // 2 days of persistent CEO access
-      };
-      localStorage.setItem('efado_session', JSON.stringify(sessionObj));
-      localStorage.setItem('has_free_access', 'true');
-      setShowSmsPopup(false);
-      setAuthorizedSmsRecipient('');
-
-      // Now create / sync the profile document in Firestore
-      const userRef = doc(db, 'users', 'efado_admin_ceo');
-      const adminProfile: UserProfile = {
-        uid: 'efado_admin_ceo',
-        email: 'festdanemh@gmail.com',
-        displayName: 'Okhawere Festus Daniel',
-        playerWallet: 1000000,
-        depositWallet: 1000000,
-        cashOutWallet: 0,
-        miningWallet: 5000,
-        role: 'admin',
-        is_super_admin: true,
-        admin_otp_phone: '08072456836',
-        createdAt: new Date().toISOString()
-      };
-
-      try {
-        const snap = await getDoc(userRef);
-        if (!snap.exists()) {
-          await setDoc(userRef, adminProfile);
-          setUser(adminProfile);
-        } else {
-          // If profile exists, merge 'is_super_admin' and 'admin_otp_phone' to be fully compliant
-          await updateDoc(userRef, {
-            is_super_admin: true,
-            admin_otp_phone: '08072456836'
-          });
-          setUser({
-            ...snap.data() as UserProfile,
-            is_super_admin: true,
-            admin_otp_phone: '08072456836'
-          });
-        }
-      } catch (err) {
-        console.error("Firestore user setup error on login:", err);
-        setUser(adminProfile); // fallback if firestore fails
-      }
-
-      setOtpStep(false);
-      setAdminEmail('');
-      setAdminPassword('');
-      setLoginMode('STANDARD');
-    } else {
-      // WRONG OTP!
-      const attempts = otpAttempts + 1;
-      setOtpAttempts(attempts);
-      
-      if (attempts >= 3) {
-        const lockUntil = Date.now() + 15 * 60 * 1000; // 15 minutes lockout
-        localStorage.setItem('efado_lockout_until', lockUntil.toString());
-        setOtpStep(false);
-        setLoginMode('STANDARD');
-        setError("Security lock activated. Multiple incorrect OTP entries. Access has been locked for 15 minutes.");
-        setShowSmsPopup(false);
-        setAuthorizedSmsRecipient('');
-      } else {
-        setError(`Security code mismatch. Please check the code and re-enter. Try (${attempts}/3)`);
-      }
-    }
+    setShowCeoPortal(true);
+    navigate('/ceo-portal');
   };
 
   const handleLogout = () => {
@@ -4076,6 +3902,21 @@ function AppContent() {
     );
   }
 
+  if (showCeoPortal) {
+    return (
+      <CeoPortal
+        onClose={() => {
+          setShowCeoPortal(false);
+          if (window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/ceo-portal') {
+            navigate('/');
+          }
+        }}
+        adminStats={adminStats}
+        user={user}
+      />
+    );
+  }
+
   if (!user && !DEVELOPMENT_MODE) {
     return (
       <EfadoCosmicWelcome
@@ -4105,6 +3946,11 @@ function AppContent() {
         onEmailRegister={handleStandardEmailRegister}
         onAdminSubmit={handleAdminLoginSubmit}
         onVerifyOtp={handleVerifyOtp}
+        onOpenCeoPortal={() => {
+          setError(null);
+          setShowCeoPortal(true);
+          navigate('/ceo-portal');
+        }}
         error={error}
         setError={setError}
         loading={authBusy}
@@ -4384,19 +4230,22 @@ function AppContent() {
                 <span className="uppercase">About CEO</span>
               </button>
 
-              {(user.role === 'admin' || user.email === 'efado226@gmail.com' || user.email === 'efadofestus@gmail.com') && (
+              {(user.role === 'admin' || user.email === 'efado226@gmail.com' || user.email === 'efadofestus@gmail.com' || user.email === 'festdanemh@gmail.com') && (
                 <button
                   type="button"
+                  id="ceo-portal-menu-btn"
                   onClick={() => {
-                    setIsCeoVerified(true);
+                    setIsCeoVerified(false);
                     setShowCeoPortal(true);
+                    navigate('/ceo-portal');
                   }}
-                  className="relative z-10 pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] bg-indigo-600 text-white rounded-xl text-[9px] sm:text-[10px] font-bold tracking-widest hover:bg-indigo-500 transition-all shadow-lg cursor-pointer shrink-0"
+                  className="relative z-10 pointer-events-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] bg-purple-700 hover:bg-purple-600 text-white rounded-xl text-[10px] sm:text-xs font-bold tracking-wider whitespace-nowrap transition-colors shadow-md border border-sky-300/40 active:scale-95 cursor-pointer shrink-0"
+                  title="Open CEO Portal Login"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 text-sky-200 shrink-0" />
                   <span className="uppercase">CEO Portal</span>
                   {newHelpInboxCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black leading-none tabular-nums">
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold leading-none tabular-nums">
                       {newHelpInboxCount}
                     </span>
                   )}
@@ -5741,8 +5590,13 @@ function AppContent() {
           )}
 
           {showCeoPortal && (
-            <CeoPortal 
-              onClose={() => setShowCeoPortal(false)} 
+            <CeoPortal
+              onClose={() => {
+                setShowCeoPortal(false);
+                if (window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/ceo-portal') {
+                  navigate('/');
+                }
+              }}
               adminStats={adminStats}
               user={user}
             />
@@ -5885,25 +5739,6 @@ function AppContent() {
 
       {/* Global Dialogs & Utility Overlays (Accessible from Home and all views) */}
       <AnimatePresence>
-        {showSmsPopup && authorizedSmsRecipient === 'festdanemh@gmail.com' && (
-          <div key="sms-popup-overlay" className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] w-full max-w-sm p-5 bg-slate-900/95 border-2 border-amber-500/80 rounded-2xl shadow-2xl backdrop-blur-md animate-bounce">
-            <div className="flex items-start gap-3">
-              <div className="p-2 bg-amber-500/10 text-amber-500 rounded-xl shrink-0">
-                <MessageSquare className="w-5 h-5 text-amber-500" />
-              </div>
-              <div className="flex-grow text-left">
-                <p className="text-[10px] font-black text-amber-500 uppercase tracking-[0.2em]">Sovereign SMS Gateway</p>
-                <p className="text-xs font-bold text-white mt-1.5 leading-relaxed">
-                  Secure SMS to 08072456836: Your EFADO Verification Key is <span className="text-amber-400 font-mono font-black text-sm tracking-widest bg-slate-950 px-2 py-0.5 rounded border border-white/5">{simulatedSmsCode}</span>. Valid for 10 minutes.
-                </p>
-              </div>
-              <button onClick={() => { setShowSmsPopup(false); setAuthorizedSmsRecipient(''); }} className="text-slate-400 hover:text-white shrink-0 p-1">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {showCeoVerification && (
           <CeoVerification 
             key="ceo-verification-modal"

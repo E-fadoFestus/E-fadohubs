@@ -52,6 +52,10 @@ import { registerPaymentVoucherRoutes } from './src/lib/payment-voucher-routes';
 import { registerOfflineConnectRoutes } from './src/lib/offline-connect-routes';
 import { registerPaymentEngineRoutes } from './src/lib/payments-engine-routes';
 import { registerGistWorldRoutes } from './src/lib/gist-world-routes';
+import { registerNexusEduConnectRoutes } from './src/lib/nexus-edu-connect-routes';
+import { registerCeoPortalRoutes } from './src/lib/ceo-portal-routes';
+import { registerCbtSyncRoutes, startCbtDailyAutoSyncScheduler } from './src/lib/cbt-sync-routes';
+import { verifyAnyBossAdminRequest } from './src/lib/boss-admin-session-registry';
 import { retryPendingPayments } from './src/lib/central-payment-engine';
 
 async function handleVercelHandler(handler: (req: any, res: any) => Promise<any>, req: express.Request, res: express.Response) {
@@ -518,6 +522,21 @@ registerPaymentEngineRoutes(app);
 // EFADO GIST WORLD GLOBAL HUB ROUTES (Feed, Stories, Groups, Live, Polls, Creators)
 // ============================================================================
 registerGistWorldRoutes(app);
+
+// ============================================================================
+// EFADO EDUCATION TO NEXUS CHAT AUTO-CONNECT & PIN DELIVERY
+// ============================================================================
+registerNexusEduConnectRoutes(app);
+
+// ============================================================================
+// EFADO EXECUTIVE CEO PORTAL AUTH & OPERATIONS API
+// ============================================================================
+registerCeoPortalRoutes(app);
+
+// ============================================================================
+// EFADO CBT AUTO-SYNC ENGINE & QUESTION BANK MANAGER ROUTES
+// ============================================================================
+registerCbtSyncRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {
@@ -1797,18 +1816,51 @@ app.post('/api/chat/translate', async (req, res) => {
 // ============================================================================
 // CEO MONITORING & HIGH-SENSITIVITY HUB TRACKING API
 // ============================================================================
-app.get(['/api/ceo/monitoring', '/api/ceo/telemetry'], (req: any, res: any) => {
+app.get(['/api/ceo/monitoring', '/api/ceo/telemetry'], async (req: any, res: any) => {
+  const boss = await verifyAnyBossAdminRequest(req, false);
+  if (!boss) {
+    return res.status(401).json({ success: false, error: 'Unauthorized: CEO authentication required.' });
+  }
+
+  const startedAt = Date.now();
   const memory = process.memoryUsage();
   const uptimeSeconds = Math.floor(process.uptime());
-  
+
+  const paystackReady = Boolean(process.env.PAYSTACK_SECRET_KEY);
+  const flwReady = Boolean(process.env.FLUTTERWAVE_CLIENT_SECRET);
+  const opayReady = Boolean(process.env.OPAY_SECRET_KEY);
+
+  let counts = { users: 0, withdrawals: 0, transactions: 0, adminLogs: 0 };
+  try {
+    const { collection: colFn, getDocs: getDocsFn, limit: limitFn, query: queryFn } = await import('firebase/firestore/lite');
+    const [uSnap, wSnap, tSnap, lSnap] = await Promise.all([
+      getDocsFn(queryFn(colFn(db, 'users'), limitFn(500))),
+      getDocsFn(queryFn(colFn(db, 'withdrawals'), limitFn(250))),
+      getDocsFn(queryFn(colFn(db, 'transactions'), limitFn(250))),
+      getDocsFn(queryFn(colFn(db, 'admin_logs'), limitFn(100))),
+    ]);
+    counts = {
+      users: uSnap.size,
+      withdrawals: wSnap.size,
+      transactions: tSnap.size,
+      adminLogs: lSnap.size,
+    };
+  } catch {
+    // Non-fatal fallback
+  }
+
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+
   const telemetry = {
     timestamp: Date.now(),
     isoTime: new Date().toISOString(),
+    actor: boss.email,
     uptime: uptimeSeconds,
     uptimeHuman: `${Math.floor(uptimeSeconds / 3600)}h ${Math.floor((uptimeSeconds % 3600) / 60)}m ${uptimeSeconds % 60}s`,
     status: 'ACTIVE_HEALTHY',
-    latencyMs: Math.floor(6 + Math.random() * 12),
+    latencyMs,
     environment: process.env.NODE_ENV || 'production',
+    counts,
     system: {
       platform: process.platform,
       arch: process.arch,
@@ -1820,10 +1872,10 @@ app.get(['/api/ceo/monitoring', '/api/ceo/telemetry'], (req: any, res: any) => {
       }
     },
     gateways: {
-      flutterwave: { status: 'ONLINE', latencyMs: 12, webhook: 'ACTIVE', currencies: ['NGN', 'USD', 'EUR', 'GBP'] },
-      opay: { status: 'ONLINE', latencyMs: 15, webhook: 'ACTIVE', currencies: ['NGN'] },
-      paystack: { status: 'ONLINE', latencyMs: 18, webhook: 'ACTIVE', currencies: ['NGN'] },
-      firebaseStorage: { status: 'ONLINE', resumableUploads: 'ACTIVE', chunking: '1MB_BUFFER_REASSEMBLY', streaming206: 'ENABLED' }
+      flutterwave: { status: flwReady ? 'ONLINE' : 'NOT_CONFIGURED', configured: flwReady, latencyMs, webhook: flwReady ? 'ACTIVE' : 'INACTIVE', currencies: ['NGN', 'USD', 'EUR', 'GBP'] },
+      opay: { status: opayReady ? 'ONLINE' : 'NOT_CONFIGURED', configured: opayReady, latencyMs, webhook: opayReady ? 'ACTIVE' : 'INACTIVE', currencies: ['NGN'] },
+      paystack: { status: paystackReady ? 'ONLINE' : 'NOT_CONFIGURED', configured: paystackReady, latencyMs, currencies: ['NGN'] },
+      firebaseStorage: { status: 'ONLINE', configured: true, resumableUploads: 'ACTIVE', chunking: '1MB_BUFFER_REASSEMBLY', streaming206: 'ENABLED' }
     },
     hubsSummary: {
       totalHubs: 15,
@@ -1847,11 +1899,10 @@ app.get(['/api/ceo/monitoring', '/api/ceo/telemetry'], (req: any, res: any) => {
       ]
     },
     liveFeed: [
-      { id: 'act-1', hub: 'WALLET', type: 'PAYMENT_GATEWAY', message: 'Flutterwave automated settlement gateway connected and active', time: 'Just now', severity: 'info' },
-      { id: 'act-2', hub: 'GAMING', type: 'GAME_SESSION', message: 'Deep Sea Jet Provably Fair server seed verified (SHA-256)', time: '1 min ago', severity: 'success' },
-      { id: 'act-3', hub: 'NEXUS', type: 'MEDIA_STREAM', message: 'Reels Studio resumable upload + HTTP 206 partial streaming operational', time: '2 mins ago', severity: 'success' },
-      { id: 'act-4', hub: 'EDUCATION', type: 'CBT_EXAM', message: 'JAMB CBT simulator questions cache refreshed', time: '4 mins ago', severity: 'info' },
-      { id: 'act-5', hub: 'MARKET', type: 'COMMERCE_ESCROW', message: 'Modern Market vendor escrow ledger synchronised', time: '5 mins ago', severity: 'info' }
+      { id: 'act-1', hub: 'WALLET', type: 'PAYMENT_GATEWAY', message: `Paystack ${paystackReady ? 'Live Connected' : 'Awaiting Key'} • Flutterwave ${flwReady ? 'Live Connected' : 'Awaiting Key'}`, time: 'Live check', severity: paystackReady || flwReady ? 'success' : 'warning' },
+      { id: 'act-2', hub: 'GAMING', type: 'GAME_SESSION', message: 'Deep Sea Jet Provably Fair server seed engine ready (SHA-256)', time: 'Active', severity: 'success' },
+      { id: 'act-3', hub: 'NEXUS', type: 'MEDIA_STREAM', message: 'Reels Studio upload + HTTP 206 partial streaming operational', time: 'Active', severity: 'success' },
+      { id: 'act-4', hub: 'DATABASE', type: 'FIRESTORE_SYNC', message: `Indexed ${counts.users} accounts, ${counts.transactions} transactions, ${counts.withdrawals} payouts`, time: 'Just now', severity: 'info' }
     ]
   };
 
@@ -1861,9 +1912,7 @@ app.get(['/api/ceo/monitoring', '/api/ceo/telemetry'], (req: any, res: any) => {
 app.get(['/api/ceo/ping', '/api/ceo/health'], (req: any, res: any) => {
   return res.json({
     status: 'ONLINE',
-    ceo: 'Okhawere Festus',
-    portal: 'EFADO Master Monitoring Radar',
-    latencyMs: Math.floor(4 + Math.random() * 8),
+    portal: 'EFADO CEO Master Portal',
     timestamp: Date.now()
   });
 });
@@ -2481,6 +2530,9 @@ async function startServer() {
             minRetryIntervalMs: 4 * 60_000,
           }).catch((e) => console.warn('[Auto-Retry Sweeper Warning]:', e?.message || e));
         }, 5 * 60_000);
+
+        // Daily 2:00 AM background check for new JAMB / CBT questions (non-blocking)
+        startCbtDailyAutoSyncScheduler();
       }
     });
 

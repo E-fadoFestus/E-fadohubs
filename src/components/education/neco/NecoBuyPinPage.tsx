@@ -32,6 +32,7 @@ import { ExamPaymentMethodsModule } from '../payments/ExamPaymentMethodsModule';
 import { getOrCreateNecoDeviceId, saveLocalNecoPinActivation } from '../../../utils/necoPinActivation';
 import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
 import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../../hooks/useAutoRetryPendingPayments';
+import { triggerEduChatConnectPopup } from '../../../utils/eduNexusConnectBus';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live bank as JAMB & WAEC)
 
@@ -302,6 +303,14 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
           setPendingRecovery(null);
           clearTrackedPaymentReference(reference);
           saveLocalBuyerTracking(fallbackPhone || buyerPhone, reference, null);
+          triggerEduChatConnectPopup({
+            phone: fallbackPhone || buyerPhone,
+            email: buyerEmail,
+            name: fallbackName || buyerName,
+            pin: String(data.pin),
+            sector: 'NECO',
+            source: 'PAYSTACK_BUY_PIN',
+          });
           return;
         }
 
@@ -321,7 +330,7 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
       }
       void fallbackName;
     },
-    [buyerPhone]
+    [buyerPhone, buyerEmail, buyerName]
   );
 
   const handlePayWithPaystack = async (e: React.FormEvent) => {
@@ -653,6 +662,14 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'NECO',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />
@@ -713,6 +730,14 @@ export const NecoBuyPinPage: React.FC<NecoBuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'NECO',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />

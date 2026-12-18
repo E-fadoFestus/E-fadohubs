@@ -30,9 +30,11 @@ import {
   Ticket,
   Landmark,
   WifiOff,
+  BookOpenCheck,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { AdminOfflineConnectTab } from '../connect/AdminOfflineConnectTab';
+import { AdminCbtManagerTab } from './AdminCbtManagerTab';
 import {
   db,
   auth,
@@ -1534,6 +1536,7 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
   const navItems: { id: AdminControlSection; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'pin-generator', label: 'PIN Manager', icon: <KeyRound className="w-4 h-4" /> },
+    { id: 'cbt-manager', label: 'CBT Manager', icon: <BookOpenCheck className="w-4 h-4" /> },
     { id: 'centres', label: 'Centres', icon: <Building2 className="w-4 h-4" /> },
     { id: 'students', label: 'Students', icon: <Users className="w-4 h-4" /> },
     { id: 'transactions', label: 'Transactions', icon: <TrendingUp className="w-4 h-4" /> },
@@ -1563,6 +1566,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                 <span>
                   {activeSection === 'offline-connect-pins'
                     ? 'EFADO — OFFLINE CONNECT MODE PINs'
+                    : activeSection === 'cbt-manager'
+                    ? 'EFADO — CBT Manager & Auto-Sync'
                     : activeSection === 'pin-generator' && activeSectorMeta
                     ? `EFADO — ${activeSectorMeta.portalTitle}`
                     : 'EFADO CBT — Boss Control'}
@@ -1572,6 +1577,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                 Signed in: {adminSession.adminEmail} •{' '}
                 {activeSection === 'offline-connect-pins'
                   ? 'EFADO Connect Offline Mode (offline_connect_pins)'
+                  : activeSection === 'cbt-manager'
+                  ? 'Question Bank Auto-Sync & Approval (cbt_questions)'
                   : activeSectorMeta
                   ? `${activeSectorMeta.label} (${activeSectorMeta.collection})`
                   : 'All 6 CBT Sectors'}
@@ -1656,6 +1663,22 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
             students={students}
             orders={orders}
             blockedDevices={blockedDevices}
+          />
+        )}
+
+        {/* /admin/cbt-manager */}
+        {activeSection === 'cbt-manager' && (
+          <AdminCbtManagerTab
+            adminToken={adminSession.token}
+            onRequireGoogleSync={() => setNeedsGoogleSync(true)}
+            onToast={(m) => {
+              setAdminToastErr(null);
+              setAdminToast(m);
+            }}
+            onError={(m) => {
+              setAdminToast(null);
+              setAdminToastErr(m);
+            }}
           />
         )}
 

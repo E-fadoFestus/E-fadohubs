@@ -75,6 +75,11 @@ import {
 import { getBackendUrl } from '../../config/backend';
 import { SUPPORT_EMAILS } from '../../constants/businessProfile';
 import { db, doc, getDocFromServer, runTransaction } from '../../firebase';
+import {
+  consumePendingTapActivatePin,
+  resolveFallbackBuyerEmail,
+  triggerEduChatConnectPopup,
+} from '../../utils/eduNexusConnectBus';
 
 export interface SectorSchoolScope {
   id: string;
@@ -621,6 +626,7 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
 
   const [name, setName] = useState(initialName || defaultName);
   const [phone, setPhone] = useState(initialPhone);
+  const [optionalEmail, setOptionalEmail] = useState(() => resolveFallbackBuyerEmail());
   const [pinInput, setPinInput] = useState(initialPin);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -631,9 +637,20 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
     setErrorMsg(null);
     setWelcomeMessage(null);
     setSubmitting(false);
-    if (initialPin) setPinInput(initialPin.toUpperCase());
+    if (initialPin) {
+      setPinInput(initialPin.toUpperCase());
+    } else {
+      const pending = consumePendingTapActivatePin();
+      if (pending?.pin) {
+        setPinInput(pending.pin.toUpperCase());
+        if (!initialName && pending.name) setName(pending.name);
+        if (!initialPhone && pending.phone) setPhone(pending.phone);
+      }
+    }
     if (initialName || defaultName) setName(initialName || defaultName);
     if (initialPhone) setPhone(initialPhone);
+    const fallbackEmail = resolveFallbackBuyerEmail();
+    if (fallbackEmail) setOptionalEmail((prev) => prev || fallbackEmail);
   }, [isOpen, initialPin, initialName, initialPhone, defaultName]);
 
   if (!isOpen) return null;
@@ -789,6 +806,14 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
       setTimeout(() => {
         onActivated(outcome.activation);
         onClose();
+        triggerEduChatConnectPopup({
+          phone: cleanPhone,
+          email: optionalEmail.trim(),
+          name: cleanName,
+          pin: String(outcome.activation.pin || formattedPin),
+          sector: sectorCode,
+          source: 'ACTIVATE_PIN',
+        });
       }, 750);
     } catch (err: any) {
       setErrorMsg(err?.message || 'No internet - connect once to activate');
@@ -871,6 +896,19 @@ export const SharedEnterPinModal: React.FC<SharedEnterPinModalProps> = ({
                 placeholder="e.g. 08072456836"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-[#0A1D4E] focus:outline-none focus:ring-2 focus:ring-[#0A4D2E]"
                 required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                Email (for EFADO Chat — optional)
+              </label>
+              <input
+                type="email"
+                value={optionalEmail}
+                onChange={(e) => setOptionalEmail(e.target.value)}
+                placeholder="e.g. student@email.com"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-[#0A1D4E] focus:outline-none focus:ring-2 focus:ring-[#0A4D2E]"
               />
             </div>
 

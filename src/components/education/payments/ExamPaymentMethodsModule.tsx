@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { auth } from '../../../firebase';
 import { getBackendUrl } from '../../../config/backend';
+import { triggerEduChatConnectPopup } from '../../../utils/eduNexusConnectBus';
 import {
   BANK_TRANSFER_DETAILS,
   EXAM_PAYMENT_LABELS,
@@ -164,6 +165,13 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
       }
 
       setSubmittedTransfer(data.payment as PendingPaymentRecord);
+      triggerEduChatConnectPopup({
+        phone: cleanPhone,
+        email: cleanEmail,
+        name: cleanName,
+        sector: exam,
+        source: 'BANK_TRANSFER',
+      });
     } catch {
       setTransferError('Network error submitting transfer. Check connection and try again.');
     } finally {
@@ -194,6 +202,7 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
           deviceId,
           studentName: buyerName.trim() || 'Student',
           studentPhone: buyerPhone.trim() || '08000000000',
+          studentEmail: buyerEmail.trim(),
           ...(schoolId ? { schoolId, schoolName: schoolName || schoolId.toUpperCase() } : {}),
           ...(subSector ? { subSector } : {}),
         }),
@@ -208,6 +217,14 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
       setVoucherSuccessMsg(`Voucher verified! Opening ${examLabel}...`);
       setTimeout(() => {
         onVoucherUnlocked(data.activation);
+        triggerEduChatConnectPopup({
+          phone: buyerPhone.trim(),
+          email: buyerEmail.trim(),
+          name: buyerName.trim(),
+          pin: String(data.activation?.pin || data.pin || ''),
+          sector: exam,
+          source: 'BUY_VOUCHER',
+        });
       }, 250);
     } catch {
       setVoucherError('Network error verifying voucher. Please check your connection and try again.');
@@ -610,6 +627,19 @@ export const ExamPaymentMethodsModule: React.FC<ExamPaymentMethodsModuleProps> =
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-[#0A1D4E]"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                Email (for EFADO Chat PIN link — optional)
+              </label>
+              <input
+                type="email"
+                value={buyerEmail}
+                onChange={(e) => onBuyerEmailChange(e.target.value)}
+                placeholder="e.g. student@email.com"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-[#0A1D4E]"
+              />
             </div>
 
             <button

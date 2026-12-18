@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import App from '@app-entry';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
+import { EduNexusConnectOverlay } from './components/education/EduNexusConnectOverlay';
 
 const isPlayStoreCbtOnly = import.meta.env.VITE_PLAYSTORE_CBT_ONLY === 'true';
 
@@ -46,5 +47,6 @@ if (isDevContext || isPlayStoreCbtOnly) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <EduNexusConnectOverlay />
   </StrictMode>,
 );

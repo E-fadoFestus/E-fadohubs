@@ -32,6 +32,7 @@ import { ExamPaymentMethodsModule } from '../payments/ExamPaymentMethodsModule';
 import { getOrCreateWaecDeviceId, saveLocalWaecPinActivation } from '../../../utils/waecPinActivation';
 import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
 import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../../hooks/useAutoRetryPendingPayments';
+import { triggerEduChatConnectPopup } from '../../../utils/eduNexusConnectBus';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live bank as JAMB)
 
@@ -288,6 +289,14 @@ export const WaecBuyPinPage: React.FC<WaecBuyPinPageProps> = ({
           setPendingRecovery(null);
           clearTrackedPaymentReference(reference);
           saveLocalBuyerTracking(fallbackPhone || buyerPhone, reference, null);
+          triggerEduChatConnectPopup({
+            phone: fallbackPhone || buyerPhone,
+            email: buyerEmail,
+            name: fallbackName || buyerName,
+            pin: String(data.pin),
+            sector: 'WAEC',
+            source: 'PAYSTACK_BUY_PIN',
+          });
           return;
         }
 
@@ -307,7 +316,7 @@ export const WaecBuyPinPage: React.FC<WaecBuyPinPageProps> = ({
       }
       void fallbackName;
     },
-    [buyerPhone]
+    [buyerPhone, buyerEmail, buyerName]
   );
 
   const handlePayWithPaystack = async (e: React.FormEvent) => {
@@ -639,6 +648,14 @@ export const WaecBuyPinPage: React.FC<WaecBuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'WAEC',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />
@@ -699,6 +716,14 @@ export const WaecBuyPinPage: React.FC<WaecBuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'WAEC',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />

@@ -35,6 +35,7 @@ import {
 } from '../../../utils/jobPinActivation';
 import { ManualVerifyPaymentBar } from '../../payments/ManualVerifyPaymentBar';
 import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../../hooks/useAutoRetryPendingPayments';
+import { triggerEduChatConnectPopup } from '../../../utils/eduNexusConnectBus';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE (Uses same Paystack Live configuration)
 
@@ -288,6 +289,14 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
           setPendingRecovery(null);
           clearTrackedPaymentReference(reference);
           saveLocalBuyerTracking(fallbackPhone || buyerPhone, reference, null);
+          triggerEduChatConnectPopup({
+            phone: fallbackPhone || buyerPhone,
+            email: buyerEmail,
+            name: _fallbackName || buyerName,
+            pin: String(data.pin),
+            sector: 'JOB',
+            source: 'PAYSTACK_BUY_PIN',
+          });
           return;
         }
 
@@ -306,7 +315,7 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
         setErrorMsg('Checking payment... Please wait. Do not pay again.');
       }
     },
-    [buyerPhone]
+    [buyerPhone, buyerEmail, buyerName]
   );
 
   const handlePayWithPaystack = async (e: React.FormEvent) => {
@@ -637,6 +646,14 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'JOB',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />
@@ -697,6 +714,14 @@ export const JobBuyPinPage: React.FC<JobBuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'JOB',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />

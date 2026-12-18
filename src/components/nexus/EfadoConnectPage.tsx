@@ -12,6 +12,7 @@ import {
   FileText,
   Forward,
   Info,
+  KeyRound,
   Languages,
   Lock,
   MapPin,
@@ -57,6 +58,7 @@ import {
 import { OfflinePinGateModal } from '../connect/OfflinePinGateModal';
 import { OfflineConnectWorkspace } from '../connect/OfflineConnectWorkspace';
 import { auth, db, collection, doc, limit, onSnapshot, query, where } from '../../firebase';
+import { getBackendUrl } from '../../config/backend';
 import { UserProfile } from '../../types';
 import { efadoNexusApi, startEfadoWebRtcSession } from '../../services/efadoNexusApi';
 import {
@@ -77,6 +79,12 @@ import {
   PrivateNexusReturnContext,
   readPrivateNexusReturnContext,
 } from '../../utils/nexusReturnFlow';
+import {
+  EDU_NEXUS_CONNECT_EVENT,
+  readStoredEduNexusSession,
+  savePendingTapActivatePin,
+  type EduNexusConnectedSession,
+} from '../../utils/eduNexusConnectBus';
 
 interface EfadoConnectPageProps {
   user: UserProfile;
@@ -218,6 +226,10 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     navigate(targetRoute);
   };
 
+  const [connectedEduChat, setConnectedEduChat] = useState<EduNexusConnectedSession | null>(() =>
+    readStoredEduNexusSession()
+  );
+  const [eduPinMessages, setEduPinMessages] = useState<any[]>([]);
   const [messages, setMessages] = useState<any[]>([]);
   const [olderMessages, setOlderMessages] = useState<any[]>([]);
   const [msgLastDoc, setMsgLastDoc] = useState<any>(null);
@@ -446,6 +458,14 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         rules: d.data().rules || 'Respect everyone in this EFADO group.',
         members: d.data().members || [],
       }));
+      const personalPinRoom = connectedEduChat?.personalRoomId
+        ? [{
+            id: connectedEduChat.personalRoomId,
+            name: 'My EFADO PIN Chat',
+            kind: 'Personal PIN & Support Chat',
+            badge: 'bg-purple-100 text-[#6D28D9]',
+          }]
+        : [];
       const injected = urlRoom.id && !baseRooms.some((d) => d.id === urlRoom.id) && !custom.some((c) => c.id === urlRoom.id)
         ? [{
             id: urlRoom.id,
@@ -456,14 +476,14 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         : [];
       const seen = new Set<string>();
       const merged: any[] = [];
-      for (const r of [...injected, ...DEFAULT_ROOMS, ...custom, ...COMMUNITY_STUDY_ROOMS]) {
+      for (const r of [...personalPinRoom, ...injected, ...DEFAULT_ROOMS, ...custom, ...COMMUNITY_STUDY_ROOMS]) {
         if (!seen.has(r.id)) {
           seen.add(r.id);
           merged.push(r);
         }
       }
       setRooms(merged);
-    });
+    }, () => {});
 
     const unsubCalls = onSnapshot(query(collection(db, 'calls'), limit(30)), (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -522,31 +542,87 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       where('roomId', '==', activeRoomId),
       limit(50)
     );
-    const unsub = onSnapshot(q, (snap) => {
-      const now = Date.now();
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((m: any) => !m.expiresAtMs || m.expiresAtMs > now);
-      list.sort((a: any, b: any) => {
-        const ta = a.timestamp?.seconds || (a.createdAtIso ? Date.parse(a.createdAtIso) / 1000 : 0);
-        const tb = b.timestamp?.seconds || (b.createdAtIso ? Date.parse(b.createdAtIso) / 1000 : 0);
-        return ta - tb;
-      });
-      setMessages(list);
-      setMsgLastDoc(snap.docs[snap.docs.length - 1] || null);
-      setMsgHasMore(snap.docs.length >= 50);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const now = Date.now();
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((m: any) => !m.expiresAtMs || m.expiresAtMs > now);
+        list.sort((a: any, b: any) => {
+          const ta = a.timestamp?.seconds || (a.createdAtIso ? Date.parse(a.createdAtIso) / 1000 : 0);
+          const tb = b.timestamp?.seconds || (b.createdAtIso ? Date.parse(b.createdAtIso) / 1000 : 0);
+          return ta - tb;
+        });
+        setMessages(list);
+        setMsgLastDoc(snap.docs[snap.docs.length - 1] || null);
+        setMsgHasMore(snap.docs.length >= 50);
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
+      },
+      () => {}
+    );
 
-    const unsubChatDoc = onSnapshot(doc(db, 'chats', activeRoomId), (snap) => {
-      setRoomMetaDoc(snap.exists() ? snap.data() : null);
-    });
+    const unsubChatDoc = onSnapshot(
+      doc(db, 'chats', activeRoomId),
+      (snap) => {
+        setRoomMetaDoc(snap.exists() ? snap.data() : null);
+      },
+      () => {}
+    );
 
     return () => {
       unsub();
       unsubChatDoc();
     };
   }, [activeRoomId]);
+
+  useEffect(() => {
+    const syncStored = () => {
+      setConnectedEduChat(readStoredEduNexusSession());
+    };
+    window.addEventListener(EDU_NEXUS_CONNECT_EVENT, syncStored);
+    window.addEventListener('focus', syncStored);
+    return () => {
+      window.removeEventListener(EDU_NEXUS_CONNECT_EVENT, syncStored);
+      window.removeEventListener('focus', syncStored);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadEduPinMessages = async () => {
+      const stored = readStoredEduNexusSession();
+      const token = stored?.sessionToken || '';
+      if (!token && !auth.currentUser) {
+        if (!cancelled) setEduPinMessages([]);
+        return;
+      }
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers['x-nexus-connect-token'] = token;
+        if (auth.currentUser) {
+          const idToken = await auth.currentUser.getIdToken().catch(() => '');
+          if (idToken) headers.Authorization = `Bearer ${idToken}`;
+        }
+        const qs = new URLSearchParams({ roomId: activeRoomId });
+        if (token) qs.set('token', token);
+        const resp = await fetch(getBackendUrl(`/api/nexus/pin-chat-messages?${qs.toString()}`), {
+          headers,
+        });
+        const data = await resp.json().catch(() => null);
+        if (!cancelled && resp.ok && data?.ok && Array.isArray(data.messages)) {
+          setEduPinMessages(data.messages);
+        }
+      } catch {
+        // Non-fatal
+      }
+    };
+
+    void loadEduPinMessages();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRoomId, user?.uid, connectedEduChat?.sessionToken]);
 
   useEffect(() => {
     if (!isRecording) {
@@ -580,15 +656,27 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const combinedMessages = useMemo(() => {
     const seen = new Set<string>();
     const out: any[] = [];
-    for (const m of [...olderMessages, ...messages]) {
+    const pinItems = eduPinMessages.filter(
+      (m: any) => m.roomId === activeRoomId || activeRoomId === connectedEduChat?.personalRoomId
+    );
+    for (const m of [...olderMessages, ...messages, ...pinItems]) {
       if (Array.isArray(m.deletedFor) && m.deletedFor.includes(user.uid)) continue;
       if (!seen.has(m.id)) {
         seen.add(m.id);
         out.push(m);
       }
     }
+    out.sort((a: any, b: any) => {
+      const ta = a.timestamp?.seconds
+        ? a.timestamp.seconds * 1000
+        : Number(a.createdAtMs || (a.createdAtIso ? Date.parse(a.createdAtIso) : 0));
+      const tb = b.timestamp?.seconds
+        ? b.timestamp.seconds * 1000
+        : Number(b.createdAtMs || (b.createdAtIso ? Date.parse(b.createdAtIso) : 0));
+      return ta - tb;
+    });
     return out;
-  }, [olderMessages, messages, user.uid]);
+  }, [olderMessages, messages, eduPinMessages, activeRoomId, connectedEduChat?.personalRoomId, user.uid]);
 
   const visibleMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1324,7 +1412,9 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             <aside className="lg:col-span-4 space-y-2 p-4 rounded-3xl bg-slate-50 border border-slate-200">
               <div className="flex items-center justify-between gap-2 px-1 mb-1">
                 <h2 className={`text-sm ${NEXUS_HEADING_CLASS}`}>Chats & Groups</h2>
-                <span className="text-[11px] font-bold text-[#1E7A46]">☁️ Cloud Synced</span>
+                <span className="text-[11px] font-bold text-[#1E7A46]">
+                  {connectedEduChat ? `✅ ${connectedEduChat.phoneMasked}` : '☁️ Cloud Synced'}
+                </span>
               </div>
               <div className="flex gap-1.5 pb-1">
                 {(['ALL', 'ARCHIVED', 'STARRED'] as const).map((f) => (
@@ -1620,6 +1710,48 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                 <FileText className="w-3.5 h-3.5" />
                                 <span>Download {m.fileName || 'File'}</span>
                               </a>
+                            )}
+
+                            {(m.msgType === 'cbt_pin' || String(m.content || '').includes('Your EFADO CBT PIN is:')) && (
+                              <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-50 to-emerald-50 border-2 border-[#6D28D9]/30 text-[#0A1D4E] space-y-2 mt-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#6D28D9] uppercase tracking-wider">
+                                    <KeyRound className="w-3.5 h-3.5" />
+                                    {m.sectorLabel || m.sector || 'CBT'} Access PIN
+                                  </span>
+                                  {m.pinCode && (
+                                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded-lg bg-white border border-purple-200">
+                                      {m.pinCode}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const matchedPin =
+                                      String(m.pinCode || '').trim() ||
+                                      String(m.content || '').match(/is:\s*([A-Z0-9-]{6,})/i)?.[1] ||
+                                      '';
+                                    if (matchedPin) {
+                                      navigator.clipboard?.writeText(matchedPin).catch(() => {});
+                                      savePendingTapActivatePin({
+                                        pin: matchedPin,
+                                        sector: m.sector || 'JAMB',
+                                      });
+                                    }
+                                    setFeedback(
+                                      matchedPin
+                                        ? `PIN ${matchedPin} copied! Opening Education Hub to activate...`
+                                        : 'Opening Education Hub to activate...'
+                                    );
+                                    navigate('/hub/education');
+                                  }}
+                                  className="w-full py-2.5 px-3 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-black shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5 text-[#FDE047]" />
+                                  <span>Tap to Activate</span>
+                                </button>
+                              </div>
                             )}
 
                             {/* Reactions Summary */}

@@ -2650,6 +2650,109 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /edu_nexus_chat_accounts/{phoneHash} {
+      allow list: if isAdmin();
+      allow get: if isValidPhoneHashId(phoneHash);
+      allow create, update: if isValidPhoneHashId(phoneHash)
+        && request.resource.data.keys().hasAll(['id', 'phoneHash', 'phoneMasked', 'displayName', 'personalRoomId', 'joinedGroups', 'updatedAtIso'])
+        && request.resource.data.id == phoneHash
+        && request.resource.data.phoneHash == phoneHash
+        && !('email' in request.resource.data)
+        && !('phone' in request.resource.data)
+        && !('rawPhone' in request.resource.data)
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 120
+        && request.resource.data.personalRoomId is string
+        && request.resource.data.personalRoomId.size() <= 64
+        && request.resource.data.joinedGroups is list
+        && request.resource.data.joinedGroups.size() <= 20
+        && (!('pinMessageIds' in request.resource.data) || (request.resource.data.pinMessageIds is list && request.resource.data.pinMessageIds.size() <= 40))
+        && request.resource.data.updatedAtIso is string
+        && request.resource.data.updatedAtIso.size() <= 64;
+      allow delete: if isAdmin();
+    }
+
+    match /edu_nexus_pin_messages/{msgId} {
+      allow list: if isAdmin();
+      allow get: if msgId is string && msgId.matches('^pinmsg_[a-f0-9]{16,40}$');
+      allow create, update: if msgId is string
+        && msgId.matches('^pinmsg_[a-f0-9]{16,40}$')
+        && request.resource.data.keys().hasAll(['id', 'phoneHash', 'roomId', 'sector', 'pinCode', 'senderId', 'senderName', 'content', 'msgType', 'createdAtIso'])
+        && request.resource.data.id == msgId
+        && isValidPhoneHashId(request.resource.data.phoneHash)
+        && !('email' in request.resource.data)
+        && !('phone' in request.resource.data)
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 500
+        && request.resource.data.pinCode is string
+        && request.resource.data.pinCode.size() >= 4
+        && request.resource.data.pinCode.size() <= 64;
+      allow delete: if isAdmin();
+    }
+
+    match /cbt_questions/{institution} {
+      allow read: if institution in ['JAMB', 'WAEC', 'NECO', 'POST_UTME', 'JOB'];
+      allow create, update: if isAdmin()
+        && institution in ['JAMB', 'WAEC', 'NECO', 'POST_UTME', 'JOB']
+        && request.resource.data.keys().hasAll(['institution', 'publishedYears', 'latestYear', 'updatedAt'])
+        && request.resource.data.institution == institution
+        && request.resource.data.publishedYears is list
+        && request.resource.data.publishedYears.size() <= 40
+        && request.resource.data.latestYear is string
+        && request.resource.data.latestYear.matches('^(19[7-9][0-9]|20[0-9]{2})$')
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() <= 64;
+      allow delete: if isAdmin();
+
+      match /{year}/{subjectId} {
+        allow read: if institution in ['JAMB', 'WAEC', 'NECO', 'POST_UTME', 'JOB']
+          && year.matches('^(19[7-9][0-9]|20[0-9]{2})$')
+          && subjectId.matches('^[a-z0-9_\\-]{2,64}$');
+        allow create, update: if isAdmin()
+          && institution in ['JAMB', 'WAEC', 'NECO', 'POST_UTME', 'JOB']
+          && year.matches('^(19[7-9][0-9]|20[0-9]{2})$')
+          && subjectId.matches('^[a-z0-9_\\-]{2,64}$')
+          && request.resource.data.keys().hasAll(['institution', 'year', 'subjectId', 'subjectName', 'count', 'questions', 'updatedAt'])
+          && request.resource.data.institution == institution
+          && request.resource.data.year == year
+          && request.resource.data.subjectId == subjectId
+          && request.resource.data.subjectName is string
+          && request.resource.data.subjectName.size() <= 120
+          && request.resource.data.count is number
+          && request.resource.data.questions is list
+          && request.resource.data.questions.size() <= 1000
+          && request.resource.data.updatedAt is string
+          && request.resource.data.updatedAt.size() <= 64;
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /cbt_staging_batches/{batchId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && batchId.matches('^cbtbatch_[a-zA-Z0-9_\\-]{4,64}$');
+    }
+
+    match /cbt_admin_notifications/{notifId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && notifId.matches('^cbtnotif_[a-zA-Z0-9_\\-]{4,64}$')
+        && request.resource.data.keys().hasAll(['id', 'batchId', 'institution', 'year', 'message', 'status', 'createdAt']);
+    }
+
+    match /cbt_sync_logs/{logId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && logId.matches('^cbtlog_[a-zA-Z0-9_\\-]{4,64}$')
+        && request.resource.data.keys().hasAll(['id', 'dateIso', 'bankName', 'institution', 'year', 'questionsFound', 'questionsAdded', 'trigger', 'status']);
+    }
+
+    match /cbt_bank_settings/{settingId} {
+      allow read, write: if isAdmin()
+        && settingId.matches('^[a-zA-Z0-9_\\-]{2,64}$');
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;

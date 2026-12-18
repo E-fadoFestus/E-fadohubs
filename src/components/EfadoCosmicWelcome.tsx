@@ -31,6 +31,7 @@ interface EfadoCosmicWelcomeProps {
   onEmailRegister: (e: React.FormEvent) => Promise<void>;
   onAdminSubmit: (e: React.FormEvent) => Promise<void>;
   onVerifyOtp: (e: React.FormEvent) => Promise<void>;
+  onOpenCeoPortal?: () => void;
 
   // States & inputs
   error: string | null;
@@ -195,6 +196,7 @@ export const EfadoCosmicWelcome: React.FC<EfadoCosmicWelcomeProps> = ({
   onEmailRegister,
   onAdminSubmit,
   onVerifyOtp,
+  onOpenCeoPortal,
   error,
   setError,
   loading,
@@ -527,10 +529,14 @@ export const EfadoCosmicWelcome: React.FC<EfadoCosmicWelcomeProps> = ({
             type="button"
             id="ceo-terminal-link"
             onClick={() => {
-              setShowAdminModal(true);
               setError(null);
+              if (onOpenCeoPortal) {
+                onOpenCeoPortal();
+              } else {
+                setShowAdminModal(true);
+              }
             }}
-            className="hover:text-amber-300 transition-colors flex items-center gap-1.5 py-1 px-2.5 rounded-lg hover:bg-white/5 cursor-pointer"
+            className="hover:text-sky-300 transition-colors flex items-center gap-1.5 py-1.5 px-3 rounded-lg bg-purple-700/20 border border-purple-500/30 hover:bg-purple-700/40 text-sky-200 cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>CEO Terminal</span>

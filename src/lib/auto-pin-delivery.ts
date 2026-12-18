@@ -1,6 +1,7 @@
 import { getServerTimestamp } from './server-firestore.js';
 import { normalizeNigerianPhoneDigits } from '../constants/jambPinConfig.js';
 import { EXAM_PAYMENT_LABELS, BANK_TRANSFER_DETAILS, type ExamPaymentType } from '../constants/paymentVoucherConfig.js';
+import { normalizeNexusPhoneKey, sendPinToNexusChat } from './nexus-edu-connect-routes.js';
 
 export interface AutoPinDeliveryParams {
   sectorLabel: string;
@@ -211,6 +212,29 @@ export async function sendAutoPinNotifications(
       createdAt: nowIso,
     });
     channels.push('in_app');
+  } catch {
+    // Non-fatal
+  }
+
+  // 3B. Automatically deliver CBT PIN into EFADO Nexus Hub Chat (non-blocking additive hook)
+  try {
+    const rawBuyerPhone = String(params.buyerPhone || '').trim();
+    if (
+      !params.sectorLabel.toLowerCase().includes('offline connect') &&
+      rawBuyerPhone &&
+      !rawBuyerPhone.includes('*') &&
+      normalizeNexusPhoneKey(rawBuyerPhone)
+    ) {
+      await sendPinToNexusChat(db, {
+        phone: rawBuyerPhone,
+        email: params.buyerEmail,
+        name: params.buyerName,
+        sector: params.exam || params.sectorLabel,
+        pin: params.pin,
+        uid: params.userUid || null,
+        source: `AUTO_PIN_${params.provider}`,
+      }).catch(() => {});
+    }
   } catch {
     // Non-fatal
   }

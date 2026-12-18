@@ -10,6 +10,11 @@ import {
 } from './wallet-security.js';
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
 import { sendAutoPinNotifications } from './auto-pin-delivery.js';
+import {
+  connectEducationUserToNexusChat,
+  normalizeNexusPhoneKey,
+  sendPinToNexusChat,
+} from './nexus-edu-connect-routes.js';
 import { toCanonicalCbtSector } from './cbt-sector-pin-helper.js';
 import { centralPaymentAndAccessEngine } from './central-payment-engine.js';
 import {
@@ -376,6 +381,23 @@ async function deliverPinToNexusAndEmail(
     }
   }
 
+  if (payment.studentPhone && !payment.studentPhone.includes('*') && normalizeNexusPhoneKey(payment.studentPhone)) {
+    try {
+      await sendPinToNexusChat(db, {
+        phone: payment.studentPhone,
+        email: payment.studentEmail || '',
+        name: payment.studentName,
+        sector: payment.exam,
+        pin,
+        uid: payment.studentUid || null,
+        source: 'BANK_TRANSFER_APPROVAL',
+      });
+      nexusDelivered = true;
+    } catch {
+      // Non-fatal
+    }
+  }
+
   // 2. Deliver to EFADO in-app mailbox if student has an email_accounts record
   if (payment.studentUid || payment.studentEmail) {
     try {
@@ -539,6 +561,17 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
       };
 
       await db.collection('pending_payments').doc(paymentId).set(record);
+
+      if (normalizeNexusPhoneKey(studentPhone)) {
+        await connectEducationUserToNexusChat(db, {
+          phone: studentPhone,
+          email: studentEmail,
+          name: studentName,
+          sector: exam,
+          uid: verifiedUser?.uid || null,
+          source: 'BANK_TRANSFER_SUBMIT',
+        }).catch(() => {});
+      }
 
       return res.json({
         ok: true,
@@ -776,6 +809,7 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
     const voucherCode = normalizeVoucherCode(String(req.body?.voucherCode || req.body?.code || ''));
     const studentName = String(req.body?.name || req.body?.studentName || 'EFADO Student').trim().slice(0, 120) || 'EFADO Student';
     const phoneRaw = String(req.body?.phone || req.body?.studentPhone || '').trim().slice(0, 40) || '08000000000';
+    const studentEmail = String(req.body?.email || req.body?.studentEmail || '').trim().toLowerCase().slice(0, 160);
     const deviceId = sanitizeDeviceId(req.body?.deviceId);
     const schoolId = String(req.body?.schoolId || '')
       .trim()
@@ -1044,6 +1078,22 @@ export function registerPaymentVoucherRoutes(app: express.Application): void {
         });
       } catch (claimErr: any) {
         console.warn('[Voucher Auto-Activate Notice]', claimErr?.message || claimErr);
+      }
+
+      if (
+        phoneRaw &&
+        !phoneRaw.includes('*') &&
+        phoneRaw !== '08000000000' &&
+        normalizeNexusPhoneKey(phoneRaw)
+      ) {
+        await sendPinToNexusChat(db, {
+          phone: phoneRaw,
+          email: studentEmail,
+          name: studentName,
+          sector: exam,
+          pin: stepA.pin,
+          source: 'VOUCHER_REDEEM',
+        }).catch(() => {});
       }
 
       return res.json({

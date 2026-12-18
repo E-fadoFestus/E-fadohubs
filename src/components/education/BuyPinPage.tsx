@@ -32,6 +32,7 @@ import { ExamPaymentMethodsModule } from './payments/ExamPaymentMethodsModule';
 import { getOrCreateDeviceId, saveLocalPinActivation } from '../../utils/jambPinActivation';
 import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
 import { trackPendingPaymentReference, clearTrackedPaymentReference } from '../../hooks/useAutoRetryPendingPayments';
+import { triggerEduChatConnectPopup } from '../../utils/eduNexusConnectBus';
 
 // LIVE PAYSTACK - DO NOT SWITCH TO TEST MODE
 
@@ -274,6 +275,14 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
           setPendingRecovery(null);
           clearTrackedPaymentReference(reference);
           saveLocalBuyerTracking(fallbackPhone || buyerPhone, reference, null);
+          triggerEduChatConnectPopup({
+            phone: fallbackPhone || buyerPhone,
+            email: buyerEmail,
+            name: fallbackName || buyerName,
+            pin: String(data.pin),
+            sector: 'JAMB',
+            source: 'PAYSTACK_BUY_PIN',
+          });
           return;
         }
 
@@ -293,7 +302,7 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
       }
       void fallbackName;
     },
-    [buyerPhone]
+    [buyerPhone, buyerEmail, buyerName]
   );
 
   const handlePayWithPaystack = async (e: React.FormEvent) => {
@@ -631,6 +640,14 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'JAMB',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />
@@ -693,6 +710,14 @@ export const BuyPinPage: React.FC<BuyPinPageProps> = ({
                     setPendingRecovery(null);
                     saveLocalBuyerTracking(buyerPhone, verifiedRef, null);
                     setViewState('success');
+                    triggerEduChatConnectPopup({
+                      phone: buyerPhone,
+                      email: buyerEmail,
+                      name: buyerName,
+                      pin: String(res.pin),
+                      sector: 'JAMB',
+                      source: 'MANUAL_VERIFY_BUY_PIN',
+                    });
                   }
                 }}
               />

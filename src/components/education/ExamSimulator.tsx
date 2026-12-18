@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { InternalScrollController } from './InternalScrollController';
 import { 
   Trophy, 
@@ -100,6 +100,14 @@ import {
   getDemoRemainingCount,
   incrementDemoUsedCount,
 } from '../../utils/jambPinActivation';
+import { getBackendUrl } from '../../config/backend';
+import {
+  CBT_ARCHIVE_YEARS,
+  CBT_BASELINE_YEARS,
+  YEAR_2027_PRACTICE_LABEL,
+  isRecentlyUpdatedTimestamp,
+  type CbtSubjectPackMeta,
+} from '../../constants/cbtManagerConfig';
 
 // --- Types ---
 interface UserAnswers {
@@ -232,6 +240,12 @@ export const ExamSimulator: React.FC<{
   const { selectedCurrency } = useCurrency();
   const isOnline = useOnlineStatus();
   const [subjectsPool, setSubjectsPool] = useState<Subject[]>(currentExamConfig.subjects);
+  const [availableYears, setAvailableYears] = useState<string[]>([...CBT_BASELINE_YEARS]);
+  const [latestApprovedYear, setLatestApprovedYear] = useState<string>('2026');
+  const [selectedCbtYear, setSelectedCbtYear] = useState<string>('2026');
+  const [showOlderYearsArchive, setShowOlderYearsArchive] = useState<boolean>(false);
+  const [subjectMetaByYear, setSubjectMetaByYear] = useState<Record<string, Record<string, CbtSubjectPackMeta>>>({});
+  const [yearSyncedQuestions, setYearSyncedQuestions] = useState<Record<string, Question[]>>({});
 
   useEffect(() => {
     let active = true;
@@ -248,6 +262,173 @@ export const ExamSimulator: React.FC<{
       active = false;
     };
   }, [currentExamConfig.subjects, examType]);
+
+  // Load approved dynamic CBT years & latest subject update badges (non-blocking)
+  useEffect(() => {
+    let active = true;
+    const cacheKey = `efado_cbt_years_idx_${examType}`;
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.publishedYears) && parsed.publishedYears.length > 0) {
+          setAvailableYears(parsed.publishedYears);
+          const latest = String(parsed.latestYear || parsed.publishedYears[parsed.publishedYears.length - 1] || '2026');
+          setLatestApprovedYear(latest);
+          setSelectedCbtYear(latest);
+          if (parsed.subjectsByYear) setSubjectMetaByYear(parsed.subjectsByYear);
+        }
+      }
+    } catch {}
+
+    (async () => {
+      try {
+        const resp = await fetch(getBackendUrl(`/api/cbt/published-years?institution=${encodeURIComponent(examType)}`));
+        if (resp.ok) {
+          const json = await resp.json();
+          if (active && json?.success && Array.isArray(json.publishedYears)) {
+            const yearsList = Array.from(new Set<string>([...CBT_BASELINE_YEARS, ...json.publishedYears])).sort();
+            const latest = String(json.latestYear || yearsList[yearsList.length - 1] || '2026');
+            setAvailableYears(yearsList);
+            setLatestApprovedYear(latest);
+            setSelectedCbtYear(latest);
+            setSubjectMetaByYear(json.subjectsByYear || {});
+            try {
+              localStorage.setItem(cacheKey, JSON.stringify({
+                publishedYears: yearsList,
+                latestYear: latest,
+                subjectsByYear: json.subjectsByYear || {},
+              }));
+            } catch {}
+            return;
+          }
+        }
+      } catch {
+        // Fallback to Firestore cbt_questions/{examType} when backend unreachable
+      }
+
+      try {
+        const snap = await getDoc(doc(db, 'cbt_questions', examType));
+        if (active && snap.exists()) {
+          const d = snap.data() as any;
+          if (Array.isArray(d?.publishedYears)) {
+            const yearsList = Array.from(new Set<string>([...CBT_BASELINE_YEARS, ...d.publishedYears])).sort();
+            const latest = String(d.latestYear || yearsList[yearsList.length - 1] || '2026');
+            setAvailableYears(yearsList);
+            setLatestApprovedYear(latest);
+            setSelectedCbtYear(latest);
+            setSubjectMetaByYear(d.subjectsByYear || {});
+          }
+        }
+      } catch {}
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [examType]);
+
+  // Load approved questions for the selected year (when published packs exist)
+  useEffect(() => {
+    let active = true;
+    const yearPackCacheKey = `efado_cbt_year_packs_${examType}_${selectedCbtYear}`;
+    try {
+      const raw = localStorage.getItem(yearPackCacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setYearSyncedQuestions(parsed);
+        } else {
+          setYearSyncedQuestions({});
+        }
+      } else {
+        setYearSyncedQuestions({});
+      }
+    } catch {
+      setYearSyncedQuestions({});
+    }
+
+    (async () => {
+      const nextBySubj: Record<string, Question[]> = {};
+      try {
+        const resp = await fetch(
+          getBackendUrl(`/api/cbt/questions?institution=${encodeURIComponent(examType)}&year=${encodeURIComponent(selectedCbtYear)}`)
+        );
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json?.success && json.subjects && typeof json.subjects === 'object') {
+            for (const [subjId, pack] of Object.entries<any>(json.subjects)) {
+              if (Array.isArray(pack?.questions) && pack.questions.length > 0) {
+                nextBySubj[subjId] = pack.questions.map((q: any, idx: number) => ({
+                  id: Number(q.id || Date.now() + idx),
+                  text: String(q.text || ''),
+                  options: Array.isArray(q.options) ? q.options : ['', '', '', ''],
+                  correctAnswer: Number(q.correctAnswer ?? 0),
+                  explanation: String(q.explanation || ''),
+                  topic: q.topic ? String(q.topic) : `${selectedCbtYear} Question Bank`,
+                }));
+              }
+            }
+          }
+        }
+      } catch {}
+
+      if (Object.keys(nextBySubj).length === 0) {
+        try {
+          const colSnap = await getDocs(collection(db, 'cbt_questions', examType, selectedCbtYear));
+          colSnap.docs.forEach((docSnap) => {
+            const d = docSnap.data() as any;
+            if (Array.isArray(d?.questions) && d.questions.length > 0) {
+              nextBySubj[docSnap.id] = d.questions.map((q: any, idx: number) => ({
+                id: Number(q.id || Date.now() + idx),
+                text: String(q.text || ''),
+                options: Array.isArray(q.options) ? q.options : ['', '', '', ''],
+                correctAnswer: Number(q.correctAnswer ?? 0),
+                explanation: String(q.explanation || ''),
+                topic: q.topic ? String(q.topic) : `${selectedCbtYear} Question Bank`,
+              }));
+            }
+          });
+        } catch {}
+      }
+
+      if (active && Object.keys(nextBySubj).length > 0) {
+        setYearSyncedQuestions(nextBySubj);
+        try {
+          localStorage.setItem(yearPackCacheKey, JSON.stringify(nextBySubj));
+        } catch {}
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [examType, selectedCbtYear]);
+
+  const effectiveSubjectsPool = useMemo<Subject[]>(() => {
+    const keys = Object.keys(yearSyncedQuestions);
+    if (keys.length === 0) return subjectsPool;
+    return subjectsPool.map((subj) => {
+      const synced = yearSyncedQuestions[subj.id];
+      if (!synced || synced.length === 0) return subj;
+      // Put approved year-synced questions first while keeping existing question bank intact
+      const seenTexts = new Set(synced.map((q) => q.text.trim().toLowerCase()));
+      const olderRemaining = subj.questions.filter(
+        (q) => !seenTexts.has(q.text.trim().toLowerCase())
+      );
+      return {
+        ...subj,
+        questions: [...synced, ...olderRemaining],
+      };
+    });
+  }, [subjectsPool, yearSyncedQuestions]);
+
+  const activeYearSubjectMeta = subjectMetaByYear[selectedCbtYear] || {};
+  const hasAnyUpdatedNowSubject = useMemo(() => {
+    return Object.values(activeYearSubjectMeta).some((meta) =>
+      isRecentlyUpdatedTimestamp(meta?.updatedAtMs)
+    );
+  }, [activeYearSubjectMeta]);
   const activeCurrencyCode = JAMB_CURRENCY_RATES[selectedCurrency.code] ? selectedCurrency.code : 'NGN';
   const curMeta = JAMB_CURRENCY_RATES[activeCurrencyCode];
   const masterPriceNum =
@@ -614,8 +795,8 @@ export const ExamSimulator: React.FC<{
     }
 
     const pickedSubjects = runNovelOnly
-      ? subjectsPool.filter((s) => s.id === 'english')
-      : subjectsPool.filter((s) => selectedSubjectIds.includes(s.id));
+      ? effectiveSubjectsPool.filter((s) => s.id === 'english')
+      : effectiveSubjectsPool.filter((s) => selectedSubjectIds.includes(s.id));
     const demoCapTotal = !latestPin.isActive && mode === 'practice' ? latestDemoRemaining : null;
 
     const subjects = pickedSubjects.map((s, idx) => {
@@ -1040,13 +1221,94 @@ export const ExamSimulator: React.FC<{
 
         {/* Main Content: Choose Your Mode (Picture 2 Right Screen) */}
         <main className="relative z-10 flex-1 w-full max-w-md mx-auto px-5 pt-3 pb-10 flex flex-col justify-center">
-          <div className="text-center mb-6 space-y-1.5">
+          <div className="text-center mb-4 space-y-1.5">
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#0A1D4E]">
               Choose Your Mode
             </h1>
             <p className="text-sm sm:text-base font-medium text-slate-600">
               {isOnline ? 'Pick how you want to practice' : 'You are OFFLINE - Practice Mode (4,800 Questions Ready)'}
             </p>
+          </div>
+
+          {/* CBT Exam Year Selector: Core Bank (2016-2026 + 2027 LATEST) + Hidden Archive Bank (1978-2015) */}
+          <div className="mb-4 rounded-2xl bg-white/95 border border-sky-200 px-3.5 py-3 shadow-sm space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#0A1D4E] flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#0A49C6]" />
+                <span>Exam Year</span>
+              </span>
+              {hasAnyUpdatedNowSubject && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black">
+                  {selectedCbtYear} — Updated Just Now
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {availableYears.map((yr) => {
+                const isSelected = selectedCbtYear === yr;
+                const isLatestNew = yr === latestApprovedYear && Number(yr) >= 2027;
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setSelectedCbtYear(yr)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0A1D4E] text-white shadow-sm'
+                        : 'bg-sky-50 text-[#0A1D4E] border border-sky-200 hover:bg-sky-100'
+                    }`}
+                  >
+                    <span>{yr}</span>
+                    {isLatestNew && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#FDE047] text-[#0A4D2E] text-[9px] font-black">
+                        LATEST
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedCbtYear === '2027' && (
+              <p className="text-[11px] font-extrabold text-[#0A4D2E] bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5">
+                {YEAR_2027_PRACTICE_LABEL}
+              </p>
+            )}
+
+            <div className="pt-1 border-t border-sky-100">
+              <button
+                type="button"
+                onClick={() => setShowOlderYearsArchive((v) => !v)}
+                className="text-[11px] font-black text-[#0A49C6] hover:text-[#083BA3] underline-offset-2 hover:underline cursor-pointer"
+              >
+                {showOlderYearsArchive
+                  ? 'Hide Older Years (1978–2015)'
+                  : 'Practice Older Years (1978–2015)'}
+              </button>
+
+              {showOlderYearsArchive && (
+                <div className="mt-2 flex flex-wrap gap-1 max-h-28 overflow-y-auto p-2 rounded-xl bg-sky-50/80 border border-sky-200">
+                  {CBT_ARCHIVE_YEARS.map((yr) => {
+                    const isSelected = selectedCbtYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedCbtYear(yr)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#0A1D4E] text-white shadow-sm'
+                            : 'bg-white text-[#0A1D4E] border border-sky-200 hover:bg-sky-100'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {authNotice && (
@@ -2155,9 +2417,12 @@ export const ExamSimulator: React.FC<{
   }
 
   if (view === 'subjects') {
-    const englishSubject = subjectsPool.find((s) => s.id === 'english') || subjectsPool[0];
-    const otherSubjects = subjectsPool.filter((s) => s.id !== englishSubject?.id);
+    const englishSubject = effectiveSubjectsPool.find((s) => s.id === 'english') || effectiveSubjectsPool[0];
+    const otherSubjects = effectiveSubjectsPool.filter((s) => s.id !== englishSubject?.id);
     const hasPickedAllFour = selectedSubjectIds.length >= 4;
+    const englishRecentlyUpdated = isRecentlyUpdatedTimestamp(
+      englishSubject ? activeYearSubjectMeta[englishSubject.id]?.updatedAtMs : undefined
+    );
 
     return (
       <div className="min-h-full bg-gradient-to-b from-[#DFF1FF] via-[#EEF7FF] to-[#E2F2FF] text-[#0A1D4E] flex flex-col">
@@ -2183,8 +2448,73 @@ export const ExamSimulator: React.FC<{
               Choose Your 4 Subjects
             </h1>
             <p className="text-xs sm:text-sm font-medium text-slate-600">
-              Pick 4 subjects to practice. Use of English is compulsory.
+              Pick 4 subjects to practice ({selectedCbtYear}). Use of English is compulsory.
             </p>
+          </div>
+
+          {/* Year Selector Pills + Practice Older Years Toggle */}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {availableYears.map((yr) => {
+                const isSelected = selectedCbtYear === yr;
+                const isLatestNew = yr === latestApprovedYear && Number(yr) >= 2027;
+                return (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setSelectedCbtYear(yr)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0A1D4E] text-white shadow-sm'
+                        : 'bg-white/90 text-[#0A1D4E] border border-sky-200 hover:bg-white'
+                    }`}
+                  >
+                    <span>{yr}</span>
+                    {isLatestNew && (
+                      <span className="px-1 py-0.5 rounded bg-[#FDE047] text-[#0A4D2E] text-[9px] font-black">
+                        LATEST
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedCbtYear === '2027' && (
+              <p className="text-center text-[11px] font-extrabold text-[#0A4D2E]">
+                {YEAR_2027_PRACTICE_LABEL}
+              </p>
+            )}
+
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setShowOlderYearsArchive((v) => !v)}
+                className="text-[11px] font-black text-[#0A49C6] hover:text-[#083BA3] hover:underline cursor-pointer"
+              >
+                {showOlderYearsArchive
+                  ? 'Hide Older Years (1978–2015)'
+                  : 'Practice Older Years (1978–2015)'}
+              </button>
+              {showOlderYearsArchive && (
+                <div className="mt-1.5 flex flex-wrap justify-center gap-1 max-h-24 overflow-y-auto p-2 rounded-xl bg-white/90 border border-sky-200">
+                  {CBT_ARCHIVE_YEARS.map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setSelectedCbtYear(yr)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-black transition-all cursor-pointer ${
+                        selectedCbtYear === yr
+                          ? 'bg-[#0A1D4E] text-white'
+                          : 'bg-sky-50 text-[#0A1D4E] border border-sky-200 hover:bg-sky-100'
+                      }`}
+                    >
+                      {yr}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* White Checklist Card */}
@@ -2196,9 +2526,16 @@ export const ExamSimulator: React.FC<{
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Lock className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D4E] shrink-0" />
                     <div className="min-w-0">
-                      <span className="block text-sm sm:text-lg font-black text-[#0A1D4E] truncate">
-                        {englishSubject.name}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm sm:text-lg font-black text-[#0A1D4E] truncate">
+                          {englishSubject.name}
+                        </span>
+                        {englishRecentlyUpdated && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black shrink-0">
+                            {selectedCbtYear} — Updated Just Now
+                          </span>
+                        )}
+                      </div>
                       {examType === 'JAMB' && (
                         <span className="block text-[11px] font-bold text-slate-600 leading-tight">
                           {englishSubject.questions.length} Questions (incl. Wounds to Wings Novel)
@@ -2267,32 +2604,42 @@ export const ExamSimulator: React.FC<{
               {otherSubjects.map((s) => {
                 const isSelected = selectedSubjectIds.includes(s.id);
                 const isFull = selectedSubjectIds.length >= 4 && !isSelected;
+                const isUpdatedJustNow = isRecentlyUpdatedTimestamp(
+                  activeYearSubjectMeta[s.id]?.updatedAtMs
+                );
                 return (
                   <button
                     key={s.id}
                     type="button"
                     disabled={isFull}
                     onClick={() => toggleSubject(s.id)}
-                    className={`w-full px-4 py-2.5 sm:px-5 sm:py-3.5 flex items-center gap-3 text-left transition-colors ${
+                    className={`w-full px-4 py-2.5 sm:px-5 sm:py-3.5 flex items-center justify-between gap-2 text-left transition-colors ${
                       isFull ? 'opacity-45 cursor-not-allowed' : 'hover:bg-sky-50/60 cursor-pointer'
                     }`}
                   >
-                    <span
-                      className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
-                        isSelected
-                          ? 'bg-[#0066F5] border-[#0066F5] text-white'
-                          : 'bg-white border-slate-400 text-transparent'
-                      }`}
-                    >
-                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
+                          isSelected
+                            ? 'bg-[#0066F5] border-[#0066F5] text-white'
+                            : 'bg-white border-slate-400 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                      </span>
+                      <span
+                        className={`text-sm sm:text-lg font-extrabold truncate ${
+                          isSelected ? 'text-[#0A1D4E]' : 'text-slate-700'
+                        }`}
+                      >
+                        {s.name}
+                      </span>
                     </span>
-                    <span
-                      className={`text-sm sm:text-lg font-extrabold truncate ${
-                        isSelected ? 'text-[#0A1D4E]' : 'text-slate-700'
-                      }`}
-                    >
-                      {s.name}
-                    </span>
+                    {isUpdatedJustNow && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black shrink-0">
+                        {selectedCbtYear} — Updated Just Now
+                      </span>
+                    )}
                   </button>
                 );
               })}

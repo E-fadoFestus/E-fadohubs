@@ -2297,6 +2297,146 @@
         "createdAtIso": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userId", "ownerName", "caption", "kind", "expiresAtMs", "createdAtIso"]
+    },
+    "EduNexusChatAccount": {
+      "title": "EFADO Education to Nexus Chat Account",
+      "description": "Phone-hash-keyed chat link between Education Hub and EFADO Nexus Hub Chat + CBT Groups (zero raw PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "phoneMasked": { "type": "string", "maxLength": 40 },
+        "emailMasked": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "personalRoomId": { "type": "string", "maxLength": 64 },
+        "joinedGroups": { "type": "array", "items": { "type": "string" } },
+        "activeSector": { "type": "string", "maxLength": 32 },
+        "pinMessageIds": { "type": "array", "items": { "type": "string" } },
+        "lastPinCode": { "type": "string", "maxLength": 64 },
+        "lastSector": { "type": "string", "maxLength": 32 },
+        "linkedAtIso": { "type": "string", "maxLength": 64 },
+        "updatedAtIso": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "phoneHash", "phoneMasked", "displayName", "personalRoomId", "joinedGroups", "updatedAtIso"]
+    },
+    "EduNexusPinMessage": {
+      "title": "EFADO Nexus Chat CBT PIN Delivery Message",
+      "description": "Interactive CBT PIN message delivered to the user's phone-linked EFADO Nexus Hub Chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "roomId": { "type": "string", "maxLength": 64 },
+        "groupRoomId": { "type": "string", "maxLength": 64 },
+        "sector": { "type": "string", "maxLength": 32 },
+        "sectorLabel": { "type": "string", "maxLength": 40 },
+        "pinCode": { "type": "string", "maxLength": 64 },
+        "senderId": { "type": "string", "maxLength": 64 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 500 },
+        "msgType": { "type": "string", "enum": ["cbt_pin"] },
+        "source": { "type": "string", "maxLength": 40 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "phoneHash", "roomId", "sector", "pinCode", "senderId", "senderName", "content", "msgType", "createdAtIso"]
+    },
+    "CbtInstitutionIndex": {
+      "title": "CbtInstitutionIndex",
+      "description": "Published years and subject update timestamps for a CBT institution (e.g., JAMB).",
+      "type": "object",
+      "properties": {
+        "institution": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POST_UTME", "JOB"] },
+        "publishedYears": { "type": "array", "items": { "type": "string" } },
+        "latestYear": { "type": "string", "maxLength": 8 },
+        "subjectsByYear": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["institution", "publishedYears", "latestYear", "updatedAt"]
+    },
+    "CbtSubjectQuestionPack": {
+      "title": "CbtSubjectQuestionPack",
+      "description": "Published year and subject questions synced from Question Bank API or uploaded by Admin after approval.",
+      "type": "object",
+      "properties": {
+        "institution": { "type": "string", "enum": ["JAMB", "WAEC", "NECO", "POST_UTME", "JOB"] },
+        "year": { "type": "string", "maxLength": 8 },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "subjectName": { "type": "string", "maxLength": 120 },
+        "count": { "type": "number" },
+        "bankName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedAtMs": { "type": "number" },
+        "questions": { "type": "array", "items": { "type": "object" } }
+      },
+      "required": ["institution", "year", "subjectId", "subjectName", "count", "questions", "updatedAt"]
+    },
+    "CbtStagingBatch": {
+      "title": "CbtStagingBatch",
+      "description": "Staged new CBT questions awaiting explicit Admin approval before publishing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "institution": { "type": "string", "maxLength": 24 },
+        "year": { "type": "string", "maxLength": 8 },
+        "bankName": { "type": "string", "maxLength": 120 },
+        "trigger": { "type": "string", "enum": ["AUTO_2AM", "MANUAL", "FILE_UPLOAD"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "questionCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "institution", "year", "bankName", "status", "questionCount", "createdAt"]
+    },
+    "CbtAdminNotification": {
+      "title": "CbtAdminNotification",
+      "description": "Boss Admin alert sent when new yearly CBT questions are ready for APPROVE.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "batchId": { "type": "string", "maxLength": 64 },
+        "institution": { "type": "string", "maxLength": 24 },
+        "year": { "type": "string", "maxLength": 8 },
+        "bankName": { "type": "string", "maxLength": 120 },
+        "questionCount": { "type": "number" },
+        "message": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["UNREAD", "APPROVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "batchId", "institution", "year", "message", "status", "createdAt"]
+    },
+    "CbtSyncLog": {
+      "title": "CbtSyncLog",
+      "description": "Audit log of every 2 AM auto-sync, manual sync check, and upload.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "dateIso": { "type": "string", "maxLength": 64 },
+        "bankName": { "type": "string", "maxLength": 120 },
+        "institution": { "type": "string", "maxLength": 24 },
+        "year": { "type": "string", "maxLength": 32 },
+        "subjectsSummary": { "type": "string", "maxLength": 300 },
+        "questionsFound": { "type": "number" },
+        "questionsAdded": { "type": "number" },
+        "trigger": { "type": "string", "enum": ["AUTO_2AM", "MANUAL", "FILE_UPLOAD"] },
+        "status": { "type": "string", "maxLength": 32 },
+        "message": { "type": "string", "maxLength": 500 },
+        "approvedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "dateIso", "bankName", "institution", "year", "questionsFound", "questionsAdded", "trigger", "status"]
+    },
+    "CbtBankSetting": {
+      "title": "CbtBankSetting",
+      "description": "Admin-only Question Bank metadata (excludes plaintext API secrets).",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "maxLength": 120 },
+        "apiUrl": { "type": "string", "maxLength": 500 },
+        "autoSyncEnabled": { "type": "boolean" },
+        "autoSyncHour": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["bankName", "autoSyncEnabled", "autoSyncHour"]
     }
   },
   "firestore": {
@@ -2795,6 +2935,38 @@
     "/offline_connect_statuses/{statusId}": {
       "schema": "OfflineConnectStatus",
       "description": "24-hour status & stories synced for Normal and Offline Connect Mode."
+    },
+    "/edu_nexus_chat_accounts/{phoneHash}": {
+      "schema": "EduNexusChatAccount",
+      "description": "Phone-hash-keyed EFADO Nexus Chat & CBT group membership index."
+    },
+    "/edu_nexus_pin_messages/{msgId}": {
+      "schema": "EduNexusPinMessage",
+      "description": "Delivered CBT PIN messages inside the user's EFADO Nexus Chat inbox."
+    },
+    "/cbt_questions/{institution}": {
+      "schema": "CbtInstitutionIndex",
+      "description": "Published CBT years and latest subject update metadata per institution."
+    },
+    "/cbt_questions/{institution}/{year}/{subjectId}": {
+      "schema": "CbtSubjectQuestionPack",
+      "description": "Approved CBT questions organized by institution, year, and subject."
+    },
+    "/cbt_staging_batches/{batchId}": {
+      "schema": "CbtStagingBatch",
+      "description": "Admin-only staged CBT question batches pending approval."
+    },
+    "/cbt_admin_notifications/{notifId}": {
+      "schema": "CbtAdminNotification",
+      "description": "Admin-only notifications when new CBT questions are found."
+    },
+    "/cbt_sync_logs/{logId}": {
+      "schema": "CbtSyncLog",
+      "description": "Admin-only CBT Question Bank sync audit logs."
+    },
+    "/cbt_bank_settings/{settingId}": {
+      "schema": "CbtBankSetting",
+      "description": "Admin-only Question Bank non-secret settings."
     }
   }
 }

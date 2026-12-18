@@ -38,7 +38,8 @@ function passesCsrfCheck(req: express.Request): boolean {
     xrw === 'EFADO-WAEC-Admin' ||
     xrw === 'EFADO-NECO-Admin' ||
     xrw === 'EFADO-PostUtme-Admin' ||
-    xrw === 'EFADO-Job-Admin'
+    xrw === 'EFADO-Job-Admin' ||
+    xrw === 'EFADO-CEO-Admin'
   ) {
     return true;
   }
@@ -54,7 +55,26 @@ function passesCsrfCheck(req: express.Request): boolean {
   return false;
 }
 
-function derivePortalSecret(portal: 'jamb' | 'waec' | 'neco' | 'putm' | 'job'): string {
+function derivePortalSecret(portal: 'jamb' | 'waec' | 'neco' | 'putm' | 'job' | 'ceo'): string {
+  if (portal === 'ceo') {
+    const explicit = String(process.env.CEO_ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET || '').trim();
+    if (explicit) return explicit;
+    const seed = [
+      process.env.CEO_PORTAL_PASSWORD,
+      process.env.CEO_PORTAL_SECRET_CODE,
+      process.env.JAMB_ADMIN_PASSWORD,
+      process.env.JAMB_PIN_ADMIN_PASSWORD,
+      process.env.JAMB_ADMIN_SECRET_CODE,
+      process.env.SECRET_ADMIN_CODE,
+      process.env.PAYSTACK_SECRET_KEY,
+      process.env.FIREBASE_PROJECT_ID,
+      'efado-ceo-portal-v2',
+    ]
+      .filter(Boolean)
+      .join(':');
+    return seed ? crypto.createHash('sha256').update(`efado_ceo_admin_sess:${seed}`).digest('hex') : '';
+  }
+
   if (portal === 'jamb') {
     const explicit = String(process.env.ADMIN_SESSION_SECRET || '').trim();
     if (explicit) return explicit;
@@ -151,6 +171,7 @@ function derivePortalSecret(portal: 'jamb' | 'waec' | 'neco' | 'putm' | 'job'): 
 
 function verifyStatelessToken(rawToken: string): { email: string; exp: number; jti: string } | null {
   const prefixes = [
+    { prefix: 'efceoadm_', portal: 'ceo' as const, role: 'ceo_boss_admin' },
     { prefix: 'efadm_', portal: 'jamb' as const, role: 'jamb_boss_admin' },
     { prefix: 'efwadm_', portal: 'waec' as const, role: 'waec_boss_admin' },
     { prefix: 'efnadm_', portal: 'neco' as const, role: 'neco_boss_admin' },
@@ -192,7 +213,7 @@ export async function verifyAnyBossAdminRequest(
   req: express.Request,
   requireCsrfOnCookie: boolean
 ): Promise<{ email: string; authSource: 'header' | 'cookie' | 'firebase' } | null> {
-  // 1. Check in-process registered verifiers from JAMB/WAEC/NECO/Post-UTME portals
+  // 1. Check in-process registered verifiers from CEO/JAMB/WAEC/NECO/Post-UTME portals
   for (const verifier of registeredVerifiers) {
     try {
       const result = verifier(req, requireCsrfOnCookie);
@@ -213,6 +234,7 @@ export async function verifyAnyBossAdminRequest(
   }
 
   const cookieNames = [
+    'efado_ceo_admin_session',
     'efado_jamb_admin_session',
     'efado_waec_admin_session',
     'efado_neco_admin_session',
