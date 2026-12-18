@@ -101,6 +101,74 @@
       "destination": "/api/class-groups-router?__route=/api/class-groups/:path*"
     },
     {
+      "source": "/api/jamb-admin/cbt/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/jamb-admin/cbt/:path*"
+    },
+    {
+      "source": "/api/cbt/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/cbt/:path*"
+    },
+    {
+      "source": "/api/nexus/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/nexus/:path*"
+    },
+    {
+      "source": "/api/gist-world/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/gist-world/:path*"
+    },
+    {
+      "source": "/api/ceo/auth/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/auth/:path*"
+    },
+    {
+      "source": "/api/ceo/overview",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/overview"
+    },
+    {
+      "source": "/api/ceo/users/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/users/:path*"
+    },
+    {
+      "source": "/api/ceo/withdrawals/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/withdrawals/:path*"
+    },
+    {
+      "source": "/api/ceo/deposits/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/deposits/:path*"
+    },
+    {
+      "source": "/api/ceo/announcements",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/announcements"
+    },
+    {
+      "source": "/api/ceo/announcements/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/announcements/:path*"
+    },
+    {
+      "source": "/api/ceo/settings",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/settings"
+    },
+    {
+      "source": "/api/ceo/settings/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/settings/:path*"
+    },
+    {
+      "source": "/api/ceo/support/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/support/:path*"
+    },
+    {
+      "source": "/api/ceo/hubs/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/hubs/:path*"
+    },
+    {
+      "source": "/api/ceo/admin-wallet/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/admin-wallet/:path*"
+    },
+    {
+      "source": "/api/ceo/detective/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/detective/:path*"
+    },
+    {
       "source": "/api/unified-admin/:path*",
       "destination": "/api/jamb-pins-router?__route=/api/unified-admin/:path*"
     },
