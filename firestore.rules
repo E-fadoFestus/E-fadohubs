@@ -2798,8 +2798,44 @@ service cloud.firestore {
       allow create: if logId is string
         && logId.matches('^semlog_[a-zA-Z0-9_\\-]{4,80}$')
         && request.resource.data.keys().hasAll(['id', 'code', 'groupId', 'channel', 'deliveryStatus', 'createdAt'])
-        && request.resource.data.channel in ['SMS', 'WHATSAPP', 'SCHEDULE_NOTICE'];
+        && request.resource.data.channel in [
+          'SMS',
+          'WHATSAPP',
+          'SCHEDULE_NOTICE',
+          'NEXUS_CHAT',
+          'NEXUS_REMINDER_24H',
+          'NEXUS_REMINDER_1H',
+          'NEXUS_REMINDER_10M',
+          'NEXUS_POST_CLASS',
+          'ATTENDANCE_JOIN',
+          'ATTENDANCE_LEAVE',
+          'DEVICE_BLOCKED',
+          'MATERIAL_UPLOAD',
+          'REPLAY_PUBLISHED',
+          'FEEDBACK',
+          'CERTIFICATE'
+        ];
       allow update: if isAdmin();
+    }
+
+    match /seminar_attendance/{attId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /seminar_materials/{matId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /seminar_replays/{repId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /seminar_feedback/{fbId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /seminar_device_locks/{lockCode} {
+      allow read, write: if isAdmin();
     }
 
     // Fallback safe catch-all

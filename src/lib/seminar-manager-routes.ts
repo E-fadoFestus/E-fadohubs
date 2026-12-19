@@ -14,25 +14,49 @@ import {
   type ClassTimeValue,
 } from '../constants/classGrouping.js';
 import {
+  buildNexusPostClassMessage,
+  buildNexusReminderMessage,
+  buildNexusScheduleMessage,
   buildSeminarAccessMessage,
   buildSmsShareUrl,
   buildWhatsAppShareUrl,
   computeMatchedScheduleWindow,
+  DEVICE_LOCK_TTL_MS,
   evaluateSeminarTimeLock,
   formatReadableDate,
   isValidSeminarAccessCode,
   normalizeJambSeminarPassRecord,
   normalizePhoneForWhatsApp,
+  REPLAY_WINDOW_MS,
   SEMINAR_DEFAULT_TIMEZONE,
   type SeminarAccessCodeRecord,
+  type SeminarAttendanceRecord,
+  type SeminarCertificateInfo,
   type SeminarDispatchLogRecord,
+  type SeminarFeedbackRecord,
+  type SeminarMaterialRecord,
+  type SeminarReplayRecord,
   type SeminarScheduleRecord,
 } from '../constants/seminarManagerConfig.js';
+
+interface SeminarDeviceLockRecord {
+  code: string;
+  deviceSessionId: string;
+  studentName: string;
+  lockedAt: string;
+  lastHeartbeatAt: string;
+}
 
 interface SeminarManagerStateStore {
   codes: Record<string, SeminarAccessCodeRecord>;
   schedules: Record<string, SeminarScheduleRecord>;
   logs: SeminarDispatchLogRecord[];
+  attendance: Record<string, SeminarAttendanceRecord>;
+  materials: Record<string, SeminarMaterialRecord>;
+  replays: Record<string, SeminarReplayRecord>;
+  feedback: Record<string, SeminarFeedbackRecord>;
+  deviceLocks: Record<string, SeminarDeviceLockRecord>;
+  sentReminders: Record<string, string>;
 }
 
 let stateCache: SeminarManagerStateStore | null = null;
@@ -54,6 +78,20 @@ function resolveCacheFilePath(): string {
   return path.join(os.tmpdir(), 'efado-seminar-manager-state.json');
 }
 
+function emptyStateStore(): SeminarManagerStateStore {
+  return {
+    codes: {},
+    schedules: {},
+    logs: [],
+    attendance: {},
+    materials: {},
+    replays: {},
+    feedback: {},
+    deviceLocks: {},
+    sentReminders: {},
+  };
+}
+
 function loadState(): SeminarManagerStateStore {
   if (stateCache) return stateCache;
   try {
@@ -63,14 +101,20 @@ function loadState(): SeminarManagerStateStore {
       stateCache = {
         codes: parsed.codes && typeof parsed.codes === 'object' ? parsed.codes : {},
         schedules: parsed.schedules && typeof parsed.schedules === 'object' ? parsed.schedules : {},
-        logs: Array.isArray(parsed.logs) ? parsed.logs.slice(0, 250) : [],
+        logs: Array.isArray(parsed.logs) ? parsed.logs.slice(0, 350) : [],
+        attendance: parsed.attendance && typeof parsed.attendance === 'object' ? parsed.attendance : {},
+        materials: parsed.materials && typeof parsed.materials === 'object' ? parsed.materials : {},
+        replays: parsed.replays && typeof parsed.replays === 'object' ? parsed.replays : {},
+        feedback: parsed.feedback && typeof parsed.feedback === 'object' ? parsed.feedback : {},
+        deviceLocks: parsed.deviceLocks && typeof parsed.deviceLocks === 'object' ? parsed.deviceLocks : {},
+        sentReminders: parsed.sentReminders && typeof parsed.sentReminders === 'object' ? parsed.sentReminders : {},
       };
       return stateCache;
     }
   } catch (err: any) {
     console.warn('[SeminarManager] Cache read note:', err?.message || err);
   }
-  stateCache = { codes: {}, schedules: {}, logs: [] };
+  stateCache = emptyStateStore();
   return stateCache;
 }
 
@@ -89,10 +133,24 @@ async function hydrateFromFirestore(force = false): Promise<SeminarManagerStateS
   if (hydratedFromDb && !force) return state;
   try {
     const db = getServerDb();
-    const [schedulesSnap, passesSnap, logsSnap] = await Promise.all([
+    const [
+      schedulesSnap,
+      passesSnap,
+      logsSnap,
+      attendanceSnap,
+      materialsSnap,
+      replaysSnap,
+      feedbackSnap,
+      locksSnap,
+    ] = await Promise.all([
       db.collection('seminar_schedules').limit(100).get().catch(() => null),
       db.collection('jamb_seminar_passes').limit(500).get().catch(() => null),
-      db.collection('seminar_dispatch_logs').limit(150).get().catch(() => null),
+      db.collection('seminar_dispatch_logs').limit(200).get().catch(() => null),
+      db.collection('seminar_attendance').limit(300).get().catch(() => null),
+      db.collection('seminar_materials').limit(200).get().catch(() => null),
+      db.collection('seminar_replays').limit(100).get().catch(() => null),
+      db.collection('seminar_feedback').limit(200).get().catch(() => null),
+      db.collection('seminar_device_locks').limit(200).get().catch(() => null),
     ]);
 
     if (schedulesSnap?.docs) {
@@ -100,6 +158,53 @@ async function hydrateFromFirestore(force = false): Promise<SeminarManagerStateS
         const data = d.data() as SeminarScheduleRecord;
         if (data?.groupId) {
           state.schedules[String(data.groupId).toUpperCase()] = { ...data, id: d.id };
+        }
+      }
+    }
+
+    if (attendanceSnap?.docs) {
+      for (const d of attendanceSnap.docs) {
+        const data = d.data() as SeminarAttendanceRecord;
+        if (data?.code) {
+          state.attendance[d.id] = { ...data, id: d.id };
+        }
+      }
+    }
+
+    if (materialsSnap?.docs) {
+      for (const d of materialsSnap.docs) {
+        const data = d.data() as SeminarMaterialRecord;
+        if (data?.groupId && data?.fileUrl) {
+          state.materials[d.id] = { ...data, id: d.id };
+        }
+      }
+    }
+
+    if (replaysSnap?.docs) {
+      for (const d of replaysSnap.docs) {
+        const data = d.data() as SeminarReplayRecord;
+        if (data?.groupId && data?.videoUrl) {
+          state.replays[d.id] = { ...data, id: d.id };
+        }
+      }
+    }
+
+    if (feedbackSnap?.docs) {
+      for (const d of feedbackSnap.docs) {
+        const data = d.data() as SeminarFeedbackRecord;
+        if (data?.code && data?.rating) {
+          state.feedback[d.id] = { ...data, id: d.id };
+        }
+      }
+    }
+
+    if (locksSnap?.docs) {
+      const nowMs = Date.now();
+      for (const d of locksSnap.docs) {
+        const data = d.data() as SeminarDeviceLockRecord;
+        const beatMs = Date.parse(data?.lastHeartbeatAt || '');
+        if (data?.code && data?.deviceSessionId && Number.isFinite(beatMs) && nowMs - beatMs < DEVICE_LOCK_TTL_MS) {
+          state.deviceLocks[String(data.code).toUpperCase()] = data;
         }
       }
     }
@@ -352,6 +457,324 @@ function normalizeMinutesAndTime(rawMinutes: unknown, rawTime: unknown): {
   const meta = buildClassGroupMeta(mins, timeStr);
   if (!meta) return null;
   return { minutesPerDay: meta.minutesPerDay, timeToken: meta.timeToken };
+}
+
+function computeNexusPhoneHash(rawPhone: string): string {
+  const digits = normalizePhoneForWhatsApp(rawPhone);
+  if (!digits || digits.length < 7) return '';
+  // Match normalizeNexusPhoneKey from nexus-edu-connect-routes (234XXXXXXXXXX -> 0XXXXXXXXXX if needed, or digits)
+  const local = digits.startsWith('234') && digits.length === 13 ? `0${digits.slice(3)}` : digits;
+  return crypto.createHash('sha256').update(local).digest('hex');
+}
+
+function isSafeHttpUrl(rawUrl: unknown): string {
+  const str = String(rawUrl || '').trim();
+  if (!str) return '';
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {}
+  return '';
+}
+
+function getLatestActiveReplayForGroup(
+  state: SeminarManagerStateStore,
+  groupId: string,
+  nowMs: number = Date.now()
+): SeminarReplayRecord | null {
+  const matches = Object.values(state.replays)
+    .filter((r) => r.groupId === groupId && Date.parse(r.expiresAtIso) >= nowMs)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return matches[0] || null;
+}
+
+function getMaterialsForGroup(state: SeminarManagerStateStore, groupId: string): SeminarMaterialRecord[] {
+  return Object.values(state.materials)
+    .filter((m) => m.groupId === groupId)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+function computeCertificateInfoForCode(
+  state: SeminarManagerStateStore,
+  rec: SeminarAccessCodeRecord,
+  schedule: SeminarScheduleRecord | null
+): SeminarCertificateInfo {
+  const records = Object.values(state.attendance).filter((a) => a.code === rec.code);
+  const distinctDays = new Set<string>();
+  let totalMinutes = 0;
+  for (const a of records) {
+    if (a.date) distinctDays.add(a.date);
+    totalMinutes += Math.max(0, Number(a.totalMinutes || 0));
+  }
+  const attendedDays = distinctDays.size;
+  const requiredDays = Math.max(1, Number(rec.days || 1));
+  const eligible = attendedDays >= requiredDays;
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${rec.code}:${rec.groupId}:${rec.studentName}`)
+    .digest('hex')
+    .slice(0, 10)
+    .toUpperCase();
+  const certificateId = `CERT-${rec.code.replace(/[^A-Z0-9]/g, '')}-${digest}`;
+  const verifyUrl = `https://www.e-fado.com/?verifyCert=${encodeURIComponent(certificateId)}&code=${encodeURIComponent(rec.code)}`;
+  return {
+    eligible,
+    attendedDays,
+    requiredDays,
+    totalMinutes: Math.round(totalMinutes),
+    certificateId,
+    studentName: rec.studentName,
+    course: schedule?.topic || rec.seminarTopic || `${rec.classLabel} Live Seminar`,
+    hoursLabel: rec.hoursLabel,
+    days: requiredDays,
+    completedDate: records[0]?.date || schedule?.date || new Date().toISOString().slice(0, 10),
+    code: rec.code,
+    groupId: rec.groupId,
+    verifyUrl,
+  };
+}
+
+/**
+ * Primary EFADO Nexus Hub Chat delivery helper.
+ * Uses the exact same phone-hash room convention as nexus-edu-connect-routes.ts
+ * (`edu-pin-${phoneHash.slice(0,16)}`, `edu_nexus_chat_accounts`, `edu_nexus_pin_messages`,
+ * `gist_chat_messages`, and `efado_notifications`) so "same phone = same chat".
+ */
+async function deliverToNexusHubChat(params: {
+  student: SeminarAccessCodeRecord;
+  message: string;
+  tag: 'SCHEDULE' | 'REMINDER_24H' | 'REMINDER_1H' | 'REMINDER_10M' | 'POST_CLASS';
+  dedupKey: string;
+  topic: string;
+}): Promise<{ delivered: boolean; personalRoomId: string }> {
+  const db = getServerDb();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const phoneHash = computeNexusPhoneHash(params.student.studentPhone);
+  const personalRoomId = phoneHash
+    ? `edu-pin-${phoneHash.slice(0, 16)}`
+    : `seminar-${params.student.groupId.toLowerCase()}`;
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${params.dedupKey}:${params.student.code}`)
+    .digest('hex')
+    .slice(0, 20);
+  const msgId = `pinmsg_sem_${digest}`;
+
+  let delivered = false;
+  try {
+    await db.collection('edu_nexus_pin_messages').doc(msgId).set(
+      {
+        id: msgId,
+        phoneHash: phoneHash || `code:${params.student.code}`,
+        roomId: personalRoomId,
+        groupRoomId: 'JAMB',
+        seminarGroupId: params.student.groupId,
+        sector: 'JAMB',
+        sectorLabel: 'JAMB Seminar',
+        pinCode: params.student.code,
+        senderId: 'efado_seminar_desk',
+        senderName: 'EFADO Live Seminar Desk',
+        content: params.message,
+        msgType: 'seminar_notice',
+        noticeTag: params.tag,
+        topic: params.topic,
+        source: 'SEMINAR_MANAGER',
+        createdAtIso: nowIso,
+        createdAtMs: nowMs,
+      },
+      { merge: true }
+    );
+    delivered = true;
+  } catch {}
+
+  if (phoneHash) {
+    try {
+      const accRef = db.collection('edu_nexus_chat_accounts').doc(phoneHash);
+      const snap = await accRef.get().catch(() => null);
+      const exists = Boolean(snap && (typeof snap.exists === 'function' ? snap.exists() : snap.exists));
+      const existingData = exists ? (snap.data() || {}) : {};
+      const existingIds: string[] = Array.isArray(existingData.pinMessageIds) ? existingData.pinMessageIds : [];
+      const existingGroups: string[] = Array.isArray(existingData.joinedGroups) ? existingData.joinedGroups : [];
+      await accRef.set(
+        {
+          id: phoneHash,
+          phoneHash,
+          displayName: existingData.displayName || params.student.studentName,
+          personalRoomId,
+          joinedGroups: Array.from(new Set([...existingGroups, personalRoomId, 'JAMB', params.student.groupId])).slice(0, 25),
+          pinMessageIds: Array.from(new Set([...existingIds, msgId])).slice(-30),
+          lastSeminarCode: params.student.code,
+          updatedAtIso: nowIso,
+        },
+        { merge: true }
+      );
+      delivered = true;
+    } catch {}
+  }
+
+  try {
+    await db.collection('gist_chat_messages').doc(msgId).set(
+      {
+        id: msgId,
+        roomId: personalRoomId,
+        groupId: params.student.groupId,
+        senderId: 'efado_seminar_desk',
+        senderName: 'EFADO Live Seminar Desk',
+        receiverId: params.student.userId !== 'guest' ? params.student.userId : personalRoomId,
+        recipientId: params.student.userId !== 'guest' ? params.student.userId : personalRoomId,
+        content: params.message,
+        msgType: 'seminar_notice',
+        seminarCode: params.student.code,
+        topic: params.topic,
+        createdAtIso: nowIso,
+        createdAtMs: nowMs,
+      },
+      { merge: true }
+    );
+    delivered = true;
+  } catch {}
+
+  try {
+    await db.collection('efado_notifications').doc(`notif_${msgId}`).set(
+      {
+        id: `notif_${msgId}`,
+        userId:
+          params.student.userId && params.student.userId !== 'guest'
+            ? params.student.userId
+            : `phone:${normalizePhoneForWhatsApp(params.student.studentPhone)}`,
+        type: `SEMINAR_${params.tag}`,
+        title: `EFADO Seminar: ${params.topic}`,
+        message: params.message,
+        seminarCode: params.student.code,
+        groupId: params.student.groupId,
+        isRead: false,
+        link: '/nexus',
+        createdAt: nowIso,
+      },
+      { merge: true }
+    );
+    delivered = true;
+  } catch {}
+
+  return { delivered, personalRoomId };
+}
+
+let lastAutoReminderCheckMs = 0;
+
+async function runAutomatedNexusReminders(state: SeminarManagerStateStore, force = false): Promise<{
+  sent24h: number;
+  sent1h: number;
+  sent10m: number;
+  sentPostClass: number;
+}> {
+  const nowMs = Date.now();
+  const result = { sent24h: 0, sent1h: 0, sent10m: 0, sentPostClass: 0 };
+  if (!force && nowMs - lastAutoReminderCheckMs < 60_000) return result;
+  lastAutoReminderCheckMs = nowMs;
+
+  for (const schedule of Object.values(state.schedules)) {
+    const startMs = Date.parse(schedule.startAtIso || '');
+    const endMs = Date.parse(schedule.endAtIso || '');
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+
+    const startsInMs = startMs - nowMs;
+    const students = Object.values(state.codes).filter(
+      (c) => c.groupId === schedule.groupId && !(c.source === 'voucher' && c.voucherStatus === 'Unused')
+    );
+    if (students.length === 0) continue;
+
+    let tag: 'REMINDER_24H' | 'REMINDER_1H' | 'REMINDER_10M' | 'POST_CLASS' | null = null;
+    if (startsInMs > 60 * 60_000 && startsInMs <= 24 * 60 * 60_000) {
+      tag = 'REMINDER_24H';
+    } else if (startsInMs > 10 * 60_000 && startsInMs <= 60 * 60_000) {
+      tag = 'REMINDER_1H';
+    } else if (startsInMs > 0 && startsInMs <= 10 * 60_000) {
+      tag = 'REMINDER_10M';
+    } else if (nowMs > endMs && nowMs <= endMs + REPLAY_WINDOW_MS) {
+      tag = 'POST_CLASS';
+    }
+
+    if (!tag) continue;
+    const dedupKey = `${schedule.id}:${tag}`;
+    if (state.sentReminders[dedupKey]) continue;
+
+    state.sentReminders[dedupKey] = new Date(nowMs).toISOString();
+    let count = 0;
+    for (const student of students) {
+      const msg =
+        tag === 'POST_CLASS'
+          ? buildNexusPostClassMessage({
+              studentName: student.studentName,
+              topic: schedule.topic,
+              code: student.code,
+            })
+          : buildNexusReminderMessage({
+              studentName: student.studentName,
+              topic: schedule.topic,
+              date: schedule.date,
+              displayTimeRange: schedule.displayTimeRange,
+              groupId: schedule.groupId,
+              code: student.code,
+              reminderKind: tag === 'REMINDER_24H' ? '24H' : tag === 'REMINDER_1H' ? '1H' : '10M',
+            });
+      const delivery = await deliverToNexusHubChat({
+        student,
+        message: msg,
+        tag,
+        dedupKey,
+        topic: schedule.topic,
+      });
+      if (delivery.delivered) count += 1;
+    }
+
+    if (tag === 'REMINDER_24H') result.sent24h += count;
+    if (tag === 'REMINDER_1H') result.sent1h += count;
+    if (tag === 'REMINDER_10M') result.sent10m += count;
+    if (tag === 'POST_CLASS') result.sentPostClass += count;
+
+    await appendDispatchLog(state, {
+      code: schedule.groupId,
+      groupId: schedule.groupId,
+      channel:
+        tag === 'REMINDER_24H'
+          ? 'NEXUS_REMINDER_24H'
+          : tag === 'REMINDER_1H'
+            ? 'NEXUS_REMINDER_1H'
+            : tag === 'REMINDER_10M'
+              ? 'NEXUS_REMINDER_10M'
+              : 'NEXUS_POST_CLASS',
+      recipientPhone: `${count} student(s) via Nexus Hub Chat`,
+      message: `${tag} sent for "${schedule.topic}" (${schedule.groupId}).`,
+      deliveryStatus: 'SENT',
+      provider: 'efado_nexus_hub_chat',
+    });
+  }
+
+  persistState(state);
+  return result;
+}
+
+function isDeviceLockActiveForAnotherDevice(
+  state: SeminarManagerStateStore,
+  code: string,
+  deviceSessionId: string,
+  nowMs: number = Date.now()
+): SeminarDeviceLockRecord | null {
+  if (!deviceSessionId) return null;
+  const existing = state.deviceLocks[code];
+  if (!existing) return null;
+  const beatMs = Date.parse(existing.lastHeartbeatAt || '');
+  if (!Number.isFinite(beatMs) || nowMs - beatMs >= DEVICE_LOCK_TTL_MS) {
+    delete state.deviceLocks[code];
+    return null;
+  }
+  if (existing.deviceSessionId !== deviceSessionId) {
+    return existing;
+  }
+  return null;
 }
 
 export function registerSeminarManagerRoutes(app: express.Express): void {
@@ -685,15 +1108,57 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
 
       const schedule = getLatestScheduleForGroup(state, record.groupId);
       const timeLock = evaluateSeminarTimeLock(schedule, record);
+      const deviceSessionId = String(req.body?.deviceSessionId || '').trim().slice(0, 128);
+      const isTutor = Boolean(req.body?.isTutor === true);
+
+      // Non-blocking background check for due automated reminders / post-class notices
+      void runAutomatedNexusReminders(state, false).catch(() => {});
+
+      const activeReplay = getLatestActiveReplayForGroup(state, record.groupId);
+      const groupMaterials = getMaterialsForGroup(state, record.groupId);
+      const certificate = computeCertificateInfoForCode(state, record, schedule);
+
+      // Single-Device Enforcement: Only block second device when attempting LIVE class entry
+      if (timeLock.allowed && deviceSessionId && !isTutor) {
+        const conflict = isDeviceLockActiveForAnotherDevice(state, record.code, deviceSessionId);
+        if (conflict) {
+          await appendDispatchLog(state, {
+            code: record.code,
+            groupId: record.groupId,
+            channel: 'DEVICE_BLOCKED',
+            recipientPhone: record.studentPhone || 'unknown',
+            message: `Blocked second device session for ${record.code} (already active on another device).`,
+            deliveryStatus: 'FAILED',
+            provider: 'device_lock',
+          });
+          return res.status(409).json({
+            success: false,
+            found: true,
+            allowed: false,
+            deviceBlocked: true,
+            code: record.code,
+            record,
+            schedule,
+            timeLock,
+            message: 'This code is already active on another device. Close the other session first.',
+            serverNowIso: new Date().toISOString(),
+          });
+        }
+      }
 
       return res.json({
         success: true,
         found: true,
         allowed: timeLock.allowed,
+        waitingRoom: Boolean(timeLock.waitingRoom),
+        roomMode: timeLock.roomMode,
         code: record.code,
         record,
         schedule,
         timeLock,
+        replay: activeReplay,
+        materialsCount: groupMaterials.length,
+        certificate,
         message: timeLock.message,
         serverNowIso: new Date().toISOString(),
       });
@@ -812,6 +1277,14 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
       );
 
+      const nowMs = Date.now();
+      const activeDeviceLocks = Object.values(state.deviceLocks).filter(
+        (l) => nowMs - Date.parse(l.lastHeartbeatAt || '') < DEVICE_LOCK_TTL_MS
+      );
+
+      // Opportunistically process any due Nexus Hub Chat reminders
+      void runAutomatedNexusReminders(state, false).catch(() => {});
+
       return res.json({
         success: true,
         adminEmail: admin.email,
@@ -824,12 +1297,22 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           onlineCodes: allCodes.filter((c) => c.source !== 'voucher').length,
           unusedVouchers: allCodes.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Unused').length,
           usedVouchers: allCodes.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Used').length,
+          activeDevices: activeDeviceLocks.length,
+          attendanceCount: Object.keys(state.attendance).length,
+          materialsCount: Object.keys(state.materials).length,
+          replaysCount: Object.keys(state.replays).length,
+          feedbackCount: Object.keys(state.feedback).length,
         },
         groups,
         codes: allCodes,
         batches,
         schedules: Object.values(state.schedules).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
-        logs: state.logs.slice(0, 120),
+        attendance: Object.values(state.attendance).sort((a, b) => Date.parse(b.joinTime) - Date.parse(a.joinTime)),
+        materials: Object.values(state.materials).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+        replays: Object.values(state.replays).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+        feedback: Object.values(state.feedback).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+        deviceLocks: activeDeviceLocks,
+        logs: state.logs.slice(0, 200),
         serverNowIso: new Date().toISOString(),
       });
     } catch (err: any) {
@@ -932,9 +1415,19 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         console.warn('[SeminarManager] Save schedule note:', err?.message || err);
       });
 
-      // Update ALL students belonging to this exact Automatic Class Group
+      // Update ALL students belonging to this exact Automatic Class Group + send PRIMARY Nexus Hub Chat message
       const groupCodes = Object.values(state.codes).filter((c) => c.groupId === groupMeta.groupId);
+      let nexusSentCount = 0;
       for (const rec of groupCodes) {
+        const isUnused = rec.source === 'voucher' && rec.voucherStatus === 'Unused';
+        const nexusMessage = buildNexusScheduleMessage({
+          studentName: rec.studentName,
+          topic: scheduleRecord.topic,
+          date: scheduleRecord.date,
+          displayTimeRange: scheduleRecord.displayTimeRange,
+          groupId: rec.groupId,
+          code: rec.code,
+        });
         const updatedMsg = buildSeminarAccessMessage({
           code: rec.code,
           studentName: rec.studentName,
@@ -949,9 +1442,10 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           ...rec,
           status: 'SCHEDULED',
           scheduleId,
+          seminarTopic: scheduleRecord.topic,
           smsMessage: updatedMsg,
-          whatsappUrl: buildWhatsAppShareUrl(rec.studentPhone, updatedMsg),
-          smsUrl: buildSmsShareUrl(rec.studentPhone, updatedMsg),
+          whatsappUrl: buildWhatsAppShareUrl(rec.studentPhone, nexusMessage),
+          smsUrl: buildSmsShareUrl(rec.studentPhone, nexusMessage),
           updatedAt: nowIso,
         };
         state.codes[rec.code] = updatedRec;
@@ -959,6 +1453,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           {
             status: 'SCHEDULED',
             scheduleId,
+            seminarTopic: scheduleRecord.topic,
             scheduleDate: scheduleRecord.date,
             scheduleStartTime: scheduleRecord.startTime,
             scheduleEndTime: scheduleRecord.endTime,
@@ -970,25 +1465,60 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           },
           { merge: true }
         ).catch(() => {});
+
+        if (!isUnused) {
+          const delivery = await deliverToNexusHubChat({
+            student: updatedRec,
+            message: nexusMessage,
+            tag: 'SCHEDULE',
+            dedupKey: `${scheduleId}:SCHEDULE`,
+            topic: scheduleRecord.topic,
+          });
+          if (delivery.delivered) nexusSentCount += 1;
+        }
       }
+
+      // Sync room topic on live_classes/{groupId} so whiteboard & header ALWAYS match scheduled topic
+      await db.doc(`live_classes/${groupMeta.groupId}`).set(
+        {
+          seminarId: groupMeta.groupId,
+          topic: scheduleRecord.topic,
+          teacherName: 'EFADO - Facilitator',
+          updatedBy: admin.email,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      ).catch(() => {});
 
       persistState(state);
 
-      await appendDispatchLog(state, {
-        code: groupMeta.groupId,
-        groupId: groupMeta.groupId,
-        channel: 'SCHEDULE_NOTICE',
-        recipientPhone: `${groupCodes.length} student(s)`,
-        message: `Scheduled ${groupMeta.groupId} on ${formatReadableDate(dateStr)}, ${matched.displayTimeRange}.`,
-        deliveryStatus: 'SENT',
-        provider: 'boss_dashboard',
-      });
+      await Promise.all([
+        appendDispatchLog(state, {
+          code: groupMeta.groupId,
+          groupId: groupMeta.groupId,
+          channel: 'SCHEDULE_NOTICE',
+          recipientPhone: `${groupCodes.length} student(s)`,
+          message: `Scheduled "${scheduleRecord.topic}" for ${groupMeta.groupId} on ${formatReadableDate(dateStr)}, ${matched.displayTimeRange}.`,
+          deliveryStatus: 'SENT',
+          provider: 'boss_dashboard',
+        }),
+        appendDispatchLog(state, {
+          code: groupMeta.groupId,
+          groupId: groupMeta.groupId,
+          channel: 'NEXUS_CHAT',
+          recipientPhone: `${nexusSentCount} student(s) in Nexus Hub Chat`,
+          message: `Sent schedule message for "${scheduleRecord.topic}" to ${nexusSentCount} activated student(s) inside EFADO Nexus Hub Chat.`,
+          deliveryStatus: nexusSentCount > 0 ? 'SENT' : 'QUEUED_LINK',
+          provider: 'efado_nexus_hub_chat',
+        }),
+      ]);
 
       return res.json({
         success: true,
         schedule: scheduleRecord,
         updatedStudents: groupCodes.length,
-        message: `Scheduled ${groupMeta.groupId} for ${formatReadableDate(dateStr)}, ${matched.displayTimeRange}. ${groupCodes.length} student(s) updated.`,
+        nexusSentCount,
+        message: `Scheduled "${scheduleRecord.topic}" for ${groupMeta.groupId} on ${formatReadableDate(dateStr)}, ${matched.displayTimeRange}. Sent to ${nexusSentCount} student(s) inside EFADO Nexus Hub Chat!`,
       });
     } catch (err: any) {
       return res.status(500).json({
@@ -1707,6 +2237,504 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       });
     } finally {
       if (lockKey) releaseInFlightLock(lockKey);
+    }
+  });
+
+  // 11. Manual / Cron Trigger for Automated Nexus Hub Chat Reminders (24h, 1h, 10m, Post-Class)
+  app.post('/api/jamb-admin/seminar/run-reminders', async (req, res) => {
+    try {
+      const admin = await verifyAnyBossAdminRequest(req, true);
+      if (!admin) {
+        return res.status(401).json({ success: false, error: 'Unauthorized Boss Admin session.' });
+      }
+      const state = await hydrateFromFirestore(true);
+      const summary = await runAutomatedNexusReminders(state, true);
+      const total = summary.sent24h + summary.sent1h + summary.sent10m + summary.sentPostClass;
+      return res.json({
+        success: true,
+        summary,
+        message:
+          total > 0
+            ? `Sent ${total} Nexus Hub Chat reminder(s) (24h: ${summary.sent24h}, 1h: ${summary.sent1h}, 10m: ${summary.sent10m}, Post-class: ${summary.sentPostClass}).`
+            : 'All due reminders are already up to date (no new reminders pending right now).',
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to run reminders.' });
+    }
+  });
+
+  // 12. Attendance Join + Single-Device Lock (One EFADO Code = One Device at a time)
+  app.post('/api/seminar-manager/attendance/join', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const cleanCode = String(body.code || '').trim().toUpperCase();
+      const deviceSessionId = String(body.deviceSessionId || '').trim().slice(0, 128);
+      const isTutor = Boolean(body.isTutor === true);
+      if (!cleanCode) {
+        return res.status(400).json({ success: false, message: 'Missing Seminar Access Code.' });
+      }
+
+      const state = await hydrateFromFirestore(true);
+      const rec = state.codes[cleanCode];
+      if (!rec && !isTutor) {
+        return res.status(404).json({ success: false, message: 'Seminar Access Code not found.' });
+      }
+
+      const schedule = rec ? getLatestScheduleForGroup(state, rec.groupId) : null;
+      if (rec && !isTutor) {
+        const timeLock = evaluateSeminarTimeLock(schedule, rec);
+        if (!timeLock.allowed) {
+          return res.status(403).json({
+            success: false,
+            blocked: true,
+            timeLock,
+            message: timeLock.message,
+          });
+        }
+
+        if (deviceSessionId) {
+          const conflict = isDeviceLockActiveForAnotherDevice(state, cleanCode, deviceSessionId);
+          if (conflict) {
+            await appendDispatchLog(state, {
+              code: cleanCode,
+              groupId: rec.groupId,
+              channel: 'DEVICE_BLOCKED',
+              recipientPhone: rec.studentPhone || 'unknown',
+              message: `Second device blocked for ${cleanCode} during live class.`,
+              deliveryStatus: 'FAILED',
+              provider: 'device_lock',
+            });
+            return res.status(409).json({
+              success: false,
+              deviceBlocked: true,
+              message: 'This code is already active on another device. Close the other session first.',
+            });
+          }
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const todayDate = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10);
+      const attId = `att_${sanitizePassDocId(cleanCode)}_${todayDate}_${crypto.randomBytes(2).toString('hex')}`;
+      const db = getServerDb();
+
+      if (rec && deviceSessionId && !isTutor) {
+        const lockRec: SeminarDeviceLockRecord = {
+          code: cleanCode,
+          deviceSessionId,
+          studentName: rec.studentName,
+          lockedAt: nowIso,
+          lastHeartbeatAt: nowIso,
+        };
+        state.deviceLocks[cleanCode] = lockRec;
+        await db.doc(`seminar_device_locks/${sanitizePassDocId(cleanCode)}`).set(lockRec, { merge: true }).catch(() => {});
+      }
+
+      const attRec: SeminarAttendanceRecord = {
+        id: attId,
+        code: cleanCode,
+        groupId: rec?.groupId || 'TEACHER',
+        scheduleId: schedule?.id || null,
+        studentName: String(body.studentName || rec?.studentName || 'Student').trim().slice(0, 120),
+        studentPhone: rec?.studentPhone || '',
+        date: todayDate,
+        joinTime: nowIso,
+        leaveTime: null,
+        lastHeartbeatAt: nowIso,
+        totalMinutes: 0,
+        deviceSessionId,
+        active: true,
+      };
+      state.attendance[attId] = attRec;
+      persistState(state);
+      await db.doc(`seminar_attendance/${attId}`).set(attRec, { merge: true }).catch(() => {});
+
+      await appendDispatchLog(state, {
+        code: cleanCode,
+        groupId: attRec.groupId,
+        channel: 'ATTENDANCE_JOIN',
+        recipientPhone: attRec.studentPhone || attRec.studentName,
+        message: `${attRec.studentName} (${cleanCode}) joined ${attRec.groupId}.`,
+        deliveryStatus: 'SENT',
+        provider: 'live_classroom',
+      });
+
+      return res.json({ success: true, attendance: attRec });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Could not log attendance join.' });
+    }
+  });
+
+  // 13. Attendance Heartbeat (keeps single-device lock fresh & updates minutes)
+  app.post('/api/seminar-manager/attendance/heartbeat', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const attendanceId = String(body.attendanceId || '').trim();
+      const cleanCode = String(body.code || '').trim().toUpperCase();
+      const deviceSessionId = String(body.deviceSessionId || '').trim().slice(0, 128);
+      const state = await hydrateFromFirestore(false);
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const db = getServerDb();
+
+      if (cleanCode && deviceSessionId) {
+        const conflict = isDeviceLockActiveForAnotherDevice(state, cleanCode, deviceSessionId, nowMs);
+        if (conflict) {
+          return res.status(409).json({
+            success: false,
+            deviceBlocked: true,
+            message: 'This code was opened on another device.',
+          });
+        }
+        const existingLock = state.deviceLocks[cleanCode];
+        if (existingLock && existingLock.deviceSessionId === deviceSessionId) {
+          existingLock.lastHeartbeatAt = nowIso;
+          await db.doc(`seminar_device_locks/${sanitizePassDocId(cleanCode)}`).set({ lastHeartbeatAt: nowIso }, { merge: true }).catch(() => {});
+        }
+      }
+
+      if (attendanceId && state.attendance[attendanceId]) {
+        const att = state.attendance[attendanceId];
+        att.lastHeartbeatAt = nowIso;
+        att.totalMinutes = Math.max(0, Math.round((nowMs - Date.parse(att.joinTime)) / 60_000));
+        persistState(state);
+        await db.doc(`seminar_attendance/${attendanceId}`).set(
+          { lastHeartbeatAt: nowIso, totalMinutes: att.totalMinutes },
+          { merge: true }
+        ).catch(() => {});
+      }
+
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Heartbeat error.' });
+    }
+  });
+
+  // 14. Attendance Leave + Release Device Lock
+  app.post('/api/seminar-manager/attendance/leave', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const attendanceId = String(body.attendanceId || '').trim();
+      const cleanCode = String(body.code || '').trim().toUpperCase();
+      const deviceSessionId = String(body.deviceSessionId || '').trim().slice(0, 128);
+      const state = await hydrateFromFirestore(false);
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const db = getServerDb();
+
+      if (cleanCode && state.deviceLocks[cleanCode]) {
+        if (!deviceSessionId || state.deviceLocks[cleanCode].deviceSessionId === deviceSessionId) {
+          delete state.deviceLocks[cleanCode];
+          await db.doc(`seminar_device_locks/${sanitizePassDocId(cleanCode)}`).delete().catch(() => {});
+        }
+      }
+
+      if (attendanceId && state.attendance[attendanceId]) {
+        const att = state.attendance[attendanceId];
+        att.leaveTime = nowIso;
+        att.lastHeartbeatAt = nowIso;
+        att.active = false;
+        att.totalMinutes = Math.max(1, Math.round((nowMs - Date.parse(att.joinTime)) / 60_000));
+        await db.doc(`seminar_attendance/${attendanceId}`).set(att, { merge: true }).catch(() => {});
+        await appendDispatchLog(state, {
+          code: att.code,
+          groupId: att.groupId,
+          channel: 'ATTENDANCE_LEAVE',
+          recipientPhone: att.studentPhone || att.studentName,
+          message: `${att.studentName} (${att.code}) left ${att.groupId} after ${att.totalMinutes} min(s).`,
+          deliveryStatus: 'SENT',
+          provider: 'live_classroom',
+        });
+      }
+
+      persistState(state);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Could not log leave.' });
+    }
+  });
+
+  // 15. Boss: Upload / Add PDF or Slides Material for ONE Automatic Class Group
+  app.post('/api/jamb-admin/seminar/materials/upload', async (req, res) => {
+    try {
+      const admin = await verifyAnyBossAdminRequest(req, true);
+      if (!admin) return res.status(401).json({ success: false, error: 'Unauthorized Boss Admin session.' });
+      const body = req.body || {};
+      const groupId = String(body.groupId || '').trim().toUpperCase();
+      const title = String(body.title || '').trim().slice(0, 140);
+      const fileName = String(body.fileName || title || 'study-material.pdf').trim().slice(0, 140);
+      const fileUrl = isSafeHttpUrl(body.fileUrl);
+      const fileType = String(body.fileType || 'PDF / Slides').trim().slice(0, 60);
+      const sizeLabel = String(body.sizeLabel || 'PDF').trim().slice(0, 40);
+
+      if (!ALL_CLASS_GROUPS.some((g) => g.groupId === groupId)) {
+        return res.status(400).json({ success: false, error: 'Select a valid Automatic Class Group.' });
+      }
+      if (!title || !fileUrl) {
+        return res.status(400).json({ success: false, error: 'Provide a Title and valid https:// file link (PDF / Slides).' });
+      }
+
+      const id = `mat_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const record: SeminarMaterialRecord = {
+        id,
+        groupId,
+        title,
+        fileName,
+        fileUrl,
+        fileType,
+        sizeLabel,
+        uploadedByEmail: admin.email,
+        createdAt: new Date().toISOString(),
+      };
+      const state = await hydrateFromFirestore(true);
+      state.materials[id] = record;
+      persistState(state);
+      await getServerDb().doc(`seminar_materials/${id}`).set(record, { merge: true }).catch(() => {});
+
+      await appendDispatchLog(state, {
+        code: groupId,
+        groupId,
+        channel: 'MATERIAL_UPLOAD',
+        recipientPhone: groupId,
+        message: `Uploaded material "${title}" for ${groupId} only.`,
+        deliveryStatus: 'SENT',
+        provider: 'boss_dashboard',
+      });
+
+      return res.json({ success: true, material: record, message: `Saved "${title}" for ${groupId} students.` });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save material.' });
+    }
+  });
+
+  app.post('/api/jamb-admin/seminar/materials/delete', async (req, res) => {
+    try {
+      const admin = await verifyAnyBossAdminRequest(req, true);
+      if (!admin) return res.status(401).json({ success: false, error: 'Unauthorized Boss Admin session.' });
+      const id = String(req.body?.id || '').trim();
+      if (!id) return res.status(400).json({ success: false, error: 'Material id required.' });
+      const state = await hydrateFromFirestore(true);
+      delete state.materials[id];
+      persistState(state);
+      await getServerDb().doc(`seminar_materials/${id}`).delete().catch(() => {});
+      return res.json({ success: true, message: 'Material deleted.' });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not delete material.' });
+    }
+  });
+
+  // 16. Student: Fetch ONLY materials belonging to their EFADO code's exact group
+  app.get('/api/seminar-manager/materials', async (req, res) => {
+    try {
+      const cleanCode = String(req.query.code || '').trim().toUpperCase();
+      if (!cleanCode) return res.status(400).json({ success: false, message: 'EFADO code is required.' });
+      const state = await hydrateFromFirestore(true);
+      const rec = state.codes[cleanCode];
+      if (!rec || (rec.source === 'voucher' && rec.voucherStatus === 'Unused')) {
+        return res.status(403).json({ success: false, message: 'Valid activated EFADO code required to access group materials.' });
+      }
+      return res.json({
+        success: true,
+        groupId: rec.groupId,
+        materials: getMaterialsForGroup(state, rec.groupId),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Could not load materials.' });
+    }
+  });
+
+  // 17. Boss / Tutor: Publish Recording / Replay for 7 Days
+  app.post('/api/jamb-admin/seminar/replays/save', async (req, res) => {
+    try {
+      const admin = await verifyAnyBossAdminRequest(req, true);
+      if (!admin) return res.status(401).json({ success: false, error: 'Unauthorized Boss Admin session.' });
+      const body = req.body || {};
+      const groupId = String(body.groupId || '').trim().toUpperCase();
+      const videoUrl = isSafeHttpUrl(body.videoUrl);
+      const state = await hydrateFromFirestore(true);
+      const schedule = state.schedules[groupId] || null;
+      const topic = String(body.topic || schedule?.topic || `${groupId} Seminar Replay`).trim().slice(0, 140);
+
+      if (!ALL_CLASS_GROUPS.some((g) => g.groupId === groupId)) {
+        return res.status(400).json({ success: false, error: 'Select a valid Automatic Class Group.' });
+      }
+      if (!videoUrl) {
+        return res.status(400).json({ success: false, error: 'Provide a valid https:// recording / replay URL.' });
+      }
+
+      const nowMs = Date.now();
+      const endedAtIso = schedule?.endAtIso && Date.parse(schedule.endAtIso) <= nowMs ? schedule.endAtIso : new Date(nowMs).toISOString();
+      const expiresAtIso = new Date(Date.parse(endedAtIso) + REPLAY_WINDOW_MS).toISOString();
+      const id = `rep_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const record: SeminarReplayRecord = {
+        id,
+        groupId,
+        scheduleId: schedule?.id || null,
+        topic,
+        videoUrl,
+        endedAtIso,
+        expiresAtIso,
+        uploadedByEmail: admin.email,
+        createdAt: new Date(nowMs).toISOString(),
+      };
+      state.replays[id] = record;
+      persistState(state);
+      await getServerDb().doc(`seminar_replays/${id}`).set(record, { merge: true }).catch(() => {});
+
+      await appendDispatchLog(state, {
+        code: groupId,
+        groupId,
+        channel: 'REPLAY_PUBLISHED',
+        recipientPhone: groupId,
+        message: `Published 7-day replay for "${topic}" (${groupId}).`,
+        deliveryStatus: 'SENT',
+        provider: 'boss_dashboard',
+      });
+
+      // Notify students inside EFADO Nexus Hub Chat
+      const students = Object.values(state.codes).filter(
+        (c) => c.groupId === groupId && !(c.source === 'voucher' && c.voucherStatus === 'Unused')
+      );
+      for (const student of students) {
+        const msg = buildNexusPostClassMessage({
+          studentName: student.studentName,
+          topic,
+          code: student.code,
+        });
+        await deliverToNexusHubChat({
+          student,
+          message: msg,
+          tag: 'POST_CLASS',
+          dedupKey: `${id}:REPLAY`,
+          topic,
+        });
+      }
+
+      return res.json({
+        success: true,
+        replay: record,
+        message: `Replay published for ${groupId} (available for 7 days) & sent to Nexus Hub Chat.`,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save replay.' });
+    }
+  });
+
+  // 18. Student: Access 7-day Replay with SAME EFADO code
+  app.get('/api/seminar-manager/replay', async (req, res) => {
+    try {
+      const cleanCode = String(req.query.code || '').trim().toUpperCase();
+      if (!cleanCode) return res.status(400).json({ success: false, message: 'EFADO code is required.' });
+      const state = await hydrateFromFirestore(true);
+      const rec = state.codes[cleanCode];
+      if (!rec || (rec.source === 'voucher' && rec.voucherStatus === 'Unused')) {
+        return res.status(403).json({ success: false, message: 'Valid activated EFADO code required.' });
+      }
+      const replay = getLatestActiveReplayForGroup(state, rec.groupId);
+      if (!replay) {
+        return res.status(404).json({
+          success: false,
+          message: 'No active replay is available right now (replays stay open for 7 days after class).',
+        });
+      }
+      return res.json({ success: true, replay, groupId: rec.groupId });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Could not load replay.' });
+    }
+  });
+
+  // 19. Student: Submit 1–5 Star Feedback
+  app.post('/api/seminar-manager/feedback', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const cleanCode = String(body.code || '').trim().toUpperCase();
+      const rating = Math.max(1, Math.min(5, Math.round(Number(body.rating || 0))));
+      const comment = String(body.comment || '').trim().slice(0, 500);
+      if (!cleanCode || !Number.isFinite(rating) || rating < 1 || rating > 5) {
+        return res.status(400).json({ success: false, message: 'Provide your EFADO code and a rating from 1 to 5 stars.' });
+      }
+      const state = await hydrateFromFirestore(true);
+      const rec = state.codes[cleanCode];
+      if (!rec || (rec.source === 'voucher' && rec.voucherStatus === 'Unused')) {
+        return res.status(403).json({ success: false, message: 'Valid activated EFADO code required.' });
+      }
+      const schedule = getLatestScheduleForGroup(state, rec.groupId);
+      const id = `fb_${sanitizePassDocId(cleanCode)}_${schedule?.id || 'general'}`;
+      const feedbackRec: SeminarFeedbackRecord = {
+        id,
+        code: cleanCode,
+        groupId: rec.groupId,
+        scheduleId: schedule?.id || null,
+        studentName: rec.studentName,
+        rating,
+        comment,
+        createdAt: new Date().toISOString(),
+      };
+      state.feedback[id] = feedbackRec;
+      persistState(state);
+      await getServerDb().doc(`seminar_feedback/${id}`).set(feedbackRec, { merge: true }).catch(() => {});
+
+      await appendDispatchLog(state, {
+        code: cleanCode,
+        groupId: rec.groupId,
+        channel: 'FEEDBACK',
+        recipientPhone: rec.studentName,
+        message: `${rec.studentName} rated ${rec.groupId}: ${rating}/5 stars${comment ? ` — "${comment}"` : ''}`,
+        deliveryStatus: 'SENT',
+        provider: 'nexus_hub_chat',
+      });
+
+      return res.json({ success: true, feedback: feedbackRec, message: 'Thank you! Your feedback has been saved.' });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Could not submit feedback.' });
+    }
+  });
+
+  // 20. Student: Check Auto PDF Certificate Eligibility & QR Metadata
+  app.get('/api/seminar-manager/certificate', async (req, res) => {
+    try {
+      const cleanCode = String(req.query.code || '').trim().toUpperCase();
+      if (!cleanCode) return res.status(400).json({ success: false, message: 'EFADO code is required.' });
+      const state = await hydrateFromFirestore(true);
+      const rec = state.codes[cleanCode];
+      if (!rec || (rec.source === 'voucher' && rec.voucherStatus === 'Unused')) {
+        return res.status(403).json({ success: false, message: 'Valid activated EFADO code required.' });
+      }
+      const schedule = getLatestScheduleForGroup(state, rec.groupId);
+      const cert = computeCertificateInfoForCode(state, rec, schedule);
+      if (cert.eligible) {
+        await appendDispatchLog(state, {
+          code: rec.code,
+          groupId: rec.groupId,
+          channel: 'CERTIFICATE',
+          recipientPhone: rec.studentName,
+          message: `Certificate ${cert.certificateId} verified for ${rec.studentName} (${cert.attendedDays}/${cert.requiredDays} days).`,
+          deliveryStatus: 'SENT',
+          provider: 'certificate_engine',
+        }).catch(() => {});
+      }
+      return res.json({ success: true, certificate: cert });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err?.message || 'Could not check certificate.' });
+    }
+  });
+
+  app.get('/api/seminar-manager/certificate/verify', async (req, res) => {
+    try {
+      const certId = String(req.query.certId || '').trim().toUpperCase();
+      const cleanCode = String(req.query.code || '').trim().toUpperCase();
+      if (!certId || !cleanCode) {
+        return res.status(400).json({ success: false, valid: false, message: 'Certificate ID and code are required.' });
+      }
+      const state = await hydrateFromFirestore(true);
+      const rec = state.codes[cleanCode];
+      if (!rec) return res.status(404).json({ success: false, valid: false, message: 'Certificate not found.' });
+      const schedule = getLatestScheduleForGroup(state, rec.groupId);
+      const cert = computeCertificateInfoForCode(state, rec, schedule);
+      const valid = cert.certificateId === certId && cert.eligible;
+      return res.json({ success: true, valid, certificate: valid ? cert : null });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, valid: false, message: err?.message || 'Verification failed.' });
     }
   });
 }

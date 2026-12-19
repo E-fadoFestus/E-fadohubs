@@ -16,6 +16,13 @@ import {
   Video,
   AlertTriangle,
   Ticket,
+  BellRing,
+  FileText,
+  Star,
+  Laptop,
+  PlayCircle,
+  ExternalLink,
+  Plus,
 } from 'lucide-react';
 import { adminApiFetch } from './adminApi';
 import {
@@ -26,7 +33,11 @@ import {
   formatReadableDate,
   SEMINAR_SCREENSHOT_HOURS_MINUTES,
   type SeminarAccessCodeRecord,
+  type SeminarAttendanceRecord,
   type SeminarDispatchLogRecord,
+  type SeminarFeedbackRecord,
+  type SeminarMaterialRecord,
+  type SeminarReplayRecord,
   type SeminarScheduleRecord,
   type SeminarTimeLockResult,
 } from '../../constants/seminarManagerConfig';
@@ -48,6 +59,14 @@ interface SeminarGroupOverviewItem {
   timeLock: SeminarTimeLockResult;
 }
 
+interface SeminarDeviceLockSummary {
+  code: string;
+  deviceSessionId: string;
+  studentName: string;
+  lockedAt: string;
+  lastHeartbeatAt: string;
+}
+
 interface SeminarOverviewResponse {
   success: boolean;
   adminEmail: string;
@@ -60,11 +79,21 @@ interface SeminarOverviewResponse {
     onlineCodes?: number;
     unusedVouchers?: number;
     usedVouchers?: number;
+    activeDevices?: number;
+    attendanceCount?: number;
+    materialsCount?: number;
+    replaysCount?: number;
+    feedbackCount?: number;
   };
   groups: SeminarGroupOverviewItem[];
   codes: SeminarAccessCodeRecord[];
   batches?: SeminarVoucherBatchSummary[];
   schedules: SeminarScheduleRecord[];
+  attendance?: SeminarAttendanceRecord[];
+  materials?: SeminarMaterialRecord[];
+  replays?: SeminarReplayRecord[];
+  feedback?: SeminarFeedbackRecord[];
+  deviceLocks?: SeminarDeviceLockSummary[];
   logs: SeminarDispatchLogRecord[];
   serverNowIso: string;
   error?: string;
@@ -87,14 +116,29 @@ export const AdminSeminarManagerTab: React.FC<{
   const [overview, setOverview] = useState<SeminarOverviewResponse | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('CLASS-1.5HR-8AM');
   const [filterTimeSlot, setFilterTimeSlot] = useState<'ALL' | '8AM' | '2PM' | '6PM'>('ALL');
-  const [subTab, setSubTab] = useState<'overview' | 'creator'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'creator' | 'attendance' | 'materials' | 'feedback'>('overview');
   const [codeFilter, setCodeFilter] = useState<'ALL' | 'ONLINE' | 'UNUSED' | 'USED'>('ALL');
   const [showAllCodes, setShowAllCodes] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [runningReminders, setRunningReminders] = useState(false);
 
   const [scheduleDate, setScheduleDate] = useState<string>(todayNigeriaDate());
   const [scheduleTopic, setScheduleTopic] = useState<string>('JAMB Live Seminar');
   const [meetingLink, setMeetingLink] = useState<string>('');
+
+  // Attendance / Materials / Replay / Feedback filter & form states
+  const [attendanceGroupFilter, setAttendanceGroupFilter] = useState<string>('ALL');
+  const [materialGroupId, setMaterialGroupId] = useState<string>('CLASS-1.5HR-8AM');
+  const [materialTitle, setMaterialTitle] = useState<string>('');
+  const [materialUrl, setMaterialUrl] = useState<string>('');
+  const [materialType, setMaterialType] = useState<string>('PDF Notes');
+  const [savingMaterial, setSavingMaterial] = useState(false);
+  const [deletingMaterialId, setDeletingMaterialId] = useState<string | null>(null);
+
+  const [replayGroupId, setReplayGroupId] = useState<string>('CLASS-1.5HR-8AM');
+  const [replayTopic, setReplayTopic] = useState<string>('');
+  const [replayUrl, setReplayUrl] = useState<string>('');
+  const [savingReplay, setSavingReplay] = useState(false);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -247,6 +291,124 @@ export const AdminSeminarManagerTab: React.FC<{
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
+  const handleRunReminders = async () => {
+    setRunningReminders(true);
+    try {
+      const res = await adminApiFetch<{ success: boolean; message?: string; error?: string }>(
+        '/api/jamb-admin/seminar/run-reminders',
+        { method: 'POST', body: JSON.stringify({}) },
+        adminToken
+      );
+      if (!res.ok || !res.data?.success) {
+        onError(res.data?.error || 'Could not process due reminders.');
+        return;
+      }
+      onToast(res.data.message || 'Due Nexus Hub Chat reminders processed.');
+      await loadOverview();
+    } catch (err: any) {
+      onError(err?.message || 'Could not process due reminders.');
+    } finally {
+      setRunningReminders(false);
+    }
+  };
+
+  const handleUploadMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = materialTitle.trim();
+    const url = materialUrl.trim();
+    if (!title || !/^https?:\/\//i.test(url)) {
+      onError('Enter a material title and a valid https:// PDF or Slides URL.');
+      return;
+    }
+    setSavingMaterial(true);
+    try {
+      const res = await adminApiFetch<{ success: boolean; message?: string; error?: string }>(
+        '/api/jamb-admin/seminar/materials/upload',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            groupId: materialGroupId,
+            title,
+            fileName: `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`,
+            fileUrl: url,
+            fileType: materialType,
+            sizeLabel: materialType,
+          }),
+        },
+        adminToken
+      );
+      if (!res.ok || !res.data?.success) {
+        onError(res.data?.error || 'Could not save study material.');
+        return;
+      }
+      setMaterialTitle('');
+      setMaterialUrl('');
+      onToast(res.data.message || `Material saved for ${materialGroupId}.`);
+      await loadOverview();
+    } catch (err: any) {
+      onError(err?.message || 'Could not save study material.');
+    } finally {
+      setSavingMaterial(false);
+    }
+  };
+
+  const handleDeleteMaterial = async (id: string) => {
+    setDeletingMaterialId(id);
+    try {
+      const res = await adminApiFetch<{ success: boolean; message?: string; error?: string }>(
+        '/api/jamb-admin/seminar/materials/delete',
+        { method: 'POST', body: JSON.stringify({ id }) },
+        adminToken
+      );
+      if (!res.ok || !res.data?.success) {
+        onError(res.data?.error || 'Could not delete material.');
+        return;
+      }
+      onToast(res.data.message || 'Material deleted.');
+      await loadOverview();
+    } catch (err: any) {
+      onError(err?.message || 'Could not delete material.');
+    } finally {
+      setDeletingMaterialId(null);
+    }
+  };
+
+  const handleSaveReplay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = replayUrl.trim();
+    if (!/^https?:\/\//i.test(url)) {
+      onError('Enter a valid https:// recording or replay URL.');
+      return;
+    }
+    setSavingReplay(true);
+    try {
+      const res = await adminApiFetch<{ success: boolean; message?: string; error?: string }>(
+        '/api/jamb-admin/seminar/replays/save',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            groupId: replayGroupId,
+            topic: replayTopic.trim() || undefined,
+            videoUrl: url,
+          }),
+        },
+        adminToken
+      );
+      if (!res.ok || !res.data?.success) {
+        onError(res.data?.error || 'Could not publish replay.');
+        return;
+      }
+      setReplayTopic('');
+      setReplayUrl('');
+      onToast(res.data.message || `7-day replay published for ${replayGroupId}.`);
+      await loadOverview();
+    } catch (err: any) {
+      onError(err?.message || 'Could not publish replay.');
+    } finally {
+      setSavingReplay(false);
+    }
+  };
+
   const displayedCodes = useMemo(() => {
     const base = showAllCodes ? overview?.codes || [] : selectedGroup?.members || [];
     if (codeFilter === 'ONLINE') return base.filter((c) => c.source !== 'voucher');
@@ -254,6 +416,26 @@ export const AdminSeminarManagerTab: React.FC<{
     if (codeFilter === 'USED') return base.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Used');
     return base;
   }, [showAllCodes, overview, selectedGroup, codeFilter]);
+
+  const filteredAttendance = useMemo(() => {
+    const rows = overview?.attendance || [];
+    if (attendanceGroupFilter === 'ALL') return rows;
+    return rows.filter((r) => r.groupId === attendanceGroupFilter);
+  }, [overview, attendanceGroupFilter]);
+
+  const feedbackAverage = useMemo(() => {
+    const list = overview?.feedback || [];
+    if (list.length === 0) return 0;
+    const sum = list.reduce((acc, f) => acc + (Number(f.rating) || 0), 0);
+    return Math.round((sum / list.length) * 10) / 10;
+  }, [overview]);
+
+  const formatTimeShort = (iso: string | null) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Africa/Lagos' });
+  };
 
   return (
     <div className="space-y-6">
@@ -272,15 +454,27 @@ export const AdminSeminarManagerTab: React.FC<{
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadOverview()}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#0A1D4E] hover:bg-sky-50 text-xs sm:text-sm font-black shadow cursor-pointer"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh Groups</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleRunReminders()}
+            disabled={runningReminders}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FDE047] hover:bg-yellow-300 disabled:opacity-60 text-[#0A1D4E] text-xs sm:text-sm font-black shadow cursor-pointer"
+          >
+            <BellRing className={`w-4 h-4 ${runningReminders ? 'animate-pulse' : ''}`} />
+            <span>{runningReminders ? 'Sending...' : 'Send Due Reminders (Nexus Chat)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#0A1D4E] hover:bg-sky-50 text-xs sm:text-sm font-black shadow cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh Groups</span>
+          </button>
+        </div>
       </div>
 
       {/* Sub-Navigation inside Seminar Manager */}
@@ -308,6 +502,42 @@ export const AdminSeminarManagerTab: React.FC<{
         >
           <Ticket className="w-4 h-4 text-[#FDE047]" />
           <span>Seminar Code Creator</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('attendance')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-all ${
+            subTab === 'attendance'
+              ? 'bg-[#0A1D4E] text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#0A1D4E]'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Attendance &amp; Devices ({overview?.totals.activeDevices ?? 0})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('materials')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-all ${
+            subTab === 'materials'
+              ? 'bg-purple-700 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#0A1D4E]'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          <span>Materials &amp; Replay</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('feedback')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-all ${
+            subTab === 'feedback'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#0A1D4E]'
+          }`}
+        >
+          <Star className="w-4 h-4" />
+          <span>Feedback ({overview?.totals.feedbackCount ?? 0})</span>
         </button>
       </div>
 
@@ -349,6 +579,395 @@ export const AdminSeminarManagerTab: React.FC<{
           onToast={onToast}
           onError={onError}
         />
+      ) : subTab === 'attendance' ? (
+        <div className="space-y-5">
+          {/* Active Single-Device Locks */}
+          <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-[#0A1D4E] flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-[#0066F5]" />
+                  <span>Active Devices Right Now ({overview?.deviceLocks?.length ?? 0})</span>
+                </h3>
+                <p className="text-xs font-semibold text-slate-500">
+                  One EFADO code = One student = One active device at a time. Second device logins are automatically blocked.
+                </p>
+              </div>
+            </div>
+            {(overview?.deviceLocks?.length ?? 0) === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center text-xs font-bold text-slate-500">
+                No active student device locks right now.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {overview!.deviceLocks!.map((lock) => (
+                  <div
+                    key={lock.code}
+                    className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-black text-[#0A1D4E]">{lock.code}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 text-[10px] font-black">
+                        Active
+                      </span>
+                    </div>
+                    <p className="font-bold text-slate-700">{lock.studentName}</p>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Locked: {formatTimeShort(lock.lockedAt)} · Ping: {formatTimeShort(lock.lastHeartbeatAt)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Attendance Records */}
+          <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-[#0A1D4E]">
+                  Class Attendance Log ({filteredAttendance.length})
+                </h3>
+                <p className="text-xs font-semibold text-slate-500">
+                  Tracks exact Join Time, Leave Time, and Total Minutes per EFADO code and group.
+                </p>
+              </div>
+              <select
+                value={attendanceGroupFilter}
+                onChange={(e) => setAttendanceGroupFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-black text-[#0A1D4E]"
+              >
+                <option value="ALL">All Groups</option>
+                {(overview?.groups || []).map((g) => (
+                  <option key={g.groupId} value={g.groupId}>
+                    {g.groupId}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {filteredAttendance.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs sm:text-sm font-bold text-slate-500">
+                No attendance records logged yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] font-black uppercase text-slate-500">
+                      <th className="py-2.5 pr-3">Code</th>
+                      <th className="py-2.5 pr-3">Student</th>
+                      <th className="py-2.5 pr-3">Group</th>
+                      <th className="py-2.5 pr-3">Date</th>
+                      <th className="py-2.5 pr-3">Join Time</th>
+                      <th className="py-2.5 pr-3">Leave Time</th>
+                      <th className="py-2.5 text-right">Total Minutes</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredAttendance.map((att) => (
+                      <tr key={att.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 pr-3 font-mono font-black text-[#0A1D4E]">{att.code}</td>
+                        <td className="py-2.5 pr-3">
+                          <p className="font-bold text-[#0A1D4E]">{att.studentName}</p>
+                          <p className="text-[11px] text-slate-500">{att.studentPhone || '—'}</p>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span className="px-2 py-0.5 rounded-md bg-[#DCEBFF] text-[#0066F5] font-black">
+                            {att.groupId}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-700">{formatReadableDate(att.date)}</td>
+                        <td className="py-2.5 pr-3 font-semibold text-emerald-800">{formatTimeShort(att.joinTime)}</td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-600">
+                          {att.leaveTime ? formatTimeShort(att.leaveTime) : att.active ? 'In Class' : '—'}
+                        </td>
+                        <td className="py-2.5 text-right font-black text-[#0A1D4E] tabular-nums">
+                          {att.totalMinutes} min
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : subTab === 'materials' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Group-Locked Materials Uploader */}
+          <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div>
+              <h3 className="text-base sm:text-lg font-black text-[#0A1D4E] flex items-center gap-2">
+                <FileText className="w-4 h-4 text-purple-700" />
+                <span>Class Materials (PDF / Slides per Group)</span>
+              </h3>
+              <p className="text-xs font-semibold text-slate-500">
+                Only students holding an activated EFADO code for the chosen group can download these files.
+              </p>
+            </div>
+
+            <form onSubmit={handleUploadMaterial} className="space-y-3 rounded-2xl bg-purple-50/60 border border-purple-200 p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">Class Group *</label>
+                  <select
+                    value={materialGroupId}
+                    onChange={(e) => setMaterialGroupId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0A1D4E]"
+                  >
+                    {(overview?.groups || []).map((g) => (
+                      <option key={g.groupId} value={g.groupId}>
+                        {g.groupId} ({g.hoursLabel} · {g.timeLabel})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">File Type</label>
+                  <select
+                    value={materialType}
+                    onChange={(e) => setMaterialType(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0A1D4E]"
+                  >
+                    <option value="PDF Notes">PDF Notes</option>
+                    <option value="Slides Deck">Slides Deck</option>
+                    <option value="Past Questions PDF">Past Questions PDF</option>
+                    <option value="Worksheet">Worksheet</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">Material Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={materialTitle}
+                  onChange={(e) => setMaterialTitle(e.target.value)}
+                  placeholder="e.g. JAMB English Comprehension Summary PDF"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0A1D4E]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">Download URL (https://) *</label>
+                <input
+                  type="url"
+                  required
+                  value={materialUrl}
+                  onChange={(e) => setMaterialUrl(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0A1D4E]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingMaterial}
+                className="w-full py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{savingMaterial ? 'Saving...' : 'Add Group Material'}</span>
+              </button>
+            </form>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {(overview?.materials?.length ?? 0) === 0 ? (
+                <p className="text-xs font-semibold text-slate-500 text-center py-4">No materials uploaded yet.</p>
+              ) : (
+                overview!.materials!.map((mat) => (
+                  <div
+                    key={mat.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded bg-[#DCEBFF] text-[#0066F5] text-[10px] font-black">
+                          {mat.groupId}
+                        </span>
+                        <span className="font-black text-[#0A1D4E] truncate">{mat.title}</span>
+                      </div>
+                      <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                        {mat.fileType} · {formatReadableDate(mat.createdAt.slice(0, 10))}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={mat.fileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 text-[#0066F5] hover:bg-sky-50"
+                        title="Open file"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        disabled={deletingMaterialId === mat.id}
+                        onClick={() => void handleDeleteMaterial(mat.id)}
+                        className="p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* 7-Day Replay Publisher */}
+          <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div>
+              <h3 className="text-base sm:text-lg font-black text-[#0A1D4E] flex items-center gap-2">
+                <PlayCircle className="w-4 h-4 text-[#0A4D2E]" />
+                <span>7-Day Recording &amp; Replay Publisher</span>
+              </h3>
+              <p className="text-xs font-semibold text-slate-500">
+                Publishing a replay unlocks it for 7 days using the same EFADO code and sends a post-class Nexus Hub Chat alert.
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveReplay} className="space-y-3 rounded-2xl bg-emerald-50/60 border border-emerald-200 p-4">
+              <div>
+                <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">Class Group *</label>
+                <select
+                  value={replayGroupId}
+                  onChange={(e) => setReplayGroupId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0A1D4E]"
+                >
+                  {(overview?.groups || []).map((g) => (
+                    <option key={g.groupId} value={g.groupId}>
+                      {g.groupId} ({g.hoursLabel} · {g.timeLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">Replay Topic (optional)</label>
+                <input
+                  type="text"
+                  value={replayTopic}
+                  onChange={(e) => setReplayTopic(e.target.value)}
+                  placeholder="Defaults to the group's scheduled topic"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0A1D4E]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-black text-[#0A1D4E] mb-1">Recording / Replay URL (https://) *</label>
+                <input
+                  type="url"
+                  required
+                  value={replayUrl}
+                  onChange={(e) => setReplayUrl(e.target.value)}
+                  placeholder="https://youtube.com/... or https://drive.google.com/..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0A1D4E]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingReplay}
+                className="w-full py-2.5 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] disabled:opacity-60 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <PlayCircle className="w-4 h-4 text-[#FDE047]" />
+                <span>{savingReplay ? 'Publishing...' : 'Publish 7-Day Replay & Notify Nexus Chat'}</span>
+              </button>
+            </form>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {(overview?.replays?.length ?? 0) === 0 ? (
+                <p className="text-xs font-semibold text-slate-500 text-center py-4">No class replays published yet.</p>
+              ) : (
+                overview!.replays!.map((rep) => {
+                  const expired = Date.parse(rep.expiresAtIso) < Date.now();
+                  return (
+                    <div
+                      key={rep.id}
+                      className="rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 rounded bg-[#DCEBFF] text-[#0066F5] text-[10px] font-black">
+                            {rep.groupId}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black ${expired ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'}`}>
+                            {expired ? 'Expired' : 'Active 7d'}
+                          </span>
+                          <span className="font-black text-[#0A1D4E] truncate">{rep.topic}</span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                          Expires: {formatReadableDate(rep.expiresAtIso.slice(0, 10))}
+                        </p>
+                      </div>
+                      <a
+                        href={rep.videoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0A4D2E] text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open</span>
+                      </a>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : subTab === 'feedback' ? (
+        <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base sm:text-lg font-black text-[#0A1D4E] flex items-center gap-2">
+                <Star className="w-5 h-5 text-amber-500 fill-amber-400" />
+                <span>Student Class Ratings &amp; Feedback ({overview?.feedback?.length ?? 0})</span>
+              </h3>
+              <p className="text-xs font-semibold text-slate-500">
+                1–5 star ratings submitted after class with verified EFADO codes.
+              </p>
+            </div>
+            {(overview?.feedback?.length ?? 0) > 0 && (
+              <div className="px-4 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 font-black text-sm">
+                Average: {feedbackAverage} / 5.0 ★
+              </div>
+            )}
+          </div>
+
+          {(overview?.feedback?.length ?? 0) === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs sm:text-sm font-bold text-slate-500">
+              No student ratings submitted yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {overview!.feedback!.map((fb) => (
+                <div
+                  key={fb.id}
+                  className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-black text-[#0A1D4E]">{fb.code}</span>
+                      <span className="px-2 py-0.5 rounded bg-[#DCEBFF] text-[#0066F5] text-[10px] font-black">
+                        {fb.groupId}
+                      </span>
+                    </div>
+                    <span className="font-black text-amber-600">
+                      {'★'.repeat(Math.max(1, Math.min(5, Number(fb.rating) || 0)))}
+                      <span className="text-slate-300">
+                        {'★'.repeat(5 - Math.max(1, Math.min(5, Number(fb.rating) || 0)))}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="font-bold text-slate-700">{fb.studentName}</p>
+                  {fb.comment && <p className="text-slate-600 font-medium">{fb.comment}</p>}
+                  <p className="text-[10px] font-semibold text-slate-400">
+                    {formatReadableDate(fb.createdAt.slice(0, 10))}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       ) : (
         <>
 
@@ -788,33 +1407,47 @@ export const AdminSeminarManagerTab: React.FC<{
         )}
       </div>
 
-      {/* Dispatch Logs */}
+      {/* Sync & Dispatch Logs */}
       {(overview?.logs?.length ?? 0) > 0 && (
         <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
           <h3 className="text-sm sm:text-base font-black text-[#0A1D4E]">
-            SMS, WhatsApp &amp; Schedule Dispatch Log
+            Sync Log — Nexus Chat, Reminders, Attendance, Devices, Materials &amp; SMS/WA
           </h3>
-          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-            {overview!.logs.slice(0, 30).map((log) => (
-              <div
-                key={log.id}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded bg-[#0A1D4E] text-white text-[10px] font-black">
-                      {log.channel}
-                    </span>
-                    <span className="font-mono font-black text-[#0066F5]">{log.code}</span>
-                    <span className="text-slate-500 font-semibold">→ {log.recipientPhone || '—'}</span>
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {overview!.logs.slice(0, 60).map((log) => {
+              const badgeCls =
+                log.channel === 'DEVICE_BLOCKED'
+                  ? 'bg-rose-700 text-white'
+                  : log.channel.startsWith('NEXUS_')
+                  ? 'bg-purple-700 text-white'
+                  : log.channel.startsWith('ATTENDANCE_')
+                  ? 'bg-emerald-700 text-white'
+                  : log.channel === 'MATERIAL_UPLOAD' || log.channel === 'REPLAY_PUBLISHED'
+                  ? 'bg-[#0066F5] text-white'
+                  : log.channel === 'CERTIFICATE' || log.channel === 'FEEDBACK'
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-[#0A1D4E] text-white';
+              return (
+                <div
+                  key={log.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-black ${badgeCls}`}>
+                        {log.channel}
+                      </span>
+                      <span className="font-mono font-black text-[#0066F5]">{log.code}</span>
+                      <span className="text-slate-500 font-semibold">→ {log.recipientPhone || '—'}</span>
+                    </div>
+                    <p className="text-[11px] font-medium text-slate-600 truncate mt-0.5">{log.message}</p>
                   </div>
-                  <p className="text-[11px] font-medium text-slate-600 truncate mt-0.5">{log.message}</p>
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                    {log.deliveryStatus}
+                  </span>
                 </div>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
-                  {log.deliveryStatus}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

@@ -25,7 +25,13 @@ export const CLASS_TIME_START_HOUR_24: Record<ClassTimeValue, number> = {
 
 export type SeminarCodeStatus = 'WAIT_FOR_SCHEDULE' | 'SCHEDULED' | 'ENDED';
 
-export type SeminarTimeLockState = 'NOT_SCHEDULED' | 'BEFORE' | 'ACTIVE' | 'ENDED';
+export type SeminarTimeLockState = 'NOT_SCHEDULED' | 'BEFORE' | 'WAITING_ROOM' | 'ACTIVE' | 'ENDED';
+
+export type SeminarRoomMode = 'BLOCKED' | 'WAITING_ROOM' | 'LIVE' | 'ENDED';
+
+export const WAITING_ROOM_LEAD_MS = 10 * 60 * 1000; // 10 minutes before class start
+export const REPLAY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7 days after class end
+export const DEVICE_LOCK_TTL_MS = 2 * 60 * 1000; // 2 minutes heartbeat timeout
 
 export interface SeminarAccessCodeRecord {
   code: string; // unified format: EFADO-[Hours]-[Time]-[Number] e.g. EFADO-30M-8AM-8854
@@ -88,11 +94,28 @@ export interface SeminarScheduleRecord {
   updatedAt: string;
 }
 
+export type SeminarDispatchChannel =
+  | 'SMS'
+  | 'WHATSAPP'
+  | 'SCHEDULE_NOTICE'
+  | 'NEXUS_CHAT'
+  | 'NEXUS_REMINDER_24H'
+  | 'NEXUS_REMINDER_1H'
+  | 'NEXUS_REMINDER_10M'
+  | 'NEXUS_POST_CLASS'
+  | 'ATTENDANCE_JOIN'
+  | 'ATTENDANCE_LEAVE'
+  | 'DEVICE_BLOCKED'
+  | 'MATERIAL_UPLOAD'
+  | 'REPLAY_PUBLISHED'
+  | 'FEEDBACK'
+  | 'CERTIFICATE';
+
 export interface SeminarDispatchLogRecord {
   id: string;
   code: string;
   groupId: string;
-  channel: 'SMS' | 'WHATSAPP' | 'SCHEDULE_NOTICE';
+  channel: SeminarDispatchChannel;
   recipientPhone: string;
   message: string;
   deliveryStatus: 'SENT' | 'QUEUED_LINK' | 'FAILED';
@@ -100,15 +123,87 @@ export interface SeminarDispatchLogRecord {
   createdAt: string;
 }
 
+export interface SeminarAttendanceRecord {
+  id: string;
+  code: string;
+  groupId: string;
+  scheduleId: string | null;
+  studentName: string;
+  studentPhone: string;
+  date: string; // YYYY-MM-DD
+  joinTime: string; // ISO
+  leaveTime: string | null; // ISO
+  lastHeartbeatAt: string; // ISO
+  totalMinutes: number;
+  deviceSessionId: string;
+  active: boolean;
+}
+
+export interface SeminarMaterialRecord {
+  id: string;
+  groupId: string;
+  title: string;
+  fileName: string;
+  fileUrl: string;
+  fileType: string;
+  sizeLabel: string;
+  uploadedByEmail: string;
+  createdAt: string;
+}
+
+export interface SeminarReplayRecord {
+  id: string;
+  groupId: string;
+  scheduleId: string | null;
+  topic: string;
+  videoUrl: string;
+  endedAtIso: string;
+  expiresAtIso: string;
+  uploadedByEmail: string;
+  createdAt: string;
+}
+
+export interface SeminarFeedbackRecord {
+  id: string;
+  code: string;
+  groupId: string;
+  scheduleId: string | null;
+  studentName: string;
+  rating: number; // 1..5
+  comment: string;
+  createdAt: string;
+}
+
+export interface SeminarCertificateInfo {
+  eligible: boolean;
+  attendedDays: number;
+  requiredDays: number;
+  totalMinutes: number;
+  certificateId: string;
+  studentName: string;
+  course: string;
+  hoursLabel: string;
+  days: number;
+  completedDate: string;
+  code: string;
+  groupId: string;
+  verifyUrl: string;
+}
+
 export interface SeminarTimeLockResult {
   state: SeminarTimeLockState;
+  roomMode: SeminarRoomMode;
   allowed: boolean;
+  waitingRoom?: boolean;
   message: string;
   schedule: SeminarScheduleRecord | null;
   formattedDate?: string;
   formattedTimeRange?: string;
   startsInMs?: number;
   endsInMs?: number;
+  waitingRoomOpenAtIso?: string;
+  replayAvailable?: boolean;
+  replayAvailableUntilIso?: string;
 }
 
 export function pad2(n: number): string {
@@ -244,8 +339,91 @@ export function buildSmsShareUrl(rawPhone: string, message: string): string {
   return cleanPhone ? `sms:${cleanPhone}?body=${encoded}` : `sms:?body=${encoded}`;
 }
 
+export function buildNexusScheduleMessage(params: {
+  studentName: string;
+  topic: string;
+  date: string;
+  displayTimeRange: string;
+  groupId: string;
+  code: string;
+}): string {
+  const cleanName = params.studentName?.trim() || 'Student';
+  const readableDate = formatReadableDate(params.date);
+  return `Hello ${cleanName}, Your EFADO Seminar Class ${params.topic} is scheduled for ${readableDate}, ${params.displayTimeRange}, ${params.groupId}. Your Code: ${params.code}. Click to See Your Schedule / Join Class. See you there!`;
+}
+
+export function buildNexusReminderMessage(params: {
+  studentName: string;
+  topic: string;
+  date: string;
+  displayTimeRange: string;
+  groupId: string;
+  code: string;
+  reminderKind: '24H' | '1H' | '10M';
+}): string {
+  const cleanName = params.studentName?.trim() || 'Student';
+  const readableDate = formatReadableDate(params.date);
+  const label =
+    params.reminderKind === '24H'
+      ? 'in 1 day'
+      : params.reminderKind === '1H'
+        ? 'in 1 hour'
+        : 'in 10 minutes (Waiting Room is NOW OPEN!)';
+  return `Reminder: Hello ${cleanName}, your EFADO Seminar Class "${params.topic}" (${params.groupId}) starts ${label} — ${readableDate}, ${params.displayTimeRange}. Your Code: ${params.code}. Open EFADO Learn to join!`;
+}
+
+export function buildNexusPostClassMessage(params: {
+  studentName: string;
+  topic: string;
+  code: string;
+}): string {
+  const cleanName = params.studentName?.trim() || 'Student';
+  return `Hello ${cleanName}, your "${params.topic}" class (Code: ${params.code}) has ended. Class ended. Replay available for 7 days. Download Notes. Give Feedback.`;
+}
+
+const BAD_WORDS_LIST = [
+  'fuck',
+  'fucking',
+  'shit',
+  'bitch',
+  'asshole',
+  'bastard',
+  'dick',
+  'pussy',
+  'scam',
+  'scammer',
+  'idiot',
+  'stupid',
+  'fool',
+  'madman',
+  'oloriburuku',
+  'olodo',
+  'mumu',
+  'ashawo',
+  'werey',
+  'kolo',
+];
+
+export function sanitizeClassroomChatText(input: string): { text: string; filtered: boolean } {
+  let text = String(input || '').trim().slice(0, 1000);
+  let filtered = false;
+  for (const word of BAD_WORDS_LIST) {
+    const regex = new RegExp(`\\b${word}\\b`, 'gi');
+    if (regex.test(text)) {
+      filtered = true;
+      text = text.replace(regex, (m) => '*'.repeat(Math.max(3, m.length)));
+    }
+  }
+  return { text, filtered };
+}
+
 /**
  * Strict Time Lock evaluator for a unified EFADO-[Hours]-[Time]-[Number] code and its group's schedule.
+ * - No schedule -> BLOCKED ("Wait for Schedule Date. Your group has not been scheduled yet.")
+ * - > 10m before start -> BLOCKED ("Your time is not yet. Your class is [Date, Time]. Come back at your time.")
+ * - 10m before start until start -> WAITING_ROOM (Waiting Room only, NOT main class)
+ * - During window -> LIVE (allowed: true)
+ * - After end -> ENDED ("Your class has ended.", Replay available for 7 days)
  */
 export function evaluateSeminarTimeLock(
   schedule: SeminarScheduleRecord | null,
@@ -259,69 +437,95 @@ export function evaluateSeminarTimeLock(
   nowMs: number = Date.now()
 ): SeminarTimeLockResult {
   if (!schedule || !schedule.startAtIso || !schedule.endAtIso) {
-    const hLabel =
-      accessRecord?.hoursLabel ||
-      getHoursOption(accessRecord?.minutesPerDay)?.label ||
-      'your selected hours';
-    const tLabel =
-      accessRecord?.timeLabel ||
-      getTimeOption(accessRecord?.classTime)?.label ||
-      'your selected class time';
     const groupText = accessRecord?.groupId ? ` (${accessRecord.groupId})` : '';
     return {
       state: 'NOT_SCHEDULED',
+      roomMode: 'BLOCKED',
       allowed: false,
+      waitingRoom: false,
       schedule: null,
-      message: `Wait for Schedule Date. Your group${groupText} — ${hLabel}, ${tLabel} has not been scheduled yet.`,
+      message: `Wait for Schedule Date. Your group has not been scheduled yet.${groupText ? ` ${groupText}` : ''}`,
     };
   }
 
   const startMs = Date.parse(schedule.startAtIso);
   const endMs = Date.parse(schedule.endAtIso);
   const formattedDate = formatReadableDate(schedule.date);
-  const formattedTimeRange = schedule.displayTimeRange || `${formatTime12h(schedule.startTime)} - ${formatTime12h(schedule.endTime)}`;
+  const formattedTimeRange =
+    schedule.displayTimeRange || `${formatTime12h(schedule.startTime)} - ${formatTime12h(schedule.endTime)}`;
 
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
     return {
       state: 'NOT_SCHEDULED',
+      roomMode: 'BLOCKED',
       allowed: false,
+      waitingRoom: false,
       schedule,
       formattedDate,
       formattedTimeRange,
-      message: 'Wait for Schedule Date. Your class schedule is being updated.',
+      message: 'Wait for Schedule Date. Your group has not been scheduled yet.',
     };
   }
 
-  if (nowMs < startMs) {
+  const waitingOpenMs = startMs - WAITING_ROOM_LEAD_MS;
+  const waitingRoomOpenAtIso = new Date(waitingOpenMs).toISOString();
+
+  if (nowMs < waitingOpenMs) {
     return {
       state: 'BEFORE',
+      roomMode: 'BLOCKED',
       allowed: false,
+      waitingRoom: false,
       schedule,
       formattedDate,
       formattedTimeRange,
       startsInMs: startMs - nowMs,
+      waitingRoomOpenAtIso,
       message: `Your time is not yet. Your class is ${formattedDate}, ${formattedTimeRange}. Come back at your time.`,
     };
   }
 
-  if (nowMs > endMs) {
+  if (nowMs >= waitingOpenMs && nowMs < startMs) {
     return {
-      state: 'ENDED',
+      state: 'WAITING_ROOM',
+      roomMode: 'WAITING_ROOM',
       allowed: false,
+      waitingRoom: true,
       schedule,
       formattedDate,
       formattedTimeRange,
+      startsInMs: startMs - nowMs,
+      waitingRoomOpenAtIso,
+      message: `Waiting Room is open. Your class is ${formattedDate}, ${formattedTimeRange}. Main class starts when the countdown hits zero.`,
+    };
+  }
+
+  if (nowMs > endMs) {
+    const replayUntilMs = endMs + REPLAY_WINDOW_MS;
+    return {
+      state: 'ENDED',
+      roomMode: 'ENDED',
+      allowed: false,
+      waitingRoom: false,
+      schedule,
+      formattedDate,
+      formattedTimeRange,
+      replayAvailable: nowMs <= replayUntilMs,
+      replayAvailableUntilIso: new Date(replayUntilMs).toISOString(),
       message: 'Your class has ended.',
     };
   }
 
   return {
     state: 'ACTIVE',
+    roomMode: 'LIVE',
     allowed: true,
+    waitingRoom: false,
     schedule,
     formattedDate,
     formattedTimeRange,
     endsInMs: endMs - nowMs,
+    waitingRoomOpenAtIso,
     message: `Your class is live now (${formattedDate}, ${formattedTimeRange}). Welcome in!`,
   };
 }

@@ -22,7 +22,8 @@ import {
   BarChart3,
   Puzzle,
   MessageSquare,
-  ShieldCheck
+  ShieldCheck,
+  Clock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile } from '../../types';
@@ -33,6 +34,7 @@ import { JambPaymentPortal, SEMINAR_PASSES_STORAGE_KEY } from './JambPaymentPort
 import { FacilitatorDashboard } from './FacilitatorDashboard';
 import { StudentClassScheduleView } from './StudentClassScheduleView';
 import { SeminarSchedulePopup } from './SeminarSchedulePopup';
+import { SeminarPostClassModal } from './SeminarPostClassModal';
 import {
   JAMB_SUPPORTED_CURRENCIES,
   isReachFacilitator,
@@ -142,6 +144,20 @@ export const SeminarPortal: React.FC<{
   const [codeMessage, setCodeMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [checkingCode, setCheckingCode] = useState(false);
   const [showSchedulePopup, setShowSchedulePopup] = useState(false);
+  const [showPostClassModal, setShowPostClassModal] = useState(false);
+  const [postClassInitialTab, setPostClassInitialTab] = useState<'replay' | 'materials' | 'certificate' | 'feedback'>('replay');
+  const [waitingRoomInfo, setWaitingRoomInfo] = useState<{
+    code: string;
+    groupId: string;
+    topic: string;
+    date: string;
+    displayTimeRange: string;
+    startAtIso: string;
+    studentName: string;
+    durationMinutes: number;
+    scheduleId: string;
+  } | null>(null);
+  const [waitingCountdown, setWaitingCountdown] = useState<string>('--:--');
   const [showZoomClass, setShowZoomClass] = useState(false);
   const [activeZoomSession, setActiveZoomSession] = useState<{
     seminarId: string;
@@ -150,13 +166,42 @@ export const SeminarPortal: React.FC<{
     seminarCode?: string;
     studentName?: string;
     durationMinutes?: number;
+    groupId?: string;
+    deviceSessionId?: string;
   }>({
     seminarId: NEXT_SEMINAR.id,
     topic: NEXT_SEMINAR.topic,
     teacher: NEXT_SEMINAR.teacher,
   });
 
+  const deviceSessionId = React.useMemo(() => {
+    try {
+      const key = 'efado_seminar_device_session';
+      const existing = sessionStorage.getItem(key);
+      if (existing) return existing;
+      const created = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(key, created);
+      return created;
+    } catch {
+      return `dev_${Date.now().toString(36)}`;
+    }
+  }, []);
+
   const isTeacher = isReachFacilitator(user);
+
+  // Live countdown tick for EFADO Waiting Room (10 mins before class)
+  React.useEffect(() => {
+    if (!waitingRoomInfo) return;
+    const tick = () => {
+      const diff = Math.max(0, Date.parse(waitingRoomInfo.startAtIso) - Date.now());
+      const mins = Math.floor(diff / 60000);
+      const secs = Math.floor((diff % 60000) / 1000);
+      setWaitingCountdown(`${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [waitingRoomInfo]);
 
   // Existing Teacher Resources & Agenda Persistence (Preserved)
   const [materials, setMaterials] = useState<SeminarMaterial[]>(() => {
@@ -254,9 +299,11 @@ export const SeminarPortal: React.FC<{
     })}`;
   };
 
-  const handleEnterClassWithCode = async () => {
+  const handleEnterClassWithCode = async (overrideCode?: string) => {
     setCodeMessage(null);
-    const cleanCode = seminarCodeInput.trim().toUpperCase();
+    const cleanCode = (typeof overrideCode === 'string' ? overrideCode : seminarCodeInput)
+      .trim()
+      .toUpperCase();
     if (!cleanCode) {
       setCodeMessage({
         type: 'error',
@@ -267,30 +314,101 @@ export const SeminarPortal: React.FC<{
 
     setCheckingCode(true);
     try {
-      // Optional schedule Time Lock check: only blocks if Boss has scheduled the group and now is BEFORE/ENDED.
-      // When no schedule is set yet (NOT_SCHEDULED) or API is unreachable, existing working Enter Class flow runs untouched.
+      // STRICT BACKEND TIME LOCK & SINGLE-DEVICE CHECK (fixes bug where NOT_SCHEDULED let students enter class)
+      let verifiedBackendSchedule: any = null;
+      let verifiedBackendRecord: any = null;
       if (isValidSeminarAccessCode(cleanCode)) {
         try {
           const semRes = await fetch(getBackendUrl('/api/seminar-manager/verify-code'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: cleanCode }),
+            body: JSON.stringify({
+              code: cleanCode,
+              deviceSessionId,
+              isTutor: isTeacher,
+            }),
           });
           const semJson = await semRes.json().catch(() => null);
-          if (
-            semRes.ok &&
-            semJson?.found &&
-            semJson?.schedule &&
-            (semJson.timeLock?.state === 'BEFORE' || semJson.timeLock?.state === 'ENDED')
-          ) {
+
+          if (semRes.status === 409 && semJson?.deviceBlocked) {
             setCodeMessage({
-              type: semJson.timeLock.state === 'ENDED' ? 'error' : 'info',
-              text: semJson.message || semJson.timeLock.message,
+              type: 'error',
+              text: semJson.message || 'This code is already active on another device. Close the other session first.',
+            });
+            return;
+          }
+
+          if (semRes.status === 403 && semJson?.unactivated) {
+            setCodeMessage({
+              type: 'error',
+              text: semJson.message || 'This seminar code has not been activated yet.',
+            });
+            return;
+          }
+
+          if (semRes.status === 404 && semJson && semJson.found === false) {
+            setCodeMessage({
+              type: 'error',
+              text: semJson.message || 'Seminar Access Code not found or not paid yet.',
+            });
+            return;
+          }
+
+          if (semRes.ok && semJson?.found) {
+            verifiedBackendRecord = semJson.record || null;
+            verifiedBackendSchedule = semJson.schedule || null;
+            const lockState = semJson.timeLock?.state;
+
+            // WAITING ROOM ONLY (10 mins before class start)
+            if (lockState === 'WAITING_ROOM' && semJson.schedule && !isTeacher) {
+              setWaitingRoomInfo({
+                code: cleanCode,
+                groupId: verifiedBackendRecord?.groupId || semJson.schedule.groupId,
+                topic: semJson.schedule.topic || verifiedBackendRecord?.seminarTopic || 'EFADO Live Seminar',
+                date: semJson.schedule.date,
+                displayTimeRange: semJson.schedule.displayTimeRange,
+                startAtIso: semJson.schedule.startAtIso,
+                studentName: verifiedBackendRecord?.studentName || user?.displayName || 'Student',
+                durationMinutes: Number(verifiedBackendRecord?.minutesPerDay) || 60,
+                scheduleId: semJson.schedule.id || 'sem_scheduled',
+              });
+              return;
+            }
+
+            // STRICT BLOCK: NOT_SCHEDULED, BEFORE, or ENDED
+            if (!isTeacher && !semJson.allowed) {
+              if (lockState === 'ENDED') {
+                setPostClassInitialTab('replay');
+                setCodeMessage({
+                  type: 'info',
+                  text: semJson.message || 'Your class has ended. Watch the 7-day Replay or download Notes below.',
+                });
+              } else {
+                setCodeMessage({
+                  type: 'info',
+                  text:
+                    semJson.message ||
+                    semJson.timeLock?.message ||
+                    'Wait for Schedule Date. Your group has not been scheduled yet.',
+                });
+              }
+              return;
+            }
+          } else if (!semRes.ok && !isTeacher) {
+            setCodeMessage({
+              type: 'error',
+              text: semJson?.message || 'Wait for Schedule Date. Could not verify your class time right now.',
             });
             return;
           }
         } catch {
-          // Keep existing Enter Class flow working uninterrupted
+          if (!isTeacher) {
+            setCodeMessage({
+              type: 'error',
+              text: 'Unable to check your schedule time lock right now. Please check your connection and try again.',
+            });
+            return;
+          }
         }
       }
 
@@ -413,21 +531,38 @@ export const SeminarPortal: React.FC<{
         });
       } catch {}
 
-      const resolvedTopic = matchedPass.seminarTopic || selectedSeminar.topic;
+      // TOPIC MUST MATCH: Always prefer Boss-scheduled schedule.topic over hardcoded NEXT_SEMINAR.topic!
+      const resolvedTopic =
+        verifiedBackendSchedule?.topic ||
+        verifiedBackendRecord?.seminarTopic ||
+        matchedPass.seminarTopic ||
+        selectedSeminar.topic;
       const resolvedSeminarId =
-        resolvedTopic.toLowerCase().includes('physics')
+        verifiedBackendSchedule?.groupId ||
+        resolvedGroupId ||
+        (resolvedTopic.toLowerCase().includes('physics')
           ? 'sem_physics'
           : resolvedTopic.toLowerCase().includes('english')
             ? 'sem_english'
-            : selectedSeminar.id || 'sem_maths';
+            : selectedSeminar.id || 'sem_maths');
 
+      setWaitingRoomInfo(null);
       setActiveZoomSession({
         seminarId: resolvedSeminarId,
         topic: resolvedTopic,
         teacher: selectedSeminar.teacher,
         seminarCode: cleanCode,
-        studentName: matchedPass.name || user?.displayName || user?.email?.split('@')[0] || 'Student',
-        durationMinutes: Number(matchedPass.minutesPerDay) || selectedSeminar.defaultMinutes,
+        studentName:
+          verifiedBackendRecord?.studentName ||
+          matchedPass.name ||
+          user?.displayName ||
+          user?.email?.split('@')[0] ||
+          'Student',
+        durationMinutes:
+          Number(verifiedBackendRecord?.minutesPerDay || matchedPass.minutesPerDay) ||
+          selectedSeminar.defaultMinutes,
+        groupId: verifiedBackendRecord?.groupId || resolvedGroupId,
+        deviceSessionId,
       });
       setShowZoomClass(true);
     } finally {
@@ -600,21 +735,38 @@ export const SeminarPortal: React.FC<{
                 <button
                   type="button"
                   disabled={checkingCode}
-                  onClick={handleEnterClassWithCode}
+                  onClick={() => void handleEnterClassWithCode()}
                   className="min-h-[54px] px-5 py-3 rounded-xl bg-[#4B00B5] hover:bg-[#3A008F] disabled:opacity-60 text-white text-sm sm:text-base font-black tracking-wide shadow-sm active:scale-[0.98] transition-all cursor-pointer shrink-0"
                 >
                   {checkingCode ? 'Checking...' : 'ENTER CLASS'}
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowSchedulePopup(true)}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#DCEBFF] hover:bg-sky-200/80 border border-sky-300 text-[#0A1D4E] text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <Calendar className="w-4 h-4 text-[#0066F5]" />
-                <span>Click to See Your Schedule</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSchedulePopup(true)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#DCEBFF] hover:bg-sky-200/80 border border-sky-300 text-[#0A1D4E] text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Calendar className="w-4 h-4 text-[#0066F5]" />
+                  <span>Click to See Your Schedule</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!seminarCodeInput.trim()) {
+                      setCodeMessage({ type: 'error', text: 'Enter your EFADO Seminar Code first to open Replay, Notes, Certificate, or Feedback.' });
+                      return;
+                    }
+                    setPostClassInitialTab('replay');
+                    setShowPostClassModal(true);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-300 text-[#3B0A8C] text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Play className="w-4 h-4 text-[#4B00B5]" />
+                  <span>Replay · Notes · Cert · Rate</span>
+                </button>
+              </div>
 
               {codeMessage && (
                 <div
@@ -1043,9 +1195,63 @@ export const SeminarPortal: React.FC<{
             seminarCode={activeZoomSession.seminarCode}
             studentName={activeZoomSession.studentName}
             durationMinutes={activeZoomSession.durationMinutes}
+            groupId={activeZoomSession.groupId}
+            deviceSessionId={activeZoomSession.deviceSessionId}
             user={user}
             onClose={() => setShowZoomClass(false)}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Dedicated EFADO Waiting Room (opens 10 mins before class start) */}
+      <AnimatePresence>
+        {waitingRoomInfo && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[2400] bg-gradient-to-b from-[#0A1D4E] via-[#1E2978] to-[#3B0A8C] text-white flex items-center justify-center p-5"
+          >
+            <div className="w-full max-w-md bg-white text-[#0A1D4E] rounded-[2rem] p-6 sm:p-8 shadow-2xl text-center space-y-5">
+              <div className="w-16 h-16 rounded-2xl bg-purple-100 text-[#4B00B5] flex items-center justify-center mx-auto">
+                <Clock className="w-8 h-8 animate-pulse" />
+              </div>
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-[#4B00B5]">
+                  EFADO Waiting Room · {waitingRoomInfo.groupId}
+                </p>
+                <h2 className="text-2xl font-black mt-1">{waitingRoomInfo.topic}</h2>
+                <p className="text-xs font-semibold text-slate-600 mt-1">
+                  Code: <span className="font-mono font-black text-[#0A1D4E]">{waitingRoomInfo.code}</span> · {waitingRoomInfo.displayTimeRange}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-sky-50 border-2 border-sky-200 py-5 px-4 space-y-1">
+                <p className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                  Class Starts In
+                </p>
+                <p className="text-4xl font-black font-mono text-[#0066F5]">{waitingCountdown}</p>
+              </div>
+              <p className="text-xs font-semibold text-slate-600">
+                You are in the Waiting Room only. Main class unlocks automatically at your scheduled time — all students enter muted.
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void handleEnterClassWithCode()}
+                  className="py-3 rounded-xl bg-[#0066F5] hover:bg-[#0052CC] text-white text-xs sm:text-sm font-black cursor-pointer"
+                >
+                  Check Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWaitingRoomInfo(null)}
+                  className="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-black cursor-pointer"
+                >
+                  Leave Room
+                </button>
+              </div>
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
@@ -1065,18 +1271,20 @@ export const SeminarPortal: React.FC<{
         onClose={() => setShowSchedulePopup(false)}
         lookupCode={seminarCodeInput.trim().toUpperCase() || undefined}
         lookupPhone={user?.phoneNumber || undefined}
-        onEnterClass={(rec, sched) => {
+        onEnterClass={(rec) => {
           setShowSchedulePopup(false);
-          setActiveZoomSession({
-            seminarId: sched.id || 'sem_scheduled',
-            topic: sched.topic || `${rec.groupId} Live Seminar`,
-            teacher: selectedSeminar.teacher,
-            seminarCode: rec.code,
-            studentName: rec.studentName || user?.displayName || 'Student',
-            durationMinutes: Number(rec.minutesPerDay) || 60,
-          });
-          setShowZoomClass(true);
+          setSeminarCodeInput(rec.code);
+          void handleEnterClassWithCode(rec.code);
         }}
+      />
+
+      {/* Post-Class: 7-Day Replay, Group Notes, Auto PDF Certificate (QR), 1-5 Star Feedback */}
+      <SeminarPostClassModal
+        open={showPostClassModal}
+        onClose={() => setShowPostClassModal(false)}
+        code={seminarCodeInput.trim().toUpperCase()}
+        topic={selectedSeminar.topic}
+        initialTab={postClassInitialTab}
       />
     </motion.div>
   );

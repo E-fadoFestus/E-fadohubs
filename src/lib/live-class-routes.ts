@@ -1,5 +1,6 @@
 import type express from 'express';
 import { getServerDb, auth } from './server-firestore.js';
+import { sanitizeClassroomChatText } from '../constants/seminarManagerConfig.js';
 
 const TEACHER_ADMIN_EMAILS = new Set([
   'efado226@gmail.com',
@@ -19,6 +20,8 @@ export interface LiveClassRoomState {
   teacherName: string;
   youtubeLink: string;
   presentCount: number;
+  chatLocked?: boolean;
+  recordingActive?: boolean;
   updatedBy: string;
   updatedAt: string;
 }
@@ -29,8 +32,12 @@ export interface LiveClassParticipantRecord {
   seminarCode: string;
   studentName: string;
   userId: string;
+  role?: 'student' | 'teacher';
   micOn: boolean;
   videoOn: boolean;
+  handRaised?: boolean;
+  handRaisedAtMs?: number;
+  tutorUnmuted?: boolean;
   present: boolean;
   joinedAt: string;
   updatedAt: string;
@@ -161,6 +168,8 @@ async function hydrateFromFirestore(seminarId: string, topic?: string, teacherNa
         teacherName: String(data.teacherName || cache.room.teacherName),
         youtubeLink: String(data.youtubeLink || ''),
         presentCount: Math.max(0, Number(data.presentCount || 0)),
+        chatLocked: Boolean(data.chatLocked),
+        recordingActive: Boolean(data.recordingActive),
         updatedBy: String(data.updatedBy || cache.room.updatedBy),
         updatedAt: String(data.updatedAt || cache.room.updatedAt),
       };
@@ -180,8 +189,12 @@ async function hydrateFromFirestore(seminarId: string, topic?: string, teacherNa
           seminarCode: String(p.seminarCode || ''),
           studentName: String(p.studentName || 'Student'),
           userId: String(p.userId || ''),
+          role: p.role === 'teacher' ? 'teacher' : 'student',
           micOn: Boolean(p.micOn),
           videoOn: Boolean(p.videoOn),
+          handRaised: Boolean(p.handRaised),
+          handRaisedAtMs: Number(p.handRaisedAtMs || 0),
+          tutorUnmuted: Boolean(p.tutorUnmuted),
           present: Boolean(p.present),
           joinedAt: String(p.joinedAt || new Date().toISOString()),
           updatedAt: String(p.updatedAt || new Date().toISOString()),
@@ -226,11 +239,20 @@ async function hydrateFromFirestore(seminarId: string, topic?: string, teacherNa
 
 function serializeRoomState(cache: RoomCache) {
   const activeParticipants = Array.from(cache.participants.values()).filter((p) => p.present);
+  const raisedHands = activeParticipants
+    .filter((p) => p.handRaised)
+    .sort((a, b) => Number(a.handRaisedAtMs || 0) - Number(b.handRaisedAtMs || 0));
   const presentCount = Math.max(activeParticipants.length, 0);
   cache.room.presentCount = presentCount;
   return {
-    room: { ...cache.room, presentCount },
+    room: {
+      ...cache.room,
+      presentCount,
+      chatLocked: Boolean(cache.room.chatLocked),
+      recordingActive: Boolean(cache.room.recordingActive),
+    },
     participants: activeParticipants,
+    raisedHands,
     presentCount,
     messages: cache.messages.slice(-100),
   };
@@ -365,12 +387,14 @@ export async function handleLiveClassEnter(body: any): Promise<{ status: number;
   const seminarCode = String(body?.seminarCode || '').trim().toUpperCase();
   const studentName = String(body?.studentName || 'Student').trim().slice(0, 120) || 'Student';
   const userId = String(body?.userId || 'guest').trim().slice(0, 128);
-  const micOn = body?.micOn !== undefined ? Boolean(body.micOn) : true;
+  const role: 'student' | 'teacher' = body?.role === 'teacher' ? 'teacher' : 'student';
+  // AUTO-MUTE ON ENTRY: Students ALWAYS enter muted; only Tutor/Co-Host starts unmuted or grants mic.
+  const micOn = role === 'teacher' ? Boolean(body?.micOn ?? true) : false;
   const videoOn = Boolean(body?.videoOn);
   const topic = String(body?.topic || '').trim().slice(0, 200);
   const teacherName = String(body?.teacherName || '').trim().slice(0, 120);
 
-  if (seminarCode) {
+  if (seminarCode && role !== 'teacher') {
     const verified = await verifySeminarCode(seminarCode);
     if (!verified.valid) {
       return {
@@ -385,6 +409,8 @@ export async function handleLiveClassEnter(body: any): Promise<{ status: number;
   );
 
   const cache = await hydrateFromFirestore(seminarId, topic, teacherName);
+  if (topic) cache.room.topic = topic; // Always reflect the active scheduled topic!
+  if (teacherName) cache.room.teacherName = teacherName;
   const nowIso = new Date().toISOString();
   const existingPart = cache.participants.get(participantId);
 
@@ -394,8 +420,12 @@ export async function handleLiveClassEnter(body: any): Promise<{ status: number;
     seminarCode: seminarCode || 'TEACHER',
     studentName,
     userId,
-    micOn,
+    role,
+    micOn: role === 'teacher' ? micOn : Boolean(existingPart?.tutorUnmuted && body?.micOn),
     videoOn,
+    handRaised: Boolean(existingPart?.handRaised),
+    handRaisedAtMs: Number(existingPart?.handRaisedAtMs || 0),
+    tutorUnmuted: role === 'teacher' ? true : Boolean(existingPart?.tutorUnmuted),
     present: true,
     joinedAt: existingPart?.joinedAt || nowIso,
     updatedAt: nowIso,
@@ -453,16 +483,24 @@ export async function handleLiveClassEnter(body: any): Promise<{ status: number;
 export async function handleLiveClassChat(body: any): Promise<{ status: number; payload: any }> {
   const seminarId = sanitizeId(body?.seminarId, 'sem_maths');
   const sender = String(body?.sender || 'Student').trim().slice(0, 120) || 'Student';
-  const text = String(body?.text || '').trim().slice(0, 1000);
+  const rawText = String(body?.text || '').trim().slice(0, 1000);
   const userId = String(body?.userId || 'guest').trim().slice(0, 128);
   const seminarCode = String(body?.seminarCode || '').trim().toUpperCase().slice(0, 64);
   const role: 'student' | 'teacher' = body?.role === 'teacher' ? 'teacher' : 'student';
 
-  if (!text) {
+  if (!rawText) {
     return { status: 400, payload: { success: false, error: 'Message cannot be empty.' } };
   }
 
   const cache = await hydrateFromFirestore(seminarId);
+  if (cache.room.chatLocked && role !== 'teacher') {
+    return {
+      status: 403,
+      payload: { success: false, chatLocked: true, error: 'Chat is locked by the Tutor right now.' },
+    };
+  }
+
+  const moderated = sanitizeClassroomChatText(rawText);
   const now = new Date();
   const messageId = sanitizeId(body?.id || `msg_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`);
   const msgRecord: LiveClassMessageRecord = {
@@ -471,7 +509,7 @@ export async function handleLiveClassChat(body: any): Promise<{ status: number; 
     sender,
     userId,
     seminarCode,
-    text,
+    text: moderated.text,
     role,
     time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     createdAtMs: now.getTime(),
@@ -514,14 +552,24 @@ export async function handleLiveClassStatus(body: any): Promise<{ status: number
   const existing = cache.participants.get(participantId);
   const nowIso = new Date().toISOString();
 
+  const isStudent = (existing?.role || body?.role || 'student') !== 'teacher';
+  const allowedToUnmute = !isStudent || Boolean(existing?.tutorUnmuted);
+  const requestedMic = body?.micOn !== undefined ? Boolean(body.micOn) : existing?.micOn ?? false;
+  const nextHandRaised =
+    body?.handRaised !== undefined ? Boolean(body.handRaised) : Boolean(existing?.handRaised);
+
   const updated: LiveClassParticipantRecord = {
     participantId,
     seminarId,
     seminarCode: String(body?.seminarCode || existing?.seminarCode || '').trim().toUpperCase().slice(0, 64),
     studentName: String(body?.studentName || existing?.studentName || 'Student').trim().slice(0, 120),
     userId: String(body?.userId || existing?.userId || 'guest').trim().slice(0, 128),
-    micOn: body?.micOn !== undefined ? Boolean(body.micOn) : existing?.micOn ?? true,
+    role: existing?.role || (body?.role === 'teacher' ? 'teacher' : 'student'),
+    micOn: allowedToUnmute ? requestedMic : false,
     videoOn: body?.videoOn !== undefined ? Boolean(body.videoOn) : existing?.videoOn ?? false,
+    handRaised: nextHandRaised,
+    handRaisedAtMs: nextHandRaised ? existing?.handRaisedAtMs || Date.now() : 0,
+    tutorUnmuted: existing?.tutorUnmuted ?? !isStudent,
     present: body?.present !== undefined ? Boolean(body.present) : existing?.present ?? true,
     joinedAt: existing?.joinedAt || nowIso,
     updatedAt: nowIso,
@@ -623,5 +671,75 @@ export function registerLiveClassRoutes(app: express.Express) {
   app.post('/api/live-class/status', async (req, res) => {
     const { status, payload } = await handleLiveClassStatus(req.body);
     return res.status(status).json(payload);
+  });
+
+  app.post('/api/live-class/moderate', async (req, res) => {
+    const authHeader = req.headers.authorization || (req.headers.Authorization as string | undefined);
+    const authCheck = await verifyTeacherAuth(authHeader);
+    if (!authCheck.ok) {
+      return res.status(403).json({ success: false, error: authCheck.error || 'Tutor sign-in required.' });
+    }
+    const body = req.body || {};
+    const seminarId = sanitizeId(body.seminarId, 'sem_maths');
+    const action = String(body.action || '').trim();
+    const targetParticipantId = sanitizeId(body.targetParticipantId || '');
+    const cache = await hydrateFromFirestore(seminarId);
+    const nowIso = new Date().toISOString();
+    const db = getServerDb();
+
+    if (action === 'lock_chat' || action === 'unlock_chat') {
+      cache.room.chatLocked = action === 'lock_chat';
+      cache.room.updatedAt = nowIso;
+      await db.doc(`live_classes/${seminarId}`).set({ chatLocked: cache.room.chatLocked, updatedAt: nowIso }, { merge: true }).catch(() => {});
+    } else if (action === 'start_recording' || action === 'stop_recording') {
+      cache.room.recordingActive = action === 'start_recording';
+      cache.room.updatedAt = nowIso;
+      await db.doc(`live_classes/${seminarId}`).set({ recordingActive: cache.room.recordingActive, updatedAt: nowIso }, { merge: true }).catch(() => {});
+    } else if (action === 'unmute_one' && targetParticipantId) {
+      // Only one student unmuted at a time: mute other students first, grant mic to target
+      for (const [pid, p] of cache.participants.entries()) {
+        if (p.role !== 'teacher') {
+          const isTarget = pid === targetParticipantId;
+          p.tutorUnmuted = isTarget;
+          p.micOn = isTarget;
+          if (isTarget) {
+            p.handRaised = false;
+            p.handRaisedAtMs = 0;
+          }
+          p.updatedAt = nowIso;
+          await db.doc(`live_classes/${seminarId}/participants/${pid}`).set(p, { merge: true }).catch(() => {});
+        }
+      }
+    } else if (action === 'mute_one' && targetParticipantId) {
+      const target = cache.participants.get(targetParticipantId);
+      if (target) {
+        target.tutorUnmuted = false;
+        target.micOn = false;
+        target.updatedAt = nowIso;
+        await db.doc(`live_classes/${seminarId}/participants/${targetParticipantId}`).set(target, { merge: true }).catch(() => {});
+      }
+    } else if (action === 'mute_all') {
+      for (const [pid, p] of cache.participants.entries()) {
+        if (p.role !== 'teacher') {
+          p.tutorUnmuted = false;
+          p.micOn = false;
+          p.updatedAt = nowIso;
+          await db.doc(`live_classes/${seminarId}/participants/${pid}`).set(p, { merge: true }).catch(() => {});
+        }
+      }
+    } else if (action === 'lower_hand' && targetParticipantId) {
+      const target = cache.participants.get(targetParticipantId);
+      if (target) {
+        target.handRaised = false;
+        target.handRaisedAtMs = 0;
+        target.updatedAt = nowIso;
+        await db.doc(`live_classes/${seminarId}/participants/${targetParticipantId}`).set(target, { merge: true }).catch(() => {});
+      }
+    } else {
+      return res.status(400).json({ success: false, error: 'Unknown moderation action.' });
+    }
+
+    broadcastRoomUpdate(seminarId, cache);
+    return res.json({ success: true, ...serializeRoomState(cache) });
   });
 }
