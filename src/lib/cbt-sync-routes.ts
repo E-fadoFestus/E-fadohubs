@@ -633,7 +633,7 @@ export async function runCbtQuestionBankSync(options: {
 
     for (const year of targetYears) {
       const existingHashes = collectExistingHashes(state, institution, year);
-      const yearNewQuestions = pullQuestionsFromEfadoHomeBank({
+      const yearNewQuestions = await pullQuestionsFromEfadoHomeBank({
         institution,
         year,
         existingHashes,
@@ -1165,7 +1165,7 @@ export function registerCbtSyncRoutes(app: express.Express): void {
       // if no custom override exists yet. Note: 2027+ ONLY serves after Admin clicks APPROVE & PUBLISH.
       const numericYear = Number(year);
       if (Object.keys(subjectsOut).length === 0 && numericYear >= 1978 && numericYear <= 2026) {
-        const builtInQuestions = pullQuestionsFromEfadoHomeBank({
+        const builtInQuestions = await pullQuestionsFromEfadoHomeBank({
           institution,
           year,
           existingHashes: new Set<string>(),

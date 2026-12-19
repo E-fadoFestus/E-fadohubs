@@ -78,7 +78,8 @@ export const AdminSeminarManagerTab: React.FC<{
   const [overview, setOverview] = useState<SeminarOverviewResponse | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('CLASS-1.5HR-8AM');
   const [filterTimeSlot, setFilterTimeSlot] = useState<'ALL' | '8AM' | '2PM' | '6PM'>('ALL');
-  const [showAllCodes, setShowAllCodes] = useState(false);
+  const [showAllCodes, setShowAllCodes] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [scheduleDate, setScheduleDate] = useState<string>(todayNigeriaDate());
   const [scheduleTopic, setScheduleTopic] = useState<string>('JAMB Live Seminar');
@@ -86,6 +87,7 @@ export const AdminSeminarManagerTab: React.FC<{
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await adminApiFetch<SeminarOverviewResponse>(
         '/api/jamb-admin/seminar/overview',
@@ -93,12 +95,16 @@ export const AdminSeminarManagerTab: React.FC<{
         adminToken
       );
       if (!res.ok || !res.data?.success) {
-        onError(res.data?.error || 'Could not load Seminar Manager data.');
+        const msg = res.data?.error || 'Could not load Seminar Manager data.';
+        setLoadError(msg);
+        onError(msg);
         return;
       }
       setOverview(res.data);
     } catch (err: any) {
-      onError(err?.message || 'Could not load Seminar Manager data.');
+      const msg = err?.message || 'Could not load Seminar Manager data.';
+      setLoadError(msg);
+      onError(msg);
     } finally {
       setLoading(false);
     }
@@ -260,10 +266,24 @@ export const AdminSeminarManagerTab: React.FC<{
         </button>
       </div>
 
+      {/* Inline error notice if API fails */}
+      {loadError && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-bold text-rose-800 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { label: 'Total SEM Codes', value: overview?.totals.totalCodes ?? 0, tone: 'text-[#0A1D4E] bg-white border-slate-200' },
+          { label: 'Total Seminar Codes', value: overview?.totals.totalCodes ?? 0, tone: 'text-[#0A1D4E] bg-white border-slate-200' },
           { label: 'Waiting for Date', value: overview?.totals.waitingForSchedule ?? 0, tone: 'text-amber-900 bg-amber-50 border-amber-200' },
           { label: 'Scheduled Students', value: overview?.totals.scheduledCodes ?? 0, tone: 'text-emerald-900 bg-emerald-50 border-emerald-200' },
           { label: 'Scheduled Groups', value: overview?.totals.scheduledGroups ?? 0, tone: 'text-[#0066F5] bg-sky-50 border-sky-200' },
@@ -514,7 +534,7 @@ export const AdminSeminarManagerTab: React.FC<{
         </form>
       </div>
 
-      {/* Issued SEM-XXXXX Codes Table */}
+      {/* Issued EFADO Seminar Access Codes Table */}
       <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -524,7 +544,7 @@ export const AdminSeminarManagerTab: React.FC<{
                 : `${selectedGroup?.groupId || 'Group'} Access Codes (${selectedGroup?.memberCount ?? 0})`}
             </h3>
             <p className="text-xs font-semibold text-slate-500">
-              Every verified payment generates a unique SEM-XXXXX code with the exact chosen Hours, Days &amp; Class Time.
+              Every verified payment saves a unique EFADO-[Hours]-[Time]-[Number] code (e.g. EFADO-30M-8AM-8854) with the exact chosen Hours, Days &amp; Class Time.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -540,7 +560,7 @@ export const AdminSeminarManagerTab: React.FC<{
 
         {displayedCodes.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs sm:text-sm font-bold text-slate-500">
-            No Seminar Access Codes issued in this view yet. Once a student completes payment, their SEM-XXXXX code appears here automatically.
+            No Seminar Access Codes issued in this view yet. Once a student completes payment, their EFADO-XXXX code appears here automatically.
           </div>
         ) : (
           <div className="overflow-x-auto">

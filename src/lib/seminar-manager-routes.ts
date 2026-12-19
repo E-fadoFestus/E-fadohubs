@@ -6,7 +6,7 @@ import path from 'path';
 import { getServerDb } from './server-firestore.js';
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
 import { checkRateLimit, verifyBearerUser } from './wallet-security.js';
-import { ALL_CLASS_GROUPS, buildClassGroupMeta, type ClassTimeValue } from '../constants/classGrouping.js';
+import { ALL_CLASS_GROUPS, buildClassGroupMeta, generateClassCode, type ClassTimeValue } from '../constants/classGrouping.js';
 import {
   buildSeminarAccessMessage,
   buildSmsShareUrl,
@@ -15,14 +15,13 @@ import {
   evaluateSeminarTimeLock,
   formatReadableDate,
   isValidSeminarAccessCode,
+  normalizeJambSeminarPassRecord,
   normalizePhoneForWhatsApp,
   SEMINAR_DEFAULT_TIMEZONE,
   type SeminarAccessCodeRecord,
   type SeminarDispatchLogRecord,
   type SeminarScheduleRecord,
 } from '../constants/seminarManagerConfig.js';
-
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // omits 0/O/1/I
 
 interface SeminarManagerStateStore {
   codes: Record<string, SeminarAccessCodeRecord>;
@@ -84,28 +83,70 @@ async function hydrateFromFirestore(force = false): Promise<SeminarManagerStateS
   if (hydratedFromDb && !force) return state;
   try {
     const db = getServerDb();
-    const [codesSnap, schedulesSnap, logsSnap] = await Promise.all([
-      db.collection('seminar_access_codes').limit(400).get().catch(() => null),
+    const [schedulesSnap, passesSnap, logsSnap] = await Promise.all([
       db.collection('seminar_schedules').limit(100).get().catch(() => null),
+      db.collection('jamb_seminar_passes').limit(500).get().catch(() => null),
       db.collection('seminar_dispatch_logs').limit(150).get().catch(() => null),
     ]);
 
-    if (codesSnap?.docs) {
-      for (const d of codesSnap.docs) {
-        const data = d.data() as SeminarAccessCodeRecord;
-        if (data?.code) {
-          state.codes[data.code.toUpperCase()] = { ...data, code: data.code.toUpperCase() };
-        }
-      }
-    }
     if (schedulesSnap?.docs) {
       for (const d of schedulesSnap.docs) {
         const data = d.data() as SeminarScheduleRecord;
-        if (data?.id && data?.groupId) {
-          state.schedules[data.groupId] = { ...data, id: d.id };
+        if (data?.groupId) {
+          state.schedules[String(data.groupId).toUpperCase()] = { ...data, id: d.id };
         }
       }
     }
+
+    if (passesSnap?.docs) {
+      for (const d of passesSnap.docs) {
+        const raw = d.data() as Record<string, any>;
+        if (!raw || raw.paid === false) continue;
+        const codeGuess = String(raw.code || d.id || '').trim().toUpperCase();
+        if (!codeGuess) continue;
+        const groupIdGuess = String(raw.groupId || '').trim().toUpperCase();
+        const schedule = groupIdGuess ? state.schedules[groupIdGuess] || null : null;
+        const normalized = normalizeJambSeminarPassRecord(raw, codeGuess, schedule);
+        if (normalized) {
+          state.codes[normalized.code] = normalized;
+        }
+      }
+    }
+
+    // Defensive union: ensure any paid member stored only under class_groups/{groupId}/members is also visible
+    const memberSnaps = await Promise.all(
+      ALL_CLASS_GROUPS.map((g) =>
+        db.collection(`class_groups/${g.groupId}/members`).limit(200).get().catch(() => null)
+      )
+    );
+    for (const snap of memberSnaps) {
+      if (!snap?.docs) continue;
+      for (const d of snap.docs) {
+        const raw = d.data() as Record<string, any>;
+        const code = String(raw?.code || '').trim().toUpperCase();
+        if (!code || state.codes[code]) continue;
+        const groupIdGuess = String(raw.groupId || '').trim().toUpperCase();
+        const schedule = groupIdGuess ? state.schedules[groupIdGuess] || null : null;
+        const normalized = normalizeJambSeminarPassRecord(raw, code, schedule);
+        if (normalized) {
+          state.codes[normalized.code] = normalized;
+        }
+      }
+    }
+
+    // Re-sync statuses against the latest schedules in memory
+    for (const rec of Object.values(state.codes)) {
+      const sched = state.schedules[rec.groupId] || null;
+      if (sched) {
+        const endMs = Date.parse(sched.endAtIso || '');
+        rec.status = Number.isFinite(endMs) && Date.now() > endMs ? 'ENDED' : 'SCHEDULED';
+        rec.scheduleId = sched.id;
+      } else if (rec.status === 'SCHEDULED') {
+        rec.status = 'WAIT_FOR_SCHEDULE';
+        rec.scheduleId = null;
+      }
+    }
+
     if (logsSnap?.docs) {
       const seen = new Set(state.logs.map((l) => l.id));
       for (const d of logsSnap.docs) {
@@ -127,19 +168,12 @@ async function hydrateFromFirestore(force = false): Promise<SeminarManagerStateS
   return state;
 }
 
-function generateUniqueSemCode(state: SeminarManagerStateStore): string {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const bytes = crypto.randomBytes(5);
-    let suffix = '';
-    for (let i = 0; i < 5; i++) {
-      suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-    }
-    const candidate = `SEM-${suffix}`;
-    if (!state.codes[candidate]) {
-      return candidate;
-    }
-  }
-  return `SEM-${crypto.randomBytes(3).toString('hex').toUpperCase().slice(0, 5)}`;
+function sanitizePassDocId(code: string): string {
+  return String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_.-]/g, '_')
+    .slice(0, 128);
 }
 
 function normalizePhoneE164Nigeria(rawPhone: string): string {
@@ -313,7 +347,7 @@ function normalizeMinutesAndTime(rawMinutes: unknown, rawTime: unknown): {
 }
 
 export function registerSeminarManagerRoutes(app: express.Express): void {
-  // 1. Issue SEM-XXXXX Seminar Access Code immediately after existing payment is verified (idempotent per paymentReference)
+  // 1. Register / enrich unified EFADO-[Hours]-[Time]-[Number] Seminar Access Code inside jamb_seminar_passes
   app.post('/api/seminar-manager/issue-code', async (req, res) => {
     try {
       const rate = checkRateLimit(`sem_issue_${getClientIp(req)}`, 30, 60_000);
@@ -327,7 +361,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       const state = await hydrateFromFirestore();
       const body = req.body || {};
       const paymentReference = String(body.paymentReference || body.reference || '').trim().slice(0, 120);
-      const originalClassCode = String(body.originalClassCode || body.classCode || body.code || '').trim().toUpperCase().slice(0, 64);
+      const providedCode = String(body.code || body.classCode || body.originalClassCode || '').trim().toUpperCase().slice(0, 64);
       const norm = normalizeMinutesAndTime(body.minutesPerDay, body.classTime || body.timeToken);
       const days = Math.max(1, Math.min(365, Math.floor(Number(body.days || 1))));
 
@@ -339,14 +373,16 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       }
 
       const meta = buildClassGroupMeta(norm.minutesPerDay, norm.timeToken)!;
+      const unifiedCode = providedCode || generateClassCode(meta.hoursToken, meta.timeToken);
 
-      // Idempotency: return existing SEM-XXXXX code if already issued for this paymentReference or originalClassCode
-      const existing = Object.values(state.codes).find(
-        (c) =>
-          (paymentReference && c.paymentReference === paymentReference) ||
-          (originalClassCode && c.originalClassCode === originalClassCode)
-      );
-      if (existing) {
+      // Idempotency: return existing pass record if already registered for this code or paymentReference
+      const existing =
+        state.codes[unifiedCode] ||
+        (paymentReference
+          ? Object.values(state.codes).find((c) => c.paymentReference === paymentReference)
+          : undefined);
+
+      if (existing && existing.smsMessage && existing.smsMessage.includes(existing.code) && existing.smsStatus) {
         const schedule = getLatestScheduleForGroup(state, existing.groupId);
         const timeLock = evaluateSeminarTimeLock(schedule, existing);
         return res.json({
@@ -360,23 +396,22 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       }
 
       const authUser = await verifyBearerUser(req).catch(() => null);
-      const studentName = String(body.studentName || body.name || authUser?.name || 'JAMB Student').trim().slice(0, 120);
-      const studentPhone = String(body.studentPhone || body.phone || '').trim().slice(0, 40);
-      const studentEmail = String(body.studentEmail || body.email || authUser?.email || '').trim().toLowerCase().slice(0, 160);
-      const userId = String(authUser?.uid || body.userId || 'guest').trim().slice(0, 128);
-      const amount = Number(body.amount || 0);
-      const amountNgn = Number(body.amountNgn || amount || 0);
-      const currency = String(body.currency || 'NGN').trim().toUpperCase().slice(0, 10);
-      const paymentMethod = String(body.paymentMethod || 'wallet').trim().slice(0, 32);
-      const mode: 'seminar' | 'master' = body.mode === 'master' ? 'master' : 'seminar';
+      const studentName = String(body.studentName || body.name || existing?.studentName || authUser?.name || 'JAMB Student').trim().slice(0, 120);
+      const studentPhone = String(body.studentPhone || body.phone || existing?.studentPhone || '').trim().slice(0, 40);
+      const studentEmail = String(body.studentEmail || body.email || existing?.studentEmail || authUser?.email || '').trim().toLowerCase().slice(0, 160);
+      const userId = String(authUser?.uid || body.userId || existing?.userId || 'guest').trim().slice(0, 128);
+      const amount = Number(body.amount || existing?.amount || 0);
+      const amountNgn = Number(body.amountNgn || existing?.amountNgn || amount || 0);
+      const currency = String(body.currency || existing?.currency || 'NGN').trim().toUpperCase().slice(0, 10);
+      const paymentMethod = String(body.paymentMethod || existing?.paymentMethod || 'wallet').trim().slice(0, 32);
+      const mode: 'seminar' | 'master' = body.mode === 'master' || existing?.mode === 'master' ? 'master' : 'seminar';
+      const finalCode = existing?.code || unifiedCode;
 
-      // Verify existing payment record if caller supplied a paymentReference
       const existingSchedule = getLatestScheduleForGroup(state, meta.groupId);
-      const semCode = generateUniqueSemCode(state);
       const nowIso = new Date().toISOString();
 
       const smsMessage = buildSeminarAccessMessage({
-        code: semCode,
+        code: finalCode,
         studentName,
         groupId: meta.groupId,
         hoursLabel: meta.hoursLabel,
@@ -392,9 +427,8 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       });
 
       const record: SeminarAccessCodeRecord = {
-        code: semCode,
-        originalClassCode,
-        paymentReference: paymentReference || originalClassCode || `SEMREF-${Date.now()}`,
+        code: finalCode,
+        paymentReference: paymentReference || existing?.paymentReference || finalCode,
         groupId: meta.groupId,
         classLabel: meta.classLabel,
         hoursToken: meta.hoursToken,
@@ -412,6 +446,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         currency,
         paymentMethod,
         mode,
+        paid: true,
         status: existingSchedule ? 'SCHEDULED' : 'WAIT_FOR_SCHEDULE',
         scheduleId: existingSchedule?.id || null,
         smsMessage,
@@ -419,23 +454,61 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         whatsappStatus: dispatch.whatsappStatus,
         whatsappUrl: dispatch.whatsappUrl,
         smsUrl: dispatch.smsUrl,
-        createdAt: nowIso,
+        createdAt: existing?.createdAt || nowIso,
         updatedAt: nowIso,
       };
 
-      state.codes[semCode] = record;
+      state.codes[finalCode] = record;
       persistState(state);
 
+      // Merge into the ONE unified collection: jamb_seminar_passes/{code}
       try {
         const db = getServerDb();
-        await db.doc(`seminar_access_codes/${semCode}`).set(record, { merge: true });
+        await db.doc(`jamb_seminar_passes/${sanitizePassDocId(finalCode)}`).set(
+          {
+            code: finalCode,
+            groupId: meta.groupId,
+            classLabel: meta.classLabel,
+            hoursToken: meta.hoursToken,
+            hoursLabel: meta.hoursLabel,
+            timeToken: meta.timeToken,
+            timeLabel: meta.timeLabel,
+            classTime: meta.timeToken,
+            name: studentName,
+            studentName,
+            phone: studentPhone,
+            studentPhone,
+            email: studentEmail,
+            userId,
+            paid: true,
+            mode,
+            minutesPerDay: meta.minutesPerDay,
+            days,
+            amount,
+            amountNgn,
+            currency,
+            paymentMethod,
+            reference: record.paymentReference,
+            paymentReference: record.paymentReference,
+            status: record.status,
+            scheduleId: record.scheduleId,
+            smsMessage,
+            smsStatus: dispatch.smsStatus,
+            whatsappStatus: dispatch.whatsappStatus,
+            whatsappUrl: dispatch.whatsappUrl,
+            smsUrl: dispatch.smsUrl,
+            createdAt: record.createdAt,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
       } catch (err: any) {
-        console.warn('[SeminarManager] Persist code note:', err?.message || err);
+        console.warn('[SeminarManager] Persist unified pass note:', err?.message || err);
       }
 
       await Promise.all([
         appendDispatchLog(state, {
-          code: semCode,
+          code: finalCode,
           groupId: meta.groupId,
           channel: 'SMS',
           recipientPhone: studentPhone,
@@ -444,7 +517,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           provider: dispatch.smsProvider,
         }),
         appendDispatchLog(state, {
-          code: semCode,
+          code: finalCode,
           groupId: meta.groupId,
           channel: 'WHATSAPP',
           recipientPhone: studentPhone,
@@ -459,7 +532,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       return res.json({
         success: true,
         alreadyIssued: false,
-        code: semCode,
+        code: finalCode,
         record,
         schedule: existingSchedule,
         timeLock,
@@ -467,12 +540,12 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
     } catch (err: any) {
       return res.status(500).json({
         success: false,
-        message: err?.message || 'Could not generate Seminar Access Code.',
+        message: err?.message || 'Could not update Seminar Access Code.',
       });
     }
   });
 
-  // 2. Student "Click to See Your Schedule" endpoint — strictly returns exact same Hours, Days, Class Time
+  // 2. Student "Click to See Your Schedule" endpoint — reads directly from unified jamb_seminar_passes
   app.get('/api/seminar-manager/my-schedule', async (req, res) => {
     try {
       const state = await hydrateFromFirestore(true);
@@ -484,12 +557,24 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
 
       let matches: SeminarAccessCodeRecord[] = [];
       if (codeQuery) {
-        const direct = state.codes[codeQuery];
-        if (direct) {
-          matches = [direct];
-        } else {
-          matches = Object.values(state.codes).filter((c) => c.originalClassCode === codeQuery);
+        let direct = state.codes[codeQuery] || null;
+        if (!direct) {
+          try {
+            const db = getServerDb();
+            const snap = await db.doc(`jamb_seminar_passes/${sanitizePassDocId(codeQuery)}`).get();
+            if (snap.exists && snap.data()?.paid !== false) {
+              const raw = snap.data() as Record<string, any>;
+              const groupIdGuess = String(raw.groupId || '').trim().toUpperCase();
+              const sched = groupIdGuess ? state.schedules[groupIdGuess] || null : null;
+              direct = normalizeJambSeminarPassRecord(raw, codeQuery, sched);
+              if (direct) {
+                state.codes[direct.code] = direct;
+                persistState(state);
+              }
+            }
+          } catch {}
         }
+        if (direct) matches = [direct];
       } else if (refQuery) {
         matches = Object.values(state.codes).filter((c) => c.paymentReference === refQuery);
       } else {
@@ -526,7 +611,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
     }
   });
 
-  // 3. Strict Time Lock Verification for SEM-XXXXX (and checks schedule if linked to EFADO-... code)
+  // 3. Verify unified EFADO-[Hours]-[Time]-[Number] pass + check group schedule Time Lock
   app.post('/api/seminar-manager/verify-code', async (req, res) => {
     try {
       const rate = checkRateLimit(`sem_verify_${getClientIp(req)}`, 40, 60_000);
@@ -543,19 +628,22 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         return res.status(400).json({
           success: false,
           allowed: false,
-          message: 'Please enter your Seminar Access Code (e.g. SEM-XXXXX).',
+          message: 'Please enter your Seminar Access Code (e.g. EFADO-30M-8AM-8854).',
         });
       }
 
       const state = await hydrateFromFirestore(true);
-      let record = state.codes[rawCode] || Object.values(state.codes).find((c) => c.originalClassCode === rawCode) || null;
+      let record = state.codes[rawCode] || null;
 
       if (!record) {
         try {
           const db = getServerDb();
-          const snap = await db.doc(`seminar_access_codes/${rawCode}`).get();
-          if (snap.exists) {
-            record = snap.data() as SeminarAccessCodeRecord;
+          const snap = await db.doc(`jamb_seminar_passes/${sanitizePassDocId(rawCode)}`).get();
+          if (snap.exists && snap.data()?.paid !== false) {
+            const raw = snap.data() as Record<string, any>;
+            const groupIdGuess = String(raw.groupId || '').trim().toUpperCase();
+            const sched = groupIdGuess ? state.schedules[groupIdGuess] || null : null;
+            record = normalizeJambSeminarPassRecord(raw, rawCode, sched);
             if (record?.code) {
               state.codes[record.code] = record;
               persistState(state);
@@ -570,7 +658,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           allowed: false,
           found: false,
           message: isValidSeminarAccessCode(rawCode)
-            ? 'Seminar Access Code not found. Please check the code from your SMS/WhatsApp.'
+            ? 'Seminar Access Code not found or not paid yet.'
             : 'Code not found or not paid yet.',
         });
       }
@@ -781,7 +869,21 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
           updatedAt: nowIso,
         };
         state.codes[rec.code] = updatedRec;
-        await db.doc(`seminar_access_codes/${rec.code}`).set(updatedRec, { merge: true }).catch(() => {});
+        await db.doc(`jamb_seminar_passes/${sanitizePassDocId(rec.code)}`).set(
+          {
+            status: 'SCHEDULED',
+            scheduleId,
+            scheduleDate: scheduleRecord.date,
+            scheduleStartTime: scheduleRecord.startTime,
+            scheduleEndTime: scheduleRecord.endTime,
+            scheduleDisplayRange: scheduleRecord.displayTimeRange,
+            smsMessage: updatedMsg,
+            whatsappUrl: updatedRec.whatsappUrl,
+            smsUrl: updatedRec.smsUrl,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        ).catch(() => {});
       }
 
       persistState(state);
@@ -853,7 +955,21 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
             updatedAt: nowIso,
           };
           state.codes[rec.code] = nextRec;
-          await db.doc(`seminar_access_codes/${rec.code}`).set(nextRec, { merge: true }).catch(() => {});
+          await db.doc(`jamb_seminar_passes/${sanitizePassDocId(rec.code)}`).set(
+            {
+              status: 'WAIT_FOR_SCHEDULE',
+              scheduleId: null,
+              scheduleDate: null,
+              scheduleStartTime: null,
+              scheduleEndTime: null,
+              scheduleDisplayRange: null,
+              smsMessage: msg,
+              whatsappUrl: nextRec.whatsappUrl,
+              smsUrl: nextRec.smsUrl,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          ).catch(() => {});
         }
       }
 
@@ -870,7 +986,7 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
     }
   });
 
-  // 7. Boss Dashboard: Resend SMS / WhatsApp for a student's SEM-XXXXX code
+  // 7. Boss Dashboard: Resend SMS / WhatsApp for a student's unified EFADO-[Hours]-[Time]-[Number] code
   app.post('/api/jamb-admin/seminar/resend-message', async (req, res) => {
     try {
       const admin = await verifyAnyBossAdminRequest(req, true);
@@ -914,7 +1030,17 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
       persistState(state);
 
       const db = getServerDb();
-      await db.doc(`seminar_access_codes/${code}`).set(updatedRec, { merge: true }).catch(() => {});
+      await db.doc(`jamb_seminar_passes/${sanitizePassDocId(code)}`).set(
+        {
+          smsMessage: message,
+          smsStatus: dispatch.smsStatus,
+          whatsappStatus: dispatch.whatsappStatus,
+          whatsappUrl: dispatch.whatsappUrl,
+          smsUrl: dispatch.smsUrl,
+          updatedAt: updatedRec.updatedAt,
+        },
+        { merge: true }
+      ).catch(() => {});
 
       await Promise.all([
         appendDispatchLog(state, {

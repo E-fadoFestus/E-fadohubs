@@ -526,10 +526,14 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       groupId,
       classLabel,
       hoursToken: selectedGroupMeta.hoursToken,
+      hoursLabel: selectedGroupMeta.hoursLabel,
       timeToken: selectedGroupMeta.timeToken,
+      timeLabel: selectedGroupMeta.timeLabel,
       classTime,
       name: cleanName,
+      studentName: cleanName,
       phone: cleanPhone,
+      studentPhone: cleanPhone,
       email: user?.email || '',
       userId: user?.uid || 'guest',
       paid: true,
@@ -542,6 +546,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
       currency: activeCurrencyCode,
       paymentMethod: params.usedMethod,
       reference: params.reference,
+      status: 'WAIT_FOR_SCHEDULE',
       createdAt: new Date().toISOString(),
       expiresAt
     };
@@ -572,7 +577,7 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     setHostedCheckout(null);
     setPayStep('success');
 
-    // Additive: generate SEM-XXXXX Seminar Access Code + SMS/WhatsApp message (non-blocking)
+    // Additive: enrich the unified EFADO-[Hours]-[Time]-[Number] pass in jamb_seminar_passes with SMS/WhatsApp + schedule status (non-blocking)
     try {
       const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -581,8 +586,8 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
         method: 'POST',
         headers,
         body: JSON.stringify({
+          code,
           paymentReference: params.reference,
-          originalClassCode: code,
           minutesPerDay,
           days: daysCount,
           classTime,
@@ -1098,17 +1103,17 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                 Save this code to enter class ({durationLabel} · {timeSlotLabel} · {daysCount} {daysCount === 1 ? 'Day' : 'Days'})
               </p>
 
-              {/* Additive SEM-XXXXX Seminar Access Code + SMS/WhatsApp + Wait for Schedule Date */}
+              {/* Additive SMS/WhatsApp & Schedule Status for the single unified EFADO-[Hours]-[Time]-[Number] code */}
               {issuedSemRecord && (
                 <div className="rounded-2xl border-2 border-sky-200 bg-sky-50/80 p-4 space-y-2.5 text-left">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black uppercase tracking-wider text-[#0066F5]">
-                      Seminar Access Code
+                      SMS / WhatsApp &amp; Schedule Status
                     </span>
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard?.writeText(issuedSemRecord.code).catch(() => {});
+                        navigator.clipboard?.writeText(issuedCode || issuedSemRecord.code).catch(() => {});
                         setCopiedSemCode(true);
                         setTimeout(() => setCopiedSemCode(false), 2000);
                       }}
@@ -1118,9 +1123,6 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                       <span>{copiedSemCode ? 'Copied' : 'Copy'}</span>
                     </button>
                   </div>
-                  <p className="font-mono text-2xl font-black text-[#0A1D4E] text-center tracking-wider">
-                    {issuedSemRecord.code}
-                  </p>
                   <p className="text-[11px] font-bold text-slate-700 text-center">
                     {issuedSemRecord.hoursLabel} · {issuedSemRecord.days} {issuedSemRecord.days === 1 ? 'Day' : 'Days'} · {issuedSemRecord.timeLabel} ·{' '}
                     <span className="text-amber-800">

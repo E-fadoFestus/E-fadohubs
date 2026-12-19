@@ -2,11 +2,12 @@ import {
   buildClassGroupMeta,
   getHoursOption,
   getTimeOption,
+  parseClassCode,
   type ClassGroupMeta,
   type ClassTimeValue,
-} from './classGrouping';
+} from './classGrouping.js';
 
-export const SEMINAR_ACCESS_CODE_REGEX = /^SEM-[A-Z0-9]{5}$/;
+export const SEMINAR_ACCESS_CODE_REGEX = /^EFADO-(30M|1HR|1\.5HR|2HR|2\.5HR|3HR|4HR)-(8AM|2PM|6PM)-\d{4}$/;
 export const SEMINAR_DEFAULT_TIMEZONE = 'Africa/Lagos';
 export const SEMINAR_TIMEZONE_OFFSET = '+01:00'; // West Africa Time (Nigeria, no DST)
 
@@ -27,15 +28,14 @@ export type SeminarCodeStatus = 'WAIT_FOR_SCHEDULE' | 'SCHEDULED' | 'ENDED';
 export type SeminarTimeLockState = 'NOT_SCHEDULED' | 'BEFORE' | 'ACTIVE' | 'ENDED';
 
 export interface SeminarAccessCodeRecord {
-  code: string; // e.g. SEM-K7P4Q
-  originalClassCode: string; // existing EFADO-... code, never replaced
+  code: string; // unified format: EFADO-[Hours]-[Time]-[Number] e.g. EFADO-30M-8AM-8854
   paymentReference: string;
-  groupId: string; // existing Automatic Class Group e.g. CLASS-1.5HR-8AM
-  classLabel: string; // e.g. Class 1.5HR-8AM
-  hoursToken: string; // e.g. 1.5HR
-  hoursLabel: string; // e.g. 1.5 Hours
-  minutesPerDay: number; // e.g. 90
-  days: number; // e.g. 5
+  groupId: string; // existing Automatic Class Group e.g. CLASS-30M-8AM
+  classLabel: string; // e.g. Class 30M-8AM
+  hoursToken: string; // e.g. 30M
+  hoursLabel: string; // e.g. 30 Mins
+  minutesPerDay: number; // e.g. 30
+  days: number; // e.g. 1
   classTime: ClassTimeValue; // '8AM' | '2PM' | '6PM'
   timeLabel: string; // 'Morning 8am' | 'Afternoon 2pm' | 'Evening 6pm'
   studentName: string;
@@ -47,6 +47,7 @@ export interface SeminarAccessCodeRecord {
   currency: string;
   paymentMethod: string;
   mode: 'seminar' | 'master';
+  paid?: boolean;
   status: SeminarCodeStatus;
   scheduleId: string | null;
   smsMessage: string;
@@ -238,7 +239,7 @@ export function buildSmsShareUrl(rawPhone: string, message: string): string {
 }
 
 /**
- * Strict Time Lock evaluator for a SEM-XXXXX code and its group's schedule.
+ * Strict Time Lock evaluator for a unified EFADO-[Hours]-[Time]-[Number] code and its group's schedule.
  */
 export function evaluateSeminarTimeLock(
   schedule: SeminarScheduleRecord | null,
@@ -322,3 +323,137 @@ export function evaluateSeminarTimeLock(
 export function isValidSeminarAccessCode(raw: string): boolean {
   return SEMINAR_ACCESS_CODE_REGEX.test(String(raw || '').trim().toUpperCase());
 }
+
+function coerceIsoString(value: unknown, fallbackIso?: string): string {
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    if (Number.isFinite(ms)) return new Date(ms).toISOString();
+  }
+  if (value && typeof value === 'object') {
+    const maybeTs = value as { toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof maybeTs.toDate === 'function') {
+      const d = maybeTs.toDate();
+      if (d instanceof Date && Number.isFinite(d.getTime())) return d.toISOString();
+    }
+    const sec = typeof maybeTs.seconds === 'number' ? maybeTs.seconds : maybeTs._seconds;
+    if (typeof sec === 'number' && Number.isFinite(sec)) {
+      return new Date(sec * 1000).toISOString();
+    }
+  }
+  return fallbackIso || new Date().toISOString();
+}
+
+/**
+ * Normalizes any record from `jamb_seminar_passes` (or `class_groups/{groupId}/members`)
+ * into the unified SeminarAccessCodeRecord shape without changing existing field values.
+ */
+export function normalizeJambSeminarPassRecord(
+  raw: Record<string, any> | null | undefined,
+  docId?: string,
+  schedule?: SeminarScheduleRecord | null
+): SeminarAccessCodeRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const code = String(raw.code || docId || '').trim().toUpperCase();
+  if (!code) return null;
+
+  const parsed = parseClassCode(code);
+  const rawMinutes = Number(raw.minutesPerDay || parsed.minutesPerDay || 0);
+  const rawTime = String(raw.classTime || raw.timeToken || parsed.timeToken || '').trim().toUpperCase();
+  const meta =
+    buildClassGroupMeta(rawMinutes, rawTime) ||
+    (parsed.groupId && parsed.minutesPerDay && parsed.timeToken
+      ? buildClassGroupMeta(parsed.minutesPerDay, parsed.timeToken)
+      : null);
+
+  const minutesPerDay = meta?.minutesPerDay || rawMinutes || 60;
+  const timeToken: ClassTimeValue =
+    meta?.timeToken ||
+    (rawTime === '2PM' || rawTime === '6PM' ? rawTime : '8AM');
+  const hoursToken = meta?.hoursToken || String(raw.hoursToken || parsed.hoursToken || '1HR').toUpperCase();
+  const hoursLabel =
+    meta?.hoursLabel ||
+    String(raw.hoursLabel || getHoursOption(minutesPerDay)?.label || '1 Hour');
+  const timeLabel =
+    meta?.timeLabel ||
+    String(raw.timeLabel || getTimeOption(timeToken)?.label || 'Morning 8am');
+  const groupId = String(raw.groupId || meta?.groupId || parsed.groupId || `CLASS-${hoursToken}-${timeToken}`).toUpperCase();
+  const classLabel = String(raw.classLabel || meta?.classLabel || parsed.classLabel || `Class ${hoursToken}-${timeToken}`);
+  const days = Math.max(1, Math.floor(Number(raw.days || 1)));
+  const studentName = String(raw.studentName || raw.name || 'JAMB Student').trim() || 'JAMB Student';
+  const studentPhone = String(raw.studentPhone || raw.phone || '').trim();
+  const studentEmail = String(raw.studentEmail || raw.email || '').trim().toLowerCase();
+  const userId = String(raw.userId || 'guest').trim();
+  const paymentReference = String(raw.paymentReference || raw.reference || code).trim();
+  const createdAt = coerceIsoString(raw.createdAt || raw.joinedAt);
+  const updatedAt = coerceIsoString(raw.updatedAt, createdAt);
+  const amount = Number(raw.amount || raw.amountNgn || 0);
+  const amountNgn = Number(raw.amountNgn || raw.amount || 0);
+  const currency = String(raw.currency || 'NGN').trim().toUpperCase();
+  const paymentMethod = String(raw.paymentMethod || raw.gateway || 'paystack').trim();
+  const mode: 'seminar' | 'master' = raw.mode === 'master' ? 'master' : 'seminar';
+
+  let status: SeminarCodeStatus = 'WAIT_FOR_SCHEDULE';
+  if (schedule) {
+    const endMs = Date.parse(schedule.endAtIso || '');
+    status = Number.isFinite(endMs) && Date.now() > endMs ? 'ENDED' : 'SCHEDULED';
+  } else if (raw.status === 'SCHEDULED' || raw.status === 'ENDED' || raw.status === 'WAIT_FOR_SCHEDULE') {
+    status = raw.status;
+  }
+
+  const smsMessage = buildSeminarAccessMessage({
+    code,
+    studentName,
+    groupId,
+    hoursLabel,
+    days,
+    timeLabel,
+    scheduleDate: schedule?.date || null,
+    displayTimeRange: schedule?.displayTimeRange || null,
+  });
+
+  const finalMessage =
+    schedule && raw.scheduleId === schedule.id && typeof raw.smsMessage === 'string' && raw.smsMessage.trim()
+      ? raw.smsMessage
+      : !schedule && typeof raw.smsMessage === 'string' && raw.smsMessage.trim() && raw.smsMessage.includes(code)
+      ? raw.smsMessage
+      : smsMessage;
+
+  return {
+    code,
+    paymentReference,
+    groupId,
+    classLabel,
+    hoursToken,
+    hoursLabel,
+    minutesPerDay,
+    days,
+    classTime: timeToken,
+    timeLabel,
+    studentName,
+    studentPhone,
+    studentEmail,
+    userId,
+    amount,
+    amountNgn,
+    currency,
+    paymentMethod,
+    mode,
+    paid: raw.paid !== false,
+    status,
+    scheduleId: schedule?.id || raw.scheduleId || null,
+    smsMessage: finalMessage,
+    smsStatus:
+      raw.smsStatus === 'SENT' || raw.smsStatus === 'FAILED' || raw.smsStatus === 'QUEUED_LINK'
+        ? raw.smsStatus
+        : 'QUEUED_LINK',
+    whatsappStatus:
+      raw.whatsappStatus === 'SENT' || raw.whatsappStatus === 'FAILED' || raw.whatsappStatus === 'QUEUED_LINK'
+        ? raw.whatsappStatus
+        : 'QUEUED_LINK',
+    whatsappUrl: buildWhatsAppShareUrl(studentPhone, finalMessage),
+    smsUrl: buildSmsShareUrl(studentPhone, finalMessage),
+    createdAt,
+    updatedAt,
+  };
+}
+

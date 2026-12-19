@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { EXAM_DATA, type ExamCategory } from '../data/examData.js';
+import type { ExamCategory } from '../data/examData.js';
 import {
   CBT_SUBJECT_CATALOG,
   EFADO_HOME_BANK_NAME,
@@ -353,18 +353,25 @@ function mapInstitutionToExamDataKey(institution: CbtInstitutionId): ExamCategor
  * Fetches curated/syllabus-aligned questions from EFADO Home Bank for a given institution & year.
  * Zero external API calls. Safe against duplicates via existingHashes.
  */
-export function pullQuestionsFromEfadoHomeBank(params: {
+export async function pullQuestionsFromEfadoHomeBank(params: {
   institution: CbtInstitutionId;
   year: string;
   existingHashes: Set<string>;
   subjectIdFilter?: string | null;
-}): CbtSyncQuestion[] {
+}): Promise<CbtSyncQuestion[]> {
   const { institution, year, existingHashes, subjectIdFilter } = params;
   const numericYear = Number(year);
   if (!Number.isFinite(numericYear)) return [];
 
-  const examKey = mapInstitutionToExamDataKey(institution);
-  const subjectsData = EXAM_DATA[examKey]?.subjects || EXAM_DATA.JAMB.subjects;
+  let subjectsData: any[] = [];
+  try {
+    const examMod = await import('../data/examData.js');
+    const examKey = mapInstitutionToExamDataKey(institution);
+    subjectsData = examMod.EXAM_DATA?.[examKey]?.subjects || examMod.EXAM_DATA?.JAMB?.subjects || [];
+  } catch (err: any) {
+    console.warn('[EFADO Home Bank] Optional EXAM_DATA load note:', err?.message || err);
+    subjectsData = [];
+  }
   const out: CbtSyncQuestion[] = [];
   const nowIso = new Date().toISOString();
 

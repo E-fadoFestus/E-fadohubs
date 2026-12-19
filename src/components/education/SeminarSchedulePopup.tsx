@@ -14,10 +14,11 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { getBackendUrl } from '../../config/backend';
-import { auth } from '../../firebase';
+import { auth, db, doc, getDoc } from '../../firebase';
 import {
   evaluateSeminarTimeLock,
   formatReadableDate,
+  normalizeJambSeminarPassRecord,
   type SeminarAccessCodeRecord,
   type SeminarScheduleRecord,
   type SeminarTimeLockResult,
@@ -63,9 +64,10 @@ export const SeminarSchedulePopup: React.FC<SeminarSchedulePopupProps> = ({
     let active = true;
     const fetchLatest = async () => {
       setLoading(true);
+      const targetCode = String(lookupCode || initialRecord?.code || '').trim().toUpperCase();
       try {
         const qs = new URLSearchParams();
-        if (lookupCode || initialRecord?.code) qs.set('code', lookupCode || initialRecord!.code);
+        if (targetCode) qs.set('code', targetCode);
         else if (lookupReference || initialRecord?.paymentReference) qs.set('reference', lookupReference || initialRecord!.paymentReference);
         else if (lookupPhone || initialRecord?.studentPhone) qs.set('phone', lookupPhone || initialRecord!.studentPhone);
 
@@ -86,17 +88,45 @@ export const SeminarSchedulePopup: React.FC<SeminarSchedulePopupProps> = ({
           setRecord(first.record);
           setSchedule(first.schedule || null);
           setTimeLock(first.timeLock || evaluateSeminarTimeLock(first.schedule || null, first.record));
-        } else if (!initialRecord) {
-          setErrorMsg('No Seminar Access Code found yet. Pay for a seminar or enter your SEM-XXXXX code.');
+          return;
         }
       } catch {
-        if (!active) return;
-        if (!initialRecord) {
-          setErrorMsg('Could not check your schedule right now. Please try again.');
-        }
-      } finally {
-        if (active) setLoading(false);
+        // Fall through to direct Firestore read on jamb_seminar_passes
       }
+
+      // Direct unified collection fallback: jamb_seminar_passes/{code}
+      if (active && targetCode) {
+        try {
+          const passSnap = await getDoc(doc(db, 'jamb_seminar_passes', targetCode));
+          if (passSnap.exists() && passSnap.data()?.paid !== false) {
+            const rawPass = passSnap.data() as Record<string, any>;
+            let sched: SeminarScheduleRecord | null = null;
+            if (rawPass.scheduleId && typeof rawPass.scheduleId === 'string') {
+              try {
+                const schedSnap = await getDoc(doc(db, 'seminar_schedules', rawPass.scheduleId));
+                if (schedSnap.exists()) {
+                  sched = { ...(schedSnap.data() as SeminarScheduleRecord), id: schedSnap.id };
+                }
+              } catch {}
+            }
+            const normalized = normalizeJambSeminarPassRecord(rawPass, targetCode, sched);
+            if (active && normalized) {
+              setRecord(normalized);
+              setSchedule(sched);
+              setTimeLock(evaluateSeminarTimeLock(sched, normalized));
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // Ignore and show empty notice
+        }
+      }
+
+      if (active && !initialRecord) {
+        setErrorMsg('No Seminar Access Code found yet. Pay for a seminar or enter your EFADO-XXXX code.');
+      }
+      if (active) setLoading(false);
     };
 
     void fetchLatest();

@@ -267,8 +267,9 @@ export const SeminarPortal: React.FC<{
 
     setCheckingCode(true);
     try {
-      // STRICT TIME LOCK FOR SEM-XXXXX SEMINAR ACCESS CODES
-      if (isValidSeminarAccessCode(cleanCode) || cleanCode.startsWith('SEM-')) {
+      // Optional schedule Time Lock check: only blocks if Boss has scheduled the group and now is BEFORE/ENDED.
+      // When no schedule is set yet (NOT_SCHEDULED) or API is unreachable, existing working Enter Class flow runs untouched.
+      if (isValidSeminarAccessCode(cleanCode)) {
         try {
           const semRes = await fetch(getBackendUrl('/api/seminar-manager/verify-code'), {
             method: 'POST',
@@ -276,38 +277,20 @@ export const SeminarPortal: React.FC<{
             body: JSON.stringify({ code: cleanCode }),
           });
           const semJson = await semRes.json().catch(() => null);
-          if (!semRes.ok || !semJson?.found) {
+          if (
+            semRes.ok &&
+            semJson?.found &&
+            semJson?.schedule &&
+            (semJson.timeLock?.state === 'BEFORE' || semJson.timeLock?.state === 'ENDED')
+          ) {
             setCodeMessage({
-              type: 'error',
-              text: semJson?.message || 'Seminar Access Code not found. Please check your SMS/WhatsApp message.',
+              type: semJson.timeLock.state === 'ENDED' ? 'error' : 'info',
+              text: semJson.message || semJson.timeLock.message,
             });
             return;
           }
-          if (!semJson.allowed) {
-            setCodeMessage({
-              type: semJson.timeLock?.state === 'ENDED' ? 'error' : 'info',
-              text: semJson.message || semJson.timeLock?.message || 'Wait for Schedule Date.',
-            });
-            return;
-          }
-          const rec = semJson.record;
-          const sched = semJson.schedule;
-          setActiveZoomSession({
-            seminarId: sched?.id || 'sem_scheduled',
-            topic: sched?.topic || `${rec.groupId} Live Seminar`,
-            teacher: selectedSeminar.teacher,
-            seminarCode: rec.code,
-            studentName: rec.studentName || user?.displayName || 'Student',
-            durationMinutes: Number(rec.minutesPerDay) || 60,
-          });
-          setShowZoomClass(true);
-          return;
         } catch {
-          setCodeMessage({
-            type: 'error',
-            text: 'Could not verify Seminar Access Code right now. Please try again.',
-          });
-          return;
+          // Keep existing Enter Class flow working uninterrupted
         }
       }
 
@@ -611,7 +594,7 @@ export const SeminarPortal: React.FC<{
                     setSeminarCodeInput(e.target.value.toUpperCase());
                     setCodeMessage(null);
                   }}
-                  placeholder={'Enter Code (e.g. SEM-K7P4Q or EFADO-...)'}
+                  placeholder={'Enter Code (e.g. EFADO-30M-8AM-8854)'}
                   className="flex-1 min-w-0 min-h-[54px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-[#0A1D4E] uppercase tracking-wide placeholder:normal-case placeholder:font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-[#4B00B5]"
                 />
                 <button
