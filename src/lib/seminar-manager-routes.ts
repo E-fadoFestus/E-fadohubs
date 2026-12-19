@@ -5,8 +5,14 @@ import os from 'os';
 import path from 'path';
 import { getServerDb } from './server-firestore.js';
 import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
-import { checkRateLimit, verifyBearerUser } from './wallet-security.js';
-import { ALL_CLASS_GROUPS, buildClassGroupMeta, generateClassCode, type ClassTimeValue } from '../constants/classGrouping.js';
+import { checkRateLimit, verifyBearerUser, acquireInFlightLock, releaseInFlightLock } from './wallet-security.js';
+import {
+  ALL_CLASS_GROUPS,
+  buildClassGroupMeta,
+  calculateSeminarNgnAmount,
+  generateClassCode,
+  type ClassTimeValue,
+} from '../constants/classGrouping.js';
 import {
   buildSeminarAccessMessage,
   buildSmsShareUrl,
@@ -101,7 +107,9 @@ async function hydrateFromFirestore(force = false): Promise<SeminarManagerStateS
     if (passesSnap?.docs) {
       for (const d of passesSnap.docs) {
         const raw = d.data() as Record<string, any>;
-        if (!raw || raw.paid === false) continue;
+        if (!raw) continue;
+        const isVoucher = raw.source === 'voucher' || raw.paymentMethod === 'voucher';
+        if (!isVoucher && raw.paid === false) continue;
         const codeGuess = String(raw.code || d.id || '').trim().toUpperCase();
         if (!codeGuess) continue;
         const groupIdGuess = String(raw.groupId || '').trim().toUpperCase();
@@ -574,7 +582,9 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
             }
           } catch {}
         }
-        if (direct) matches = [direct];
+        if (direct && (direct.source !== 'voucher' || direct.voucherStatus === 'Used')) {
+          matches = [direct];
+        }
       } else if (refQuery) {
         matches = Object.values(state.codes).filter((c) => c.paymentReference === refQuery);
       } else {
@@ -663,6 +673,16 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         });
       }
 
+      if (record.source === 'voucher' && record.voucherStatus === 'Unused') {
+        return res.status(403).json({
+          success: false,
+          allowed: false,
+          found: true,
+          unactivated: true,
+          message: 'This seminar code has not been activated yet. Open Pay For Seminar → Enter Seminar Code to activate it first.',
+        });
+      }
+
       const schedule = getLatestScheduleForGroup(state, record.groupId);
       const timeLock = evaluateSeminarTimeLock(schedule, record);
 
@@ -730,18 +750,84 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
       );
 
+      // Build grouped batch summaries for Boss Seminar Code Creator (vouchers stored in jamb_seminar_passes)
+      const batchMap = new Map<
+        string,
+        {
+          batchId: string;
+          groupId: string;
+          classLabel: string;
+          hoursLabel: string;
+          minutesPerDay: number;
+          days: number;
+          classTime: string;
+          timeLabel: string;
+          seminarTopic: string;
+          priceNgn: number;
+          vendorName: string;
+          totalCount: number;
+          unusedCount: number;
+          usedCount: number;
+          createdAt: string;
+          codes: string[];
+        }
+      >();
+
+      for (const c of allCodes) {
+        if (c.source !== 'voucher') continue;
+        const bKey = c.batchId || `SINGLE-${c.groupId}-${c.days}D-${c.createdAt.slice(0, 10)}`;
+        const existing = batchMap.get(bKey);
+        if (!existing) {
+          batchMap.set(bKey, {
+            batchId: bKey,
+            groupId: c.groupId,
+            classLabel: c.classLabel,
+            hoursLabel: c.hoursLabel,
+            minutesPerDay: c.minutesPerDay,
+            days: c.days,
+            classTime: c.classTime,
+            timeLabel: c.timeLabel,
+            seminarTopic: c.seminarTopic || `${c.classLabel} Live Seminar`,
+            priceNgn: c.amountNgn || c.amount || 0,
+            vendorName: c.vendorName || '',
+            totalCount: 1,
+            unusedCount: c.voucherStatus === 'Unused' ? 1 : 0,
+            usedCount: c.voucherStatus === 'Used' ? 1 : 0,
+            createdAt: c.createdAt,
+            codes: [c.code],
+          });
+        } else {
+          existing.totalCount += 1;
+          if (c.voucherStatus === 'Unused') existing.unusedCount += 1;
+          else existing.usedCount += 1;
+          if (!existing.vendorName && c.vendorName) existing.vendorName = c.vendorName;
+          existing.codes.push(c.code);
+          if (Date.parse(c.createdAt) < Date.parse(existing.createdAt)) {
+            existing.createdAt = c.createdAt;
+          }
+        }
+      }
+
+      const batches = Array.from(batchMap.values()).sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+      );
+
       return res.json({
         success: true,
         adminEmail: admin.email,
         timezone: SEMINAR_DEFAULT_TIMEZONE,
         totals: {
           totalCodes: allCodes.length,
-          waitingForSchedule: allCodes.filter((c) => c.status === 'WAIT_FOR_SCHEDULE').length,
-          scheduledCodes: allCodes.filter((c) => c.status === 'SCHEDULED').length,
+          waitingForSchedule: allCodes.filter((c) => c.status === 'WAIT_FOR_SCHEDULE' && c.voucherStatus !== 'Unused').length,
+          scheduledCodes: allCodes.filter((c) => c.status === 'SCHEDULED' && c.voucherStatus !== 'Unused').length,
           scheduledGroups: Object.keys(state.schedules).length,
+          onlineCodes: allCodes.filter((c) => c.source !== 'voucher').length,
+          unusedVouchers: allCodes.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Unused').length,
+          usedVouchers: allCodes.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Used').length,
         },
         groups,
         codes: allCodes,
+        batches,
         schedules: Object.values(state.schedules).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
         logs: state.logs.slice(0, 120),
         serverNowIso: new Date().toISOString(),
@@ -1076,6 +1162,551 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         success: false,
         error: err?.message || 'Failed to resend message.',
       });
+    }
+  });
+
+  // 8. Boss Dashboard: Bulk Generate Seminar Codes for Sale (Voucher System) inside jamb_seminar_passes
+  app.post('/api/jamb-admin/seminar/vouchers/generate', async (req, res) => {
+    try {
+      const admin = await verifyAnyBossAdminRequest(req, true);
+      if (!admin) {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized Boss Admin session.',
+        });
+      }
+
+      const body = req.body || {};
+      const norm = normalizeMinutesAndTime(body.minutesPerDay, body.classTime || body.timeToken);
+      const days = Math.floor(Number(body.days));
+      const quantity = Math.floor(Number(body.quantity));
+      const seminarTopic = String(body.topic || body.seminarTopic || '').trim().slice(0, 160);
+      const vendorName = String(body.vendorName || body.vendor || '').trim().slice(0, 120);
+
+      if (!norm) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please select valid (A) Hours Per Day and (C) Class Time.',
+        });
+      }
+      if (!Number.isFinite(days) || days < 1 || days > 365) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please select valid (B) Number of Days.',
+        });
+      }
+      if (!Number.isFinite(quantity) || quantity < 1 || quantity > 200) {
+        return res.status(400).json({
+          success: false,
+          error: 'Quantity must be between 1 and 200 codes per batch.',
+        });
+      }
+
+      const meta = buildClassGroupMeta(norm.minutesPerDay, norm.timeToken)!;
+      const priceNgn = calculateSeminarNgnAmount(meta.minutesPerDay, days, 'seminar');
+      const finalTopic = seminarTopic || `${meta.classLabel} (${meta.hoursLabel} · ${meta.timeLabel})`;
+      const state = await hydrateFromFirestore(true);
+      const existingSchedule = getLatestScheduleForGroup(state, meta.groupId);
+      const nowIso = new Date().toISOString();
+      const dateTag = nowIso.slice(0, 10).replace(/-/g, '');
+      const batchId = `BATCH-${dateTag}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+      const generatedRecords: SeminarAccessCodeRecord[] = [];
+      const dbDocsToWrite: Array<{ path: string; data: Record<string, any> }> = [];
+      const takenCodes = new Set(Object.keys(state.codes));
+
+      for (let i = 0; i < quantity; i++) {
+        let code = '';
+        for (let attempt = 0; attempt < 80; attempt++) {
+          const candidate = generateClassCode(meta.hoursToken, meta.timeToken);
+          if (!takenCodes.has(candidate)) {
+            code = candidate;
+            takenCodes.add(candidate);
+            break;
+          }
+        }
+        if (!code) {
+          return res.status(409).json({
+            success: false,
+            error: `Could not generate ${quantity} unique 4-digit codes for ${meta.groupId}. Please try a smaller quantity.`,
+          });
+        }
+
+        const smsMessage = buildSeminarAccessMessage({
+          code,
+          groupId: meta.groupId,
+          hoursLabel: meta.hoursLabel,
+          days,
+          timeLabel: meta.timeLabel,
+          scheduleDate: existingSchedule?.date || null,
+          displayTimeRange: existingSchedule?.displayTimeRange || null,
+        });
+
+        const rec: SeminarAccessCodeRecord = {
+          code,
+          paymentReference: `VOUCHER-${batchId}-${code}`,
+          groupId: meta.groupId,
+          classLabel: meta.classLabel,
+          hoursToken: meta.hoursToken,
+          hoursLabel: meta.hoursLabel,
+          minutesPerDay: meta.minutesPerDay,
+          days,
+          classTime: meta.timeToken,
+          timeLabel: meta.timeLabel,
+          studentName: '— (Not Activated)',
+          studentPhone: '',
+          studentEmail: '',
+          userId: '',
+          amount: priceNgn,
+          amountNgn: priceNgn,
+          currency: 'NGN',
+          paymentMethod: 'voucher',
+          mode: 'seminar',
+          paid: false,
+          source: 'voucher',
+          voucherStatus: 'Unused',
+          vendorName,
+          batchId,
+          seminarTopic: finalTopic,
+          usedAt: null,
+          status: existingSchedule ? 'SCHEDULED' : 'WAIT_FOR_SCHEDULE',
+          scheduleId: existingSchedule?.id || null,
+          smsMessage,
+          smsStatus: 'QUEUED_LINK',
+          whatsappStatus: 'QUEUED_LINK',
+          whatsappUrl: buildWhatsAppShareUrl('', smsMessage),
+          smsUrl: buildSmsShareUrl('', smsMessage),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        state.codes[code] = rec;
+        generatedRecords.push(rec);
+
+        dbDocsToWrite.push({
+          path: `jamb_seminar_passes/${sanitizePassDocId(code)}`,
+          data: {
+            code,
+            groupId: meta.groupId,
+            classLabel: meta.classLabel,
+            hoursToken: meta.hoursToken,
+            hoursLabel: meta.hoursLabel,
+            timeToken: meta.timeToken,
+            timeLabel: meta.timeLabel,
+            classTime: meta.timeToken,
+            name: '',
+            studentName: '',
+            phone: '',
+            studentPhone: '',
+            email: '',
+            userId: '',
+            paid: false,
+            source: 'voucher',
+            voucherStatus: 'Unused',
+            vendorName,
+            batchId,
+            createdByEmail: admin.email,
+            mode: 'seminar',
+            seminarTopic: finalTopic,
+            minutesPerDay: meta.minutesPerDay,
+            days,
+            amount: priceNgn,
+            amountNgn: priceNgn,
+            currency: 'NGN',
+            paymentMethod: 'voucher',
+            reference: rec.paymentReference,
+            paymentReference: rec.paymentReference,
+            status: rec.status,
+            scheduleId: rec.scheduleId,
+            smsMessage,
+            smsStatus: 'QUEUED_LINK',
+            whatsappStatus: 'QUEUED_LINK',
+            whatsappUrl: rec.whatsappUrl,
+            smsUrl: rec.smsUrl,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            usedAt: null,
+          },
+        });
+      }
+
+      // Persist to Firestore in parallel chunks of 15
+      const db = getServerDb();
+      let persistedCount = 0;
+      for (let i = 0; i < dbDocsToWrite.length; i += 15) {
+        const chunk = dbDocsToWrite.slice(i, i + 15);
+        await Promise.all(
+          chunk.map(async (item) => {
+            try {
+              await db.doc(item.path).set(item.data, { merge: true });
+              persistedCount += 1;
+            } catch (err: any) {
+              console.warn(`[SeminarManager] Voucher write note (${item.path}):`, err?.message || err);
+            }
+          })
+        );
+      }
+
+      persistState(state);
+
+      await appendDispatchLog(state, {
+        code: batchId,
+        groupId: meta.groupId,
+        channel: 'SCHEDULE_NOTICE',
+        recipientPhone: vendorName || `${quantity} voucher(s)`,
+        message: `Generated ${quantity} Seminar Code(s) for ${meta.groupId} (${meta.hoursLabel} · ${days} ${days === 1 ? 'Day' : 'Days'} · ${meta.timeLabel}) @ ₦${priceNgn.toLocaleString()} each.${vendorName ? ` Assigned to ${vendorName}.` : ''}`,
+        deliveryStatus: persistedCount > 0 ? 'SENT' : 'QUEUED_LINK',
+        provider: 'boss_code_creator',
+      });
+
+      return res.json({
+        success: true,
+        batchId,
+        quantity: generatedRecords.length,
+        persistedCount,
+        groupId: meta.groupId,
+        classLabel: meta.classLabel,
+        hoursLabel: meta.hoursLabel,
+        days,
+        timeLabel: meta.timeLabel,
+        priceNgn,
+        totalValueNgn: priceNgn * generatedRecords.length,
+        seminarTopic: finalTopic,
+        vendorName,
+        codes: generatedRecords,
+        message: `Generated ${generatedRecords.length} EFADO Seminar Code(s) in ${meta.groupId} (${priceNgn.toLocaleString()} NGN each).`,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to generate Seminar Codes.',
+      });
+    }
+  });
+
+  // 9. Boss Dashboard: Assign or Update Vendor / Agent for a batch or list of Seminar Codes
+  app.post('/api/jamb-admin/seminar/vouchers/assign-vendor', async (req, res) => {
+    try {
+      const admin = await verifyAnyBossAdminRequest(req, true);
+      if (!admin) {
+        return res.status(401).json({
+          success: false,
+          error: 'Unauthorized Boss Admin session.',
+        });
+      }
+
+      const body = req.body || {};
+      const vendorName = String(body.vendorName || body.vendor || '').trim().slice(0, 120);
+      const batchId = String(body.batchId || '').trim();
+      const codesInput = Array.isArray(body.codes)
+        ? body.codes.map((c: unknown) => String(c || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+
+      if (!vendorName) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a Vendor / Agent name.',
+        });
+      }
+      if (!batchId && codesInput.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please specify a batchId or at least one Seminar Code.',
+        });
+      }
+
+      const state = await hydrateFromFirestore(true);
+      const targetRecords = Object.values(state.codes).filter((c) => {
+        if (batchId && c.batchId === batchId) return true;
+        if (codesInput.length > 0 && codesInput.includes(c.code)) return true;
+        return false;
+      });
+
+      if (targetRecords.length === 0) {
+        return res.status(404).json({
+          success: false,
+          error: 'No matching Seminar Codes found for vendor assignment.',
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const db = getServerDb();
+
+      for (let i = 0; i < targetRecords.length; i += 15) {
+        const chunk = targetRecords.slice(i, i + 15);
+        await Promise.all(
+          chunk.map(async (rec) => {
+            rec.vendorName = vendorName;
+            rec.updatedAt = nowIso;
+            state.codes[rec.code] = rec;
+            await db
+              .doc(`jamb_seminar_passes/${sanitizePassDocId(rec.code)}`)
+              .set({ vendorName, updatedAt: nowIso }, { merge: true })
+              .catch(() => {});
+          })
+        );
+      }
+
+      persistState(state);
+
+      return res.json({
+        success: true,
+        updatedCount: targetRecords.length,
+        vendorName,
+        message: `Assigned ${targetRecords.length} code(s) to ${vendorName}.`,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to assign Vendor / Agent.',
+      });
+    }
+  });
+
+  // 10. Student Tab 2 ("Enter Seminar Code"): Atomically activate an Unused EFADO voucher code
+  app.post('/api/seminar-manager/activate-voucher', async (req, res) => {
+    let lockKey = '';
+    try {
+      const rate = checkRateLimit(`sem_activate_${getClientIp(req)}`, 30, 60_000);
+      if (!rate.allowed) {
+        return res.status(429).json({
+          success: false,
+          message: `Too many attempts. Try again in ${rate.retryAfterSec}s.`,
+        });
+      }
+
+      const body = req.body || {};
+      const cleanCode = String(body.code || '').trim().toUpperCase();
+      const studentName = String(body.name || body.studentName || '').trim().slice(0, 120);
+      const studentPhone = String(body.phone || body.studentPhone || '').trim().slice(0, 40);
+
+      if (!studentName) {
+        return res.status(400).json({ success: false, message: 'Please enter your Full Name.' });
+      }
+      if (!studentPhone || studentPhone.replace(/\D/g, '').length < 7) {
+        return res.status(400).json({ success: false, message: 'Please enter a valid Phone Number.' });
+      }
+      if (!cleanCode || !isValidSeminarAccessCode(cleanCode)) {
+        return res.status(404).json({
+          success: false,
+          errorType: 'INVALID',
+          message: 'Invalid code',
+        });
+      }
+
+      lockKey = `sem_voucher:${cleanCode}`;
+      if (!acquireInFlightLock(lockKey)) {
+        return res.status(409).json({
+          success: false,
+          message: 'This code is currently being activated. Please wait a moment.',
+        });
+      }
+
+      const authUser = await verifyBearerUser(req).catch(() => null);
+      const state = await hydrateFromFirestore(true);
+      const db = getServerDb();
+
+      // Always fetch fresh document from jamb_seminar_passes before deciding Unused vs Used
+      let rawPass: Record<string, any> | null = null;
+      try {
+        const snap = await db.doc(`jamb_seminar_passes/${sanitizePassDocId(cleanCode)}`).get();
+        if (snap.exists) {
+          rawPass = snap.data() as Record<string, any>;
+        }
+      } catch {}
+
+      if (!rawPass) {
+        const memRec = state.codes[cleanCode];
+        if (!memRec) {
+          return res.status(404).json({
+            success: false,
+            errorType: 'INVALID',
+            message: 'Invalid code',
+          });
+        }
+        rawPass = { ...memRec };
+      }
+
+      const isVoucher = rawPass.source === 'voucher' || rawPass.paymentMethod === 'voucher';
+      const alreadyUsed =
+        rawPass.voucherStatus === 'Used' ||
+        rawPass.paid === true ||
+        (!isVoucher && rawPass.paid !== false);
+
+      if (alreadyUsed) {
+        return res.status(409).json({
+          success: false,
+          errorType: 'ALREADY_USED',
+          message: 'This code has already been used',
+        });
+      }
+
+      const schedule = getLatestScheduleForGroup(state, String(rawPass.groupId || '').toUpperCase());
+      const normalizedBase = normalizeJambSeminarPassRecord(rawPass, cleanCode, schedule);
+      if (!normalizedBase) {
+        return res.status(404).json({
+          success: false,
+          errorType: 'INVALID',
+          message: 'Invalid code',
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + Math.max(1, normalizedBase.days) * 24 * 60 * 60 * 1000).toISOString();
+      const userId = String(authUser?.uid || body.userId || 'guest').trim().slice(0, 128);
+      const studentEmail = String(authUser?.email || body.email || '').trim().toLowerCase().slice(0, 160);
+
+      const smsMessage = buildSeminarAccessMessage({
+        code: normalizedBase.code,
+        studentName,
+        groupId: normalizedBase.groupId,
+        hoursLabel: normalizedBase.hoursLabel,
+        days: normalizedBase.days,
+        timeLabel: normalizedBase.timeLabel,
+        scheduleDate: schedule?.date || null,
+        displayTimeRange: schedule?.displayTimeRange || null,
+      });
+
+      const dispatch = await dispatchSmsAndWhatsApp({
+        phone: studentPhone,
+        message: smsMessage,
+      });
+
+      const activatedRecord: SeminarAccessCodeRecord = {
+        ...normalizedBase,
+        studentName,
+        studentPhone,
+        studentEmail,
+        userId,
+        paid: true,
+        source: 'voucher',
+        voucherStatus: 'Used',
+        usedAt: nowIso,
+        status: schedule ? 'SCHEDULED' : 'WAIT_FOR_SCHEDULE',
+        scheduleId: schedule?.id || null,
+        smsMessage,
+        smsStatus: dispatch.smsStatus,
+        whatsappStatus: dispatch.whatsappStatus,
+        whatsappUrl: dispatch.whatsappUrl,
+        smsUrl: dispatch.smsUrl,
+        updatedAt: nowIso,
+      };
+
+      state.codes[normalizedBase.code] = activatedRecord;
+      persistState(state);
+
+      // Update ONE unified document in jamb_seminar_passes/{code}
+      const updatePayload: Record<string, any> = {
+        code: normalizedBase.code,
+        groupId: normalizedBase.groupId,
+        classLabel: normalizedBase.classLabel,
+        hoursToken: normalizedBase.hoursToken,
+        hoursLabel: normalizedBase.hoursLabel,
+        timeToken: normalizedBase.classTime,
+        timeLabel: normalizedBase.timeLabel,
+        classTime: normalizedBase.classTime,
+        minutesPerDay: normalizedBase.minutesPerDay,
+        days: normalizedBase.days,
+        name: studentName,
+        studentName,
+        phone: studentPhone,
+        studentPhone,
+        email: studentEmail,
+        userId,
+        paid: true,
+        source: 'voucher',
+        voucherStatus: 'Used',
+        usedAt: nowIso,
+        expiresAt,
+        status: activatedRecord.status,
+        scheduleId: activatedRecord.scheduleId,
+        smsMessage,
+        smsStatus: dispatch.smsStatus,
+        whatsappStatus: dispatch.whatsappStatus,
+        whatsappUrl: dispatch.whatsappUrl,
+        smsUrl: dispatch.smsUrl,
+        updatedAt: nowIso,
+      };
+
+      await db.doc(`jamb_seminar_passes/${sanitizePassDocId(normalizedBase.code)}`).set(updatePayload, { merge: true }).catch((err: any) => {
+        console.warn('[SeminarManager] Activate voucher pass write note:', err?.message || err);
+      });
+
+      // Mirror enrollment into the automatic class group's members collection so group & facilitator views stay synced
+      const memberId = `${userId}_${normalizedBase.code}`.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 128);
+      await db
+        .doc(`class_groups/${normalizedBase.groupId}/members/${memberId}`)
+        .set(
+          {
+            memberId,
+            groupId: normalizedBase.groupId,
+            classLabel: normalizedBase.classLabel,
+            hoursToken: normalizedBase.hoursToken,
+            hoursLabel: normalizedBase.hoursLabel,
+            minutesPerDay: normalizedBase.minutesPerDay,
+            timeToken: normalizedBase.classTime,
+            timeLabel: normalizedBase.timeLabel,
+            code: normalizedBase.code,
+            userId,
+            studentName,
+            phone: studentPhone,
+            email: studentEmail,
+            days: normalizedBase.days,
+            amount: normalizedBase.amount,
+            amountNgn: normalizedBase.amountNgn,
+            currency: normalizedBase.currency,
+            paymentMethod: 'voucher',
+            gateway: 'voucher',
+            reference: normalizedBase.paymentReference,
+            mode: 'seminar',
+            joinedAt: nowIso,
+            expiresAt,
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+
+      await Promise.all([
+        appendDispatchLog(state, {
+          code: normalizedBase.code,
+          groupId: normalizedBase.groupId,
+          channel: 'SMS',
+          recipientPhone: studentPhone,
+          message: smsMessage,
+          deliveryStatus: dispatch.smsStatus,
+          provider: dispatch.smsProvider,
+        }),
+        appendDispatchLog(state, {
+          code: normalizedBase.code,
+          groupId: normalizedBase.groupId,
+          channel: 'WHATSAPP',
+          recipientPhone: studentPhone,
+          message: smsMessage,
+          deliveryStatus: dispatch.whatsappStatus,
+          provider: dispatch.whatsappProvider,
+        }),
+      ]);
+
+      const timeLock = evaluateSeminarTimeLock(schedule, activatedRecord);
+
+      return res.json({
+        success: true,
+        code: normalizedBase.code,
+        groupId: normalizedBase.groupId,
+        classLabel: normalizedBase.classLabel,
+        record: activatedRecord,
+        schedule,
+        timeLock,
+        expiresAt,
+        message: `Payment Successful. Your Class Code is ${normalizedBase.code}. You are in ${normalizedBase.classLabel}.`,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        message: err?.message || 'Could not activate seminar code right now. Please try again.',
+      });
+    } finally {
+      if (lockKey) releaseInFlightLock(lockKey);
     }
   });
 }

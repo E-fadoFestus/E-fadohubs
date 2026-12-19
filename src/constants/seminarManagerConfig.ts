@@ -48,6 +48,12 @@ export interface SeminarAccessCodeRecord {
   paymentMethod: string;
   mode: 'seminar' | 'master';
   paid?: boolean;
+  source?: 'online' | 'voucher';
+  voucherStatus?: 'Unused' | 'Used';
+  vendorName?: string;
+  batchId?: string;
+  seminarTopic?: string;
+  usedAt?: string | null;
   status: SeminarCodeStatus;
   scheduleId: string | null;
   smsMessage: string;
@@ -391,6 +397,26 @@ export function normalizeJambSeminarPassRecord(
   const currency = String(raw.currency || 'NGN').trim().toUpperCase();
   const paymentMethod = String(raw.paymentMethod || raw.gateway || 'paystack').trim();
   const mode: 'seminar' | 'master' = raw.mode === 'master' ? 'master' : 'seminar';
+  const source: 'online' | 'voucher' =
+    raw.source === 'voucher' || raw.paymentMethod === 'voucher' ? 'voucher' : 'online';
+  const isUnusedVoucher = source === 'voucher' && (raw.voucherStatus === 'Unused' || raw.paid === false);
+  const voucherStatus: 'Unused' | 'Used' = isUnusedVoucher ? 'Unused' : 'Used';
+  const vendorName = String(raw.vendorName || raw.vendor || '').trim();
+  const batchId = String(raw.batchId || '').trim();
+  const seminarTopic = String(raw.seminarTopic || raw.topic || '').trim();
+  const usedAt = isUnusedVoucher
+    ? null
+    : raw.usedAt
+    ? coerceIsoString(raw.usedAt)
+    : source === 'online'
+    ? createdAt
+    : updatedAt;
+  const displayName =
+    raw.studentName || raw.name
+      ? String(raw.studentName || raw.name).trim()
+      : isUnusedVoucher
+      ? '— (Not Activated)'
+      : 'JAMB Student';
 
   let status: SeminarCodeStatus = 'WAIT_FOR_SCHEDULE';
   if (schedule) {
@@ -429,7 +455,7 @@ export function normalizeJambSeminarPassRecord(
     days,
     classTime: timeToken,
     timeLabel,
-    studentName,
+    studentName: isUnusedVoucher ? displayName : studentName,
     studentPhone,
     studentEmail,
     userId,
@@ -438,7 +464,13 @@ export function normalizeJambSeminarPassRecord(
     currency,
     paymentMethod,
     mode,
-    paid: raw.paid !== false,
+    paid: !isUnusedVoucher && raw.paid !== false,
+    source,
+    voucherStatus,
+    vendorName,
+    batchId,
+    seminarTopic,
+    usedAt,
     status,
     scheduleId: schedule?.id || raw.scheduleId || null,
     smsMessage: finalMessage,

@@ -419,7 +419,23 @@ service cloud.firestore {
 
     match /jamb_seminar_passes/{code} {
       allow read: if true;
-      allow create, update: if (isAuthenticated() || isFulfilledPaymentRef(request.resource.data.get('reference', ''))) && isValidLiveClassId(code);
+      allow create: if (isAuthenticated() || isAdmin() || isFulfilledPaymentRef(request.resource.data.get('reference', ''))) && isValidLiveClassId(code);
+      allow update: if isValidLiveClassId(code) && (
+        isAuthenticated() ||
+        isAdmin() ||
+        isFulfilledPaymentRef(request.resource.data.get('reference', '')) ||
+        (
+          resource.data.get('source', '') == 'voucher' &&
+          resource.data.get('voucherStatus', '') == 'Unused' &&
+          request.resource.data.get('voucherStatus', '') == 'Used' &&
+          request.resource.data.get('paid', false) == true &&
+          request.resource.data.get('code', '') == resource.data.get('code', '') &&
+          request.resource.data.get('groupId', '') == resource.data.get('groupId', '') &&
+          request.resource.data.get('minutesPerDay', 0) == resource.data.get('minutesPerDay', 0) &&
+          request.resource.data.get('days', 0) == resource.data.get('days', 0) &&
+          request.resource.data.get('amountNgn', 0) == resource.data.get('amountNgn', 0)
+        )
+      );
       allow delete: if isAdmin();
     }
 

@@ -15,8 +15,13 @@ import {
   Users,
   Video,
   AlertTriangle,
+  Ticket,
 } from 'lucide-react';
 import { adminApiFetch } from './adminApi';
+import {
+  AdminSeminarCodeCreator,
+  type SeminarVoucherBatchSummary,
+} from './AdminSeminarCodeCreator';
 import {
   formatReadableDate,
   SEMINAR_SCREENSHOT_HOURS_MINUTES,
@@ -52,9 +57,13 @@ interface SeminarOverviewResponse {
     waitingForSchedule: number;
     scheduledCodes: number;
     scheduledGroups: number;
+    onlineCodes?: number;
+    unusedVouchers?: number;
+    usedVouchers?: number;
   };
   groups: SeminarGroupOverviewItem[];
   codes: SeminarAccessCodeRecord[];
+  batches?: SeminarVoucherBatchSummary[];
   schedules: SeminarScheduleRecord[];
   logs: SeminarDispatchLogRecord[];
   serverNowIso: string;
@@ -78,6 +87,8 @@ export const AdminSeminarManagerTab: React.FC<{
   const [overview, setOverview] = useState<SeminarOverviewResponse | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('CLASS-1.5HR-8AM');
   const [filterTimeSlot, setFilterTimeSlot] = useState<'ALL' | '8AM' | '2PM' | '6PM'>('ALL');
+  const [subTab, setSubTab] = useState<'overview' | 'creator'>('overview');
+  const [codeFilter, setCodeFilter] = useState<'ALL' | 'ONLINE' | 'UNUSED' | 'USED'>('ALL');
   const [showAllCodes, setShowAllCodes] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -236,7 +247,13 @@ export const AdminSeminarManagerTab: React.FC<{
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const displayedCodes = showAllCodes ? overview?.codes || [] : selectedGroup?.members || [];
+  const displayedCodes = useMemo(() => {
+    const base = showAllCodes ? overview?.codes || [] : selectedGroup?.members || [];
+    if (codeFilter === 'ONLINE') return base.filter((c) => c.source !== 'voucher');
+    if (codeFilter === 'UNUSED') return base.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Unused');
+    if (codeFilter === 'USED') return base.filter((c) => c.source === 'voucher' && c.voucherStatus === 'Used');
+    return base;
+  }, [showAllCodes, overview, selectedGroup, codeFilter]);
 
   return (
     <div className="space-y-6">
@@ -266,6 +283,34 @@ export const AdminSeminarManagerTab: React.FC<{
         </button>
       </div>
 
+      {/* Sub-Navigation inside Seminar Manager */}
+      <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm w-fit">
+        <button
+          type="button"
+          onClick={() => setSubTab('overview')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-all ${
+            subTab === 'overview'
+              ? 'bg-[#0066F5] text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#0A1D4E]'
+          }`}
+        >
+          <CalendarClock className="w-4 h-4" />
+          <span>Overview &amp; Schedules</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('creator')}
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer transition-all ${
+            subTab === 'creator'
+              ? 'bg-[#0A4D2E] text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#0A1D4E]'
+          }`}
+        >
+          <Ticket className="w-4 h-4 text-[#FDE047]" />
+          <span>Seminar Code Creator</span>
+        </button>
+      </div>
+
       {/* Inline error notice if API fails */}
       {loadError && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-bold text-rose-800 flex items-center justify-between gap-3">
@@ -284,8 +329,8 @@ export const AdminSeminarManagerTab: React.FC<{
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: 'Total Seminar Codes', value: overview?.totals.totalCodes ?? 0, tone: 'text-[#0A1D4E] bg-white border-slate-200' },
-          { label: 'Waiting for Date', value: overview?.totals.waitingForSchedule ?? 0, tone: 'text-amber-900 bg-amber-50 border-amber-200' },
-          { label: 'Scheduled Students', value: overview?.totals.scheduledCodes ?? 0, tone: 'text-emerald-900 bg-emerald-50 border-emerald-200' },
+          { label: 'Pay Online / Used Vouchers', value: (overview?.totals.onlineCodes ?? 0) + (overview?.totals.usedVouchers ?? 0), tone: 'text-emerald-900 bg-emerald-50 border-emerald-200' },
+          { label: 'Unused Vouchers', value: overview?.totals.unusedVouchers ?? 0, tone: 'text-amber-900 bg-amber-50 border-amber-200' },
           { label: 'Scheduled Groups', value: overview?.totals.scheduledGroups ?? 0, tone: 'text-[#0066F5] bg-sky-50 border-sky-200' },
         ].map((kpi) => (
           <div key={kpi.label} className={`rounded-2xl border p-4 shadow-sm ${kpi.tone}`}>
@@ -294,6 +339,18 @@ export const AdminSeminarManagerTab: React.FC<{
           </div>
         ))}
       </div>
+
+      {subTab === 'creator' ? (
+        <AdminSeminarCodeCreator
+          adminToken={adminToken}
+          batches={overview?.batches || []}
+          allCodes={overview?.codes || []}
+          onGenerated={loadOverview}
+          onToast={onToast}
+          onError={onError}
+        />
+      ) : (
+        <>
 
       {/* Main Split: Automatic Class Groups List + Exact Matched Schedule Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -547,20 +604,41 @@ export const AdminSeminarManagerTab: React.FC<{
               Every verified payment saves a unique EFADO-[Hours]-[Time]-[Number] code (e.g. EFADO-30M-8AM-8854) with the exact chosen Hours, Days &amp; Class Time.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAllCodes((v) => !v)}
-              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] text-xs font-black cursor-pointer"
-            >
-              {showAllCodes ? 'Filter to Selected Group' : 'Show All Codes'}
-            </button>
-          </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                {([
+                  { key: 'ALL', label: 'All' },
+                  { key: 'ONLINE', label: 'Online' },
+                  { key: 'UNUSED', label: 'Unused' },
+                  { key: 'USED', label: 'Used' },
+                ] as const).map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setCodeFilter(f.key)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black cursor-pointer transition-colors ${
+                      codeFilter === f.key
+                        ? 'bg-[#0A1D4E] text-white'
+                        : 'text-slate-600 hover:text-[#0A1D4E]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAllCodes((v) => !v)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] text-xs font-black cursor-pointer"
+              >
+                {showAllCodes ? 'Filter to Selected Group' : 'Show All Codes'}
+              </button>
+            </div>
         </div>
 
         {displayedCodes.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs sm:text-sm font-bold text-slate-500">
-            No Seminar Access Codes issued in this view yet. Once a student completes payment, their EFADO-XXXX code appears here automatically.
+            No Seminar Access Codes match this view yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -569,88 +647,141 @@ export const AdminSeminarManagerTab: React.FC<{
                 <tr className="border-b border-slate-200 text-[11px] font-black uppercase text-slate-500">
                   <th className="py-2.5 pr-3">Access Code</th>
                   <th className="py-2.5 pr-3">Student &amp; Phone</th>
-                  <th className="py-2.5 pr-3">Automatic Group</th>
-                  <th className="py-2.5 pr-3">Hours / Days / Time</th>
-                  <th className="py-2.5 pr-3">Status</th>
+                  <th className="py-2.5 pr-3">Source / Vendor</th>
+                  <th className="py-2.5 pr-3">Group / Plan</th>
+                  <th className="py-2.5 pr-3">Status &amp; Date Used</th>
                   <th className="py-2.5 text-right">SMS / WhatsApp</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {displayedCodes.map((rec) => (
-                  <tr key={rec.code} className="hover:bg-slate-50/80">
-                    <td className="py-3 pr-3">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-black text-[#0A1D4E] bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
-                          {rec.code}
+                {displayedCodes.map((rec) => {
+                  const isVoucher = rec.source === 'voucher';
+                  const isUnused = isVoucher && rec.voucherStatus === 'Unused';
+                  return (
+                    <tr key={rec.code} className="hover:bg-slate-50/80">
+                      <td className="py-3 pr-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-black text-[#0A1D4E] bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
+                            {rec.code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(rec.code)}
+                            className="p-1 rounded hover:bg-slate-200 text-slate-500 cursor-pointer"
+                            title="Copy Code"
+                          >
+                            {copiedCode === rec.code ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                        {rec.seminarTopic && (
+                          <p className="text-[10px] font-semibold text-slate-500 mt-0.5 max-w-[200px] truncate">
+                            {rec.seminarTopic}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <p className={`font-black ${isUnused ? 'text-slate-400 italic' : 'text-[#0A1D4E]'}`}>
+                          {isUnused ? 'Not Activated Yet' : rec.studentName}
+                        </p>
+                        <p className="text-[11px] font-semibold text-slate-500">
+                          {isUnused ? '—' : rec.studentPhone || 'No phone'}
+                        </p>
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                            isVoucher
+                              ? 'bg-purple-100 text-purple-800'
+                              : 'bg-sky-100 text-[#0066F5]'
+                          }`}
+                        >
+                          {isVoucher ? 'Voucher' : 'Pay Online'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(rec.code)}
-                          className="p-1 rounded hover:bg-slate-200 text-slate-500 cursor-pointer"
-                          title="Copy Code"
-                        >
-                          {copiedCode === rec.code ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
+                        {rec.vendorName && (
+                          <p className="text-[11px] font-bold text-slate-600 mt-0.5">
+                            {rec.vendorName}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3">
+                        <span className="px-2 py-0.5 rounded-md bg-[#DCEBFF] text-[#0066F5] font-black">
+                          {rec.groupId}
+                        </span>
+                        <p className="text-[11px] font-bold text-slate-700 mt-0.5">
+                          {rec.hoursLabel} • {rec.days} {rec.days === 1 ? 'Day' : 'Days'} • {rec.timeLabel}
+                        </p>
+                      </td>
+                      <td className="py-3 pr-3 space-y-1">
+                        <div className="flex flex-wrap gap-1">
+                          {isVoucher && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                isUnused
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {isUnused ? 'Unused' : 'Used'}
+                            </span>
                           )}
-                        </button>
-                      </div>
-                    </td>
-                    <td className="py-3 pr-3">
-                      <p className="font-black text-[#0A1D4E]">{rec.studentName}</p>
-                      <p className="text-[11px] font-semibold text-slate-500">{rec.studentPhone || 'No phone'}</p>
-                    </td>
-                    <td className="py-3 pr-3">
-                      <span className="px-2 py-0.5 rounded-md bg-[#DCEBFF] text-[#0066F5] font-black">
-                        {rec.groupId}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-3 font-bold text-slate-700">
-                      {rec.hoursLabel} • {rec.days} {rec.days === 1 ? 'Day' : 'Days'} • {rec.timeLabel}
-                    </td>
-                    <td className="py-3 pr-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                          rec.status === 'SCHEDULED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        {rec.status === 'SCHEDULED' ? 'Scheduled' : 'Wait for Date'}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <a
-                          href={rec.whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          <span>WA</span>
-                        </a>
-                        <a
-                          href={rec.smsUrl}
-                          className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-black inline-flex items-center gap-1"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>SMS</span>
-                        </a>
-                        <button
-                          type="button"
-                          disabled={busyCode === rec.code}
-                          onClick={() => void handleResendMessage(rec.code)}
-                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] font-black inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>{busyCode === rec.code ? '...' : 'Resend'}</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              rec.status === 'SCHEDULED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {rec.status === 'SCHEDULED' ? 'Scheduled' : 'Wait for Date'}
+                          </span>
+                        </div>
+                        {!isUnused && rec.usedAt && (
+                          <p className="text-[10px] font-semibold text-slate-500">
+                            Used: {formatReadableDate(rec.usedAt.slice(0, 10))}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 text-right">
+                        {isUnused ? (
+                          <span className="text-[10px] font-bold text-slate-400">
+                            Awaiting student
+                          </span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <a
+                              href={rec.whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>WA</span>
+                            </a>
+                            <a
+                              href={rec.smsUrl}
+                              className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-black inline-flex items-center gap-1"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>SMS</span>
+                            </a>
+                            <button
+                              type="button"
+                              disabled={busyCode === rec.code}
+                              onClick={() => void handleResendMessage(rec.code)}
+                              className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0A1D4E] font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>{busyCode === rec.code ? '...' : 'Resend'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -686,6 +817,8 @@ export const AdminSeminarManagerTab: React.FC<{
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

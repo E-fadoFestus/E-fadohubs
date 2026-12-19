@@ -41,7 +41,9 @@ import {
   FileSpreadsheet,
   Calendar,
   Clock,
-  ExternalLink
+  ExternalLink,
+  Ticket,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile } from '../../types';
@@ -81,7 +83,7 @@ export interface JambPaymentSuccessDetails {
   classTime?: ClassTimeValue;
   groupId?: string;
   classLabel?: string;
-  paymentMethod?: 'wallet' | 'paystack' | 'other';
+  paymentMethod?: 'wallet' | 'paystack' | 'other' | 'voucher';
   reference: string;
   mode: 'seminar' | 'master';
 }
@@ -359,6 +361,12 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     reference: string;
     url: string;
   } | null>(null);
+
+  // Tab 2: Enter Seminar Code (Voucher Activation — uses same jamb_seminar_passes & EFADO format)
+  const [payTab, setPayTab] = useState<'online' | 'voucher'>('online');
+  const [voucherCodeInput, setVoucherCodeInput] = useState<string>('');
+  const [voucherActivating, setVoucherActivating] = useState<boolean>(false);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
 
   const selectedGroupMeta = buildClassGroupMeta(minutesPerDay, classTime);
   const allThreeSelected = Boolean(
@@ -1056,6 +1064,135 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     }
   };
 
+  const handleActivateSeminarCode = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setVoucherError(null);
+
+    const cleanName = studentName.trim();
+    const cleanPhone = studentPhone.trim();
+    const cleanCode = voucherCodeInput.trim().toUpperCase();
+
+    if (!cleanName) {
+      setVoucherError('Please enter your Full Name.');
+      return;
+    }
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 7) {
+      setVoucherError('Please enter a valid Phone Number.');
+      return;
+    }
+    if (!cleanCode) {
+      setVoucherError('Please enter your Seminar Code (e.g. EFADO-30M-8AM-8854).');
+      return;
+    }
+
+    setVoucherActivating(true);
+    try {
+      const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+
+      const res = await fetch(getBackendUrl('/api/seminar-manager/activate-voucher'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: cleanName,
+          phone: cleanPhone,
+          code: cleanCode,
+          email: user?.email || auth.currentUser?.email || '',
+          userId: user?.uid || auth.currentUser?.uid || 'guest',
+        }),
+      });
+      const { data: json, rawText } = await readResponseSafely(res);
+      if (!res.ok || !json?.success || !json?.record) {
+        setVoucherError(extractErrorMessage(json || rawText, 'Invalid code'));
+        return;
+      }
+
+      const rec = json.record as SeminarAccessCodeRecord;
+      setMinutesPerDay(rec.minutesPerDay);
+      setDaysCount(rec.days);
+      setClassTime(rec.classTime as ClassTimeValue);
+      setIssuedCode(rec.code);
+      setIssuedGroupId(rec.groupId);
+      setIssuedClassLabel(rec.classLabel);
+      setIssuedSemRecord(rec);
+      setIssuedSemSchedule((json.schedule as SeminarScheduleRecord | null) || null);
+      setIssuedSemTimeLock((json.timeLock as SeminarTimeLockResult | null) || null);
+
+      const passRecord = {
+        code: rec.code,
+        groupId: rec.groupId,
+        classLabel: rec.classLabel,
+        hoursToken: rec.hoursToken,
+        hoursLabel: rec.hoursLabel,
+        timeToken: rec.classTime,
+        timeLabel: rec.timeLabel,
+        classTime: rec.classTime,
+        name: cleanName,
+        studentName: cleanName,
+        phone: cleanPhone,
+        studentPhone: cleanPhone,
+        email: rec.studentEmail || user?.email || '',
+        userId: rec.userId || user?.uid || 'guest',
+        paid: true,
+        source: 'voucher' as const,
+        voucherStatus: 'Used' as const,
+        mode: 'seminar' as const,
+        seminarTopic: rec.seminarTopic || `${rec.classLabel} (${seminarTopic})`,
+        minutesPerDay: rec.minutesPerDay,
+        days: rec.days,
+        amount: rec.amount,
+        amountNgn: rec.amountNgn,
+        currency: rec.currency || 'NGN',
+        paymentMethod: 'voucher',
+        reference: rec.paymentReference,
+        status: rec.status || 'WAIT_FOR_SCHEDULE',
+        createdAt: rec.createdAt || new Date().toISOString(),
+        usedAt: rec.usedAt || new Date().toISOString(),
+        expiresAt: json.expiresAt || new Date(Date.now() + Math.max(1, rec.days) * 24 * 60 * 60 * 1000).toISOString(),
+      };
+
+      try {
+        const raw = localStorage.getItem(SEMINAR_PASSES_STORAGE_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        const existingArr = Array.isArray(list) ? list.filter((x: any) => x?.code !== rec.code) : [];
+        localStorage.setItem(SEMINAR_PASSES_STORAGE_KEY, JSON.stringify([passRecord, ...existingArr]));
+      } catch {
+        // Ignore storage error
+      }
+
+      if (onPaymentSuccess) {
+        onPaymentSuccess({
+          code: rec.code,
+          name: cleanName,
+          phone: cleanPhone,
+          amount: rec.amount,
+          currency: rec.currency || 'NGN',
+          minutesPerDay: rec.minutesPerDay,
+          days: rec.days,
+          classTime: rec.classTime as ClassTimeValue,
+          groupId: rec.groupId,
+          classLabel: rec.classLabel,
+          paymentMethod: 'voucher',
+          reference: rec.paymentReference,
+          mode: 'seminar',
+        });
+      }
+
+      setHostedCheckout(null);
+      setPayError(null);
+      setVoucherError(null);
+      setPayStep('success');
+    } catch (err: any) {
+      setVoucherError(err?.message || 'Could not activate seminar code right now. Please try again.');
+    } finally {
+      setVoucherActivating(false);
+    }
+  };
+
   const durationLabel = selectedGroupMeta?.hoursLabel || (minutesPerDay ? `${minutesPerDay} Mins` : 'Pick Hours');
   const timeSlotLabel = selectedGroupMeta?.timeLabel || 'Pick Time';
 
@@ -1234,6 +1371,43 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               )}
             </div>
 
+            {initialMode === 'seminar' && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayTab('online');
+                    setVoucherError(null);
+                  }}
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    payTab === 'online'
+                      ? 'bg-[#0066F5] text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-white/70'
+                  }`}
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Pay Online</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayTab('voucher');
+                    setPayError(null);
+                  }}
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                    payTab === 'voucher'
+                      ? 'bg-[#4B00B5] text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-white/70'
+                  }`}
+                >
+                  <Ticket className="w-4 h-4" />
+                  <span>Enter Seminar Code</span>
+                </button>
+              </div>
+            )}
+
+            {initialMode !== 'seminar' || payTab === 'online' ? (
+              <>
             {/* MANDATORY 3 PRE-PAYMENT SELECTORS */}
             <div className="space-y-4 bg-slate-50 rounded-2xl p-4 border border-slate-200">
               {/* (A) Hours Per Day */}
@@ -1639,6 +1813,101 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                 }
               }}
             />
+              </>
+            ) : (
+              <form onSubmit={handleActivateSeminarCode} className="space-y-4">
+                <div className="rounded-2xl border-2 border-purple-200 bg-purple-50/70 p-4 text-center space-y-1">
+                  <p className="text-xs font-black uppercase tracking-wider text-[#4B00B5]">
+                    Have a Seminar Code from a Vendor / Agent?
+                  </p>
+                  <p className="text-xs font-semibold text-slate-600">
+                    Enter your name, phone number, and your <span className="font-mono font-bold text-[#0A1D4E]">EFADO-...</span> code to unlock your class group and schedule instantly.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Full Name <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={studentName}
+                      onChange={(e) => {
+                        setStudentName(e.target.value);
+                        setVoucherError(null);
+                      }}
+                      placeholder="Enter your full name"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0A1D4E] focus:outline-none focus:border-[#4B00B5]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Phone Number <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={studentPhone}
+                      onChange={(e) => {
+                        setStudentPhone(e.target.value);
+                        setVoucherError(null);
+                      }}
+                      placeholder="e.g. 08012345678"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0A1D4E] focus:outline-none focus:border-[#4B00B5]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Seminar Code <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={voucherCodeInput}
+                      onChange={(e) => {
+                        setVoucherCodeInput(e.target.value.toUpperCase());
+                        setVoucherError(null);
+                      }}
+                      placeholder="e.g. EFADO-30M-8AM-8854"
+                      autoCapitalize="characters"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="w-full px-3.5 py-3 rounded-xl border-2 border-purple-300 bg-white font-mono text-sm sm:text-base font-black tracking-wide text-[#0A1D4E] uppercase focus:outline-none focus:border-[#4B00B5]"
+                    />
+                  </div>
+                </div>
+
+                {voucherError && (
+                  <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{voucherError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={voucherActivating}
+                  className="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-[#4B00B5] hover:bg-[#3A008F] disabled:bg-slate-300 disabled:text-slate-600 text-white text-base font-black tracking-wide shadow-md active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {voucherActivating ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      <span>ACTIVATING CODE...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-5 h-5" />
+                      <span>ACTIVATE SEMINAR CODE</span>
+                    </>
+                  )}
+                </button>
+
+                <p className="text-[11px] font-semibold text-slate-500 text-center">
+                  Your code automatically puts you in its matching Hours, Days, and Class Time group.
+                </p>
+              </form>
+            )}
           </div>
         </main>
       </div>
