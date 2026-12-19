@@ -170,6 +170,7 @@ export type AdminControlSection =
   | 'dashboard'
   | 'pin-generator'
   | 'cbt-manager'
+  | 'seminar-manager'
   | 'offline-connect-pins'
   | 'centres'
   | 'students'

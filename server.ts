@@ -55,6 +55,7 @@ import { registerGistWorldRoutes } from './src/lib/gist-world-routes';
 import { registerNexusEduConnectRoutes } from './src/lib/nexus-edu-connect-routes';
 import { registerCeoPortalRoutes } from './src/lib/ceo-portal-routes';
 import { registerCbtSyncRoutes, startCbtDailyAutoSyncScheduler } from './src/lib/cbt-sync-routes';
+import { registerSeminarManagerRoutes } from './src/lib/seminar-manager-routes';
 import { verifyAnyBossAdminRequest } from './src/lib/boss-admin-session-registry';
 import { retryPendingPayments } from './src/lib/central-payment-engine';
 
@@ -537,6 +538,11 @@ registerCeoPortalRoutes(app);
 // EFADO CBT AUTO-SYNC ENGINE & QUESTION BANK MANAGER ROUTES
 // ============================================================================
 registerCbtSyncRoutes(app);
+
+// ============================================================================
+// EFADO SEMINAR MANAGER (SEM-XXXXX ACCESS CODES, GROUP SCHEDULING & TIME LOCK)
+// ============================================================================
+registerSeminarManagerRoutes(app);
 
 app.get('/api/wallet/balance/:userId', async (req, res) => {
   try {

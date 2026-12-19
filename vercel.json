@@ -109,6 +109,14 @@
       "destination": "/api/ecosystem-router?__route=/api/cbt/:path*"
     },
     {
+      "source": "/api/jamb-admin/seminar/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/jamb-admin/seminar/:path*"
+    },
+    {
+      "source": "/api/seminar-manager/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/seminar-manager/:path*"
+    },
+    {
       "source": "/api/nexus/:path*",
       "destination": "/api/ecosystem-router?__route=/api/nexus/:path*"
     },

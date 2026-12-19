@@ -582,6 +582,7 @@ function AppContent() {
     if (clean === '/admin/login') return 'login';
     if (clean === '/admin/pin-generator') return 'pin-generator';
     if (clean === '/admin/cbt-manager') return 'cbt-manager';
+    if (clean === '/admin/seminar-manager') return 'seminar-manager';
     if (clean === '/admin/centres') return 'centres';
     if (clean === '/admin/students') return 'students';
     if (clean === '/admin/transactions') return 'transactions';

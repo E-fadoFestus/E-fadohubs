@@ -1,0 +1,268 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/paystack/withdraw/status",
+      "destination": "/api/paystack-router?action=withdraw-status"
+    },
+    {
+      "source": "/api/paystack/withdraw-status",
+      "destination": "/api/paystack-router?action=withdraw-status"
+    },
+    {
+      "source": "/api/paystack/verify/:reference",
+      "destination": "/api/paystack-router?action=verify&reference=:reference"
+    },
+    {
+      "source": "/api/paystack/:action",
+      "destination": "/api/paystack-router?action=:action"
+    },
+    {
+      "source": "/api/webhook/paystack",
+      "destination": "/api/paystack-router?action=webhook"
+    },
+    {
+      "source": "/webhook/paystack",
+      "destination": "/api/paystack-router?action=webhook"
+    },
+    {
+      "source": "/api/flutterwave/initialize",
+      "destination": "/api/payments/initialize"
+    },
+    {
+      "source": "/api/flutterwave/verify/:txRef",
+      "destination": "/api/payments/verify?tx_ref=:txRef"
+    },
+    {
+      "source": "/api/flutterwave/verify",
+      "destination": "/api/payments/verify"
+    },
+    {
+      "source": "/api/flutterwave/banks",
+      "destination": "/api/payments/banks"
+    },
+    {
+      "source": "/api/banks",
+      "destination": "/api/payments/banks"
+    },
+    {
+      "source": "/api/flutterwave/withdraw",
+      "destination": "/api/payments/withdraw"
+    },
+    {
+      "source": "/api/flutterwave/payout",
+      "destination": "/api/payments/withdraw"
+    },
+    {
+      "source": "/api/flutterwave/transfer",
+      "destination": "/api/payments/withdraw"
+    },
+    {
+      "source": "/api/bank/resolve",
+      "destination": "/api/verify-bank"
+    },
+    {
+      "source": "/api/wallet/:path*",
+      "destination": "/api/wallet-router?__route=/api/wallet/:path*"
+    },
+    {
+      "source": "/api/security/:path*",
+      "destination": "/api/wallet-router?__route=/api/security/:path*"
+    },
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/wallet-router?__route=/api/auth/:path*"
+    },
+    {
+      "source": "/api/banks/list",
+      "destination": "/api/wallet-router?__route=/api/banks/list"
+    },
+    {
+      "source": "/api/webhooks/:path*",
+      "destination": "/api/wallet-router?__route=/api/webhooks/:path*"
+    },
+    {
+      "source": "/api/marketplace/:path*",
+      "destination": "/api/wallet-router?__route=/api/marketplace/:path*"
+    },
+    {
+      "source": "/api/fairly-used/:path*",
+      "destination": "/api/fairly-used-router?__route=/api/fairly-used/:path*"
+    },
+    {
+      "source": "/api/service-corps/:path*",
+      "destination": "/api/service-corps-router?__route=/api/service-corps/:path*"
+    },
+    {
+      "source": "/api/live-class/:action",
+      "destination": "/api/live-class-router?action=:action"
+    },
+    {
+      "source": "/api/class-groups/:path*",
+      "destination": "/api/class-groups-router?__route=/api/class-groups/:path*"
+    },
+    {
+      "source": "/api/jamb-admin/cbt/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/jamb-admin/cbt/:path*"
+    },
+    {
+      "source": "/api/cbt/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/cbt/:path*"
+    },
+    {
+      "source": "/api/nexus/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/nexus/:path*"
+    },
+    {
+      "source": "/api/gist-world/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/gist-world/:path*"
+    },
+    {
+      "source": "/api/ceo/auth/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/auth/:path*"
+    },
+    {
+      "source": "/api/ceo/overview",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/overview"
+    },
+    {
+      "source": "/api/ceo/users/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/users/:path*"
+    },
+    {
+      "source": "/api/ceo/withdrawals/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/withdrawals/:path*"
+    },
+    {
+      "source": "/api/ceo/deposits/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/deposits/:path*"
+    },
+    {
+      "source": "/api/ceo/announcements",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/announcements"
+    },
+    {
+      "source": "/api/ceo/announcements/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/announcements/:path*"
+    },
+    {
+      "source": "/api/ceo/settings",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/settings"
+    },
+    {
+      "source": "/api/ceo/settings/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/settings/:path*"
+    },
+    {
+      "source": "/api/ceo/support/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/support/:path*"
+    },
+    {
+      "source": "/api/ceo/hubs/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/hubs/:path*"
+    },
+    {
+      "source": "/api/ceo/admin-wallet/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/admin-wallet/:path*"
+    },
+    {
+      "source": "/api/ceo/detective/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/ceo/detective/:path*"
+    },
+    {
+      "source": "/api/unified-admin/:path*",
+      "destination": "/api/jamb-pins-router?__route=/api/unified-admin/:path*"
+    },
+    {
+      "source": "/api/jamb-admin/:path*",
+      "destination": "/api/jamb-pins-router?__route=/api/jamb-admin/:path*"
+    },
+    {
+      "source": "/api/jamb-pins/:path*",
+      "destination": "/api/jamb-pins-router?__route=/api/jamb-pins/:path*"
+    },
+    {
+      "source": "/api/waec-admin/:path*",
+      "destination": "/api/waec-pins-router?__route=/api/waec-admin/:path*"
+    },
+    {
+      "source": "/api/waec-pins/:path*",
+      "destination": "/api/waec-pins-router?__route=/api/waec-pins/:path*"
+    },
+    {
+      "source": "/api/neco-admin/:path*",
+      "destination": "/api/neco-pins-router?__route=/api/neco-admin/:path*"
+    },
+    {
+      "source": "/api/neco-pins/:path*",
+      "destination": "/api/neco-pins-router?__route=/api/neco-pins/:path*"
+    },
+    {
+      "source": "/api/post-utme-admin/:path*",
+      "destination": "/api/post-utme-pins-router?__route=/api/post-utme-admin/:path*"
+    },
+    {
+      "source": "/api/post-utme-pins/:path*",
+      "destination": "/api/post-utme-pins-router?__route=/api/post-utme-pins/:path*"
+    },
+    {
+      "source": "/api/job-admin/:path*",
+      "destination": "/api/job-pins-router?__route=/api/job-admin/:path*"
+    },
+    {
+      "source": "/api/job-pins/:path*",
+      "destination": "/api/job-pins-router?__route=/api/job-pins/:path*"
+    },
+    {
+      "source": "/api/exam-payments/:path*",
+      "destination": "/api/exam-payments-router?__route=/api/exam-payments/:path*"
+    },
+    {
+      "source": "/api/offline-connect/:path*",
+      "destination": "/api/offline-connect-router?__route=/api/offline-connect/:path*"
+    },
+    {
+      "source": "/api/payments/verify-and-fulfill",
+      "destination": "/api/payments-engine-router?__route=/api/payments/verify-and-fulfill"
+    },
+    {
+      "source": "/api/payments/lookup",
+      "destination": "/api/payments-engine-router?__route=/api/payments/lookup"
+    },
+    {
+      "source": "/api/payments/auto-retry",
+      "destination": "/api/payments-engine-router?__route=/api/payments/auto-retry"
+    },
+    {
+      "source": "/api/webhook/squad",
+      "destination": "/api/payments-engine-router?__route=/api/webhook/squad"
+    },
+    {
+      "source": "/api/webhooks/squad",
+      "destination": "/api/payments-engine-router?__route=/api/webhooks/squad"
+    },
+    {
+      "source": "/api/paystack-webhook",
+      "destination": "/api/payments-engine-router?__route=/api/webhook/paystack"
+    },
+    {
+      "source": "/api/game/ledger",
+      "destination": "/api/game/ledger"
+    },
+    {
+      "source": "/api/game/dsj/:action",
+      "destination": "/api/game-router?game=dsj&action=:action"
+    },
+    {
+      "source": "/api/game/:action",
+      "destination": "/api/game-router?action=:action"
+    },
+    {
+      "source": "/game/:action",
+      "destination": "/api/game-router?action=:action"
+    },
+    {
+      "source": "/((?!api/|assets/|.*\\..*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

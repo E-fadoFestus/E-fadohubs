@@ -6,6 +6,7 @@ import { registerNexusEduConnectRoutes } from '../src/lib/nexus-edu-connect-rout
 import { registerGistWorldRoutes } from '../src/lib/gist-world-routes.js';
 import { registerCeoPortalRoutes } from '../src/lib/ceo-portal-routes.js';
 import { registerCbtSyncRoutes } from '../src/lib/cbt-sync-routes.js';
+import { registerSeminarManagerRoutes } from '../src/lib/seminar-manager-routes.js';
 
 let cachedApp: express.Express | null = null;
 
@@ -50,10 +51,12 @@ function getEcosystemExpressApp(): express.Express {
   // 2) EFADO Gist World Global Hub (/api/gist-world/*)
   // 3) EFADO Executive CEO Portal (/api/ceo/* — health & monitoring remain in api/ceo/)
   // 4) EFADO Home Bank & CBT Auto-Sync Manager (/api/cbt/* and /api/jamb-admin/cbt/*)
+  // 5) EFADO Seminar Manager (/api/seminar-manager/* and /api/jamb-admin/seminar/*)
   registerNexusEduConnectRoutes(app);
   registerGistWorldRoutes(app);
   registerCeoPortalRoutes(app);
   registerCbtSyncRoutes(app);
+  registerSeminarManagerRoutes(app);
 
   app.use((req, res) => {
     const errMsg = `API route not found: ${req.method} ${req.originalUrl || req.url}`;

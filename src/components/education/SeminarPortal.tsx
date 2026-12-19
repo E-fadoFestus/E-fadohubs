@@ -32,11 +32,13 @@ import { EfadoZoom } from '../EfadoZoom';
 import { JambPaymentPortal, SEMINAR_PASSES_STORAGE_KEY } from './JambPaymentPortal';
 import { FacilitatorDashboard } from './FacilitatorDashboard';
 import { StudentClassScheduleView } from './StudentClassScheduleView';
+import { SeminarSchedulePopup } from './SeminarSchedulePopup';
 import {
   JAMB_SUPPORTED_CURRENCIES,
   isReachFacilitator,
   parseClassCode
 } from '../../constants/classGrouping';
+import { isValidSeminarAccessCode } from '../../constants/seminarManagerConfig';
 import { getBackendUrl } from '../../config/backend';
 import { db, doc, getDoc, updateDoc } from '../../firebase';
 import { ManualVerifyPaymentBar } from '../payments/ManualVerifyPaymentBar';
@@ -139,6 +141,7 @@ export const SeminarPortal: React.FC<{
   });
   const [codeMessage, setCodeMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [checkingCode, setCheckingCode] = useState(false);
+  const [showSchedulePopup, setShowSchedulePopup] = useState(false);
   const [showZoomClass, setShowZoomClass] = useState(false);
   const [activeZoomSession, setActiveZoomSession] = useState<{
     seminarId: string;
@@ -264,6 +267,50 @@ export const SeminarPortal: React.FC<{
 
     setCheckingCode(true);
     try {
+      // STRICT TIME LOCK FOR SEM-XXXXX SEMINAR ACCESS CODES
+      if (isValidSeminarAccessCode(cleanCode) || cleanCode.startsWith('SEM-')) {
+        try {
+          const semRes = await fetch(getBackendUrl('/api/seminar-manager/verify-code'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: cleanCode }),
+          });
+          const semJson = await semRes.json().catch(() => null);
+          if (!semRes.ok || !semJson?.found) {
+            setCodeMessage({
+              type: 'error',
+              text: semJson?.message || 'Seminar Access Code not found. Please check your SMS/WhatsApp message.',
+            });
+            return;
+          }
+          if (!semJson.allowed) {
+            setCodeMessage({
+              type: semJson.timeLock?.state === 'ENDED' ? 'error' : 'info',
+              text: semJson.message || semJson.timeLock?.message || 'Wait for Schedule Date.',
+            });
+            return;
+          }
+          const rec = semJson.record;
+          const sched = semJson.schedule;
+          setActiveZoomSession({
+            seminarId: sched?.id || 'sem_scheduled',
+            topic: sched?.topic || `${rec.groupId} Live Seminar`,
+            teacher: selectedSeminar.teacher,
+            seminarCode: rec.code,
+            studentName: rec.studentName || user?.displayName || 'Student',
+            durationMinutes: Number(rec.minutesPerDay) || 60,
+          });
+          setShowZoomClass(true);
+          return;
+        } catch {
+          setCodeMessage({
+            type: 'error',
+            text: 'Could not verify Seminar Access Code right now. Please try again.',
+          });
+          return;
+        }
+      }
+
       let matchedPass: any = null;
 
       try {
@@ -564,7 +611,7 @@ export const SeminarPortal: React.FC<{
                     setSeminarCodeInput(e.target.value.toUpperCase());
                     setCodeMessage(null);
                   }}
-                  placeholder={'Enter Your Code\ne.g. EFADO-1HR-8AM-4821'}
+                  placeholder={'Enter Code (e.g. SEM-K7P4Q or EFADO-...)'}
                   className="flex-1 min-w-0 min-h-[54px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-[#0A1D4E] uppercase tracking-wide placeholder:normal-case placeholder:font-medium placeholder:text-slate-400 shadow-sm focus:outline-none focus:border-[#4B00B5]"
                 />
                 <button
@@ -577,16 +624,41 @@ export const SeminarPortal: React.FC<{
                 </button>
               </div>
 
+              <button
+                type="button"
+                onClick={() => setShowSchedulePopup(true)}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#DCEBFF] hover:bg-sky-200/80 border border-sky-300 text-[#0A1D4E] text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Calendar className="w-4 h-4 text-[#0066F5]" />
+                <span>Click to See Your Schedule</span>
+              </button>
+
               {codeMessage && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
+                <div
+                  className={`p-3.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-3 ${
+                    codeMessage.type === 'info'
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
                   <span>{codeMessage.text}</span>
-                  <button
-                    type="button"
-                    onClick={() => openSeminarCheckout(NEXT_SEMINAR)}
-                    className="px-3 py-1.5 rounded-lg bg-[#0066F5] text-white text-xs font-black shrink-0 cursor-pointer"
-                  >
-                    Pay Now
-                  </button>
+                  {codeMessage.type === 'info' ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowSchedulePopup(true)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0066F5] text-white text-xs font-black shrink-0 cursor-pointer"
+                    >
+                      See Schedule
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openSeminarCheckout(NEXT_SEMINAR)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0066F5] text-white text-xs font-black shrink-0 cursor-pointer"
+                    >
+                      Pay Now
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1003,6 +1075,26 @@ export const SeminarPortal: React.FC<{
           />
         )}
       </AnimatePresence>
+
+      {/* Click to See Your Schedule Pop-up */}
+      <SeminarSchedulePopup
+        open={showSchedulePopup}
+        onClose={() => setShowSchedulePopup(false)}
+        lookupCode={seminarCodeInput.trim().toUpperCase() || undefined}
+        lookupPhone={user?.phoneNumber || undefined}
+        onEnterClass={(rec, sched) => {
+          setShowSchedulePopup(false);
+          setActiveZoomSession({
+            seminarId: sched.id || 'sem_scheduled',
+            topic: sched.topic || `${rec.groupId} Live Seminar`,
+            teacher: selectedSeminar.teacher,
+            seminarCode: rec.code,
+            studentName: rec.studentName || user?.displayName || 'Student',
+            durationMinutes: Number(rec.minutesPerDay) || 60,
+          });
+          setShowZoomClass(true);
+        }}
+      />
     </motion.div>
   );
 };

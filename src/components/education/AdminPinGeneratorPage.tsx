@@ -31,10 +31,12 @@ import {
   Landmark,
   WifiOff,
   BookOpenCheck,
+  CalendarClock,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { AdminOfflineConnectTab } from '../connect/AdminOfflineConnectTab';
 import { AdminCbtManagerTab } from './AdminCbtManagerTab';
+import { AdminSeminarManagerTab } from './AdminSeminarManagerTab';
 import {
   db,
   auth,
@@ -1537,6 +1539,7 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'pin-generator', label: 'PIN Manager', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'cbt-manager', label: 'CBT Manager', icon: <BookOpenCheck className="w-4 h-4" /> },
+    { id: 'seminar-manager', label: 'Seminar Manager', icon: <CalendarClock className="w-4 h-4" /> },
     { id: 'centres', label: 'Centres', icon: <Building2 className="w-4 h-4" /> },
     { id: 'students', label: 'Students', icon: <Users className="w-4 h-4" /> },
     { id: 'transactions', label: 'Transactions', icon: <TrendingUp className="w-4 h-4" /> },
@@ -1568,6 +1571,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                     ? 'EFADO — OFFLINE CONNECT MODE PINs'
                     : activeSection === 'cbt-manager'
                     ? 'EFADO — CBT Manager & Auto-Sync'
+                    : activeSection === 'seminar-manager'
+                    ? 'EFADO — Seminar Manager & Schedules'
                     : activeSection === 'pin-generator' && activeSectorMeta
                     ? `EFADO — ${activeSectorMeta.portalTitle}`
                     : 'EFADO CBT — Boss Control'}
@@ -1579,6 +1584,8 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
                   ? 'EFADO Connect Offline Mode (offline_connect_pins)'
                   : activeSection === 'cbt-manager'
                   ? 'Question Bank Auto-Sync & Approval (cbt_questions)'
+                  : activeSection === 'seminar-manager'
+                  ? 'Automatic Class Groups & Time-Locked Access Codes'
                   : activeSectorMeta
                   ? `${activeSectorMeta.label} (${activeSectorMeta.collection})`
                   : 'All 6 CBT Sectors'}
@@ -1671,6 +1678,21 @@ export const AdminPinGeneratorPage: React.FC<AdminPinGeneratorPageProps> = ({
           <AdminCbtManagerTab
             adminToken={adminSession.token}
             onRequireGoogleSync={() => setNeedsGoogleSync(true)}
+            onToast={(m) => {
+              setAdminToastErr(null);
+              setAdminToast(m);
+            }}
+            onError={(m) => {
+              setAdminToast(null);
+              setAdminToastErr(m);
+            }}
+          />
+        )}
+
+        {/* /admin/seminar-manager */}
+        {activeSection === 'seminar-manager' && (
+          <AdminSeminarManagerTab
+            adminToken={adminSession.token}
             onToast={(m) => {
               setAdminToastErr(null);
               setAdminToast(m);

@@ -2437,6 +2437,61 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["bankName", "autoSyncEnabled", "autoSyncHour"]
+    },
+    "SeminarAccessCode": {
+      "title": "SeminarAccessCode",
+      "description": "Issued SEM-XXXXX seminar access code linked to existing Automatic Class Group (same Hours + Class Time).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 16 },
+        "originalClassCode": { "type": "string", "maxLength": 64 },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "groupId": { "type": "string", "maxLength": 32 },
+        "hoursLabel": { "type": "string", "maxLength": 32 },
+        "minutesPerDay": { "type": "number" },
+        "days": { "type": "number" },
+        "classTime": { "type": "string", "maxLength": 16 },
+        "timeLabel": { "type": "string", "maxLength": 32 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentPhone": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["WAIT_FOR_SCHEDULE", "SCHEDULED", "ENDED"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["code", "groupId", "minutesPerDay", "days", "classTime", "status", "createdAt"]
+    },
+    "SeminarSchedule": {
+      "title": "SeminarSchedule",
+      "description": "Boss-scheduled class date & exact matched time window per existing Automatic Class Group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "groupId": { "type": "string", "maxLength": 32 },
+        "date": { "type": "string", "maxLength": 16 },
+        "startTime": { "type": "string", "maxLength": 8 },
+        "endTime": { "type": "string", "maxLength": 8 },
+        "displayTimeRange": { "type": "string", "maxLength": 32 },
+        "startAtIso": { "type": "string", "maxLength": 64 },
+        "endAtIso": { "type": "string", "maxLength": 64 },
+        "topic": { "type": "string", "maxLength": 160 },
+        "meetingLink": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "groupId", "date", "startTime", "endTime", "startAtIso", "endAtIso"]
+    },
+    "SeminarDispatchLog": {
+      "title": "SeminarDispatchLog",
+      "description": "Audit log for SMS, WhatsApp, and Schedule Notice dispatches.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 96 },
+        "code": { "type": "string", "maxLength": 32 },
+        "groupId": { "type": "string", "maxLength": 32 },
+        "channel": { "type": "string", "enum": ["SMS", "WHATSAPP", "SCHEDULE_NOTICE"] },
+        "deliveryStatus": { "type": "string", "enum": ["SENT", "QUEUED_LINK", "FAILED"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "groupId", "channel", "deliveryStatus", "createdAt"]
     }
   },
   "firestore": {
@@ -2967,6 +3022,18 @@
     "/cbt_bank_settings/{settingId}": {
       "schema": "CbtBankSetting",
       "description": "Admin-only Question Bank non-secret settings."
+    },
+    "/seminar_access_codes/{code}": {
+      "schema": "SeminarAccessCode",
+      "description": "Issued SEM-XXXXX seminar access codes linked to existing Automatic Class Group."
+    },
+    "/seminar_schedules/{scheduleId}": {
+      "schema": "SeminarSchedule",
+      "description": "Boss-scheduled seminar date & exact matched time window per Automatic Class Group."
+    },
+    "/seminar_dispatch_logs/{logId}": {
+      "schema": "SeminarDispatchLog",
+      "description": "Audit log of SMS/WhatsApp/Schedule dispatches for Seminar Manager."
     }
   }
 }

@@ -51,6 +51,12 @@ import { CurrencySelector } from '../CurrencySelector';
 import { useCurrency } from '../../lib/CurrencyContext';
 import { getBackendUrl } from '../../config/backend';
 import { extractErrorMessage, readResponseSafely } from '../../utils/errorFormat';
+import { SeminarSchedulePopup } from './SeminarSchedulePopup';
+import type {
+  SeminarAccessCodeRecord,
+  SeminarScheduleRecord,
+  SeminarTimeLockResult,
+} from '../../constants/seminarManagerConfig';
 import {
   CLASS_HOURS_OPTIONS,
   CLASS_DAYS_OPTIONS,
@@ -342,6 +348,11 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
   const [issuedGroupId, setIssuedGroupId] = useState<string>('');
   const [issuedClassLabel, setIssuedClassLabel] = useState<string>('');
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [issuedSemRecord, setIssuedSemRecord] = useState<SeminarAccessCodeRecord | null>(null);
+  const [issuedSemSchedule, setIssuedSemSchedule] = useState<SeminarScheduleRecord | null>(null);
+  const [issuedSemTimeLock, setIssuedSemTimeLock] = useState<SeminarTimeLockResult | null>(null);
+  const [copiedSemCode, setCopiedSemCode] = useState<boolean>(false);
+  const [showSchedulePopup, setShowSchedulePopup] = useState<boolean>(false);
 
   const [hostedCheckout, setHostedCheckout] = useState<{
     gateway: 'paystack' | 'flutterwave' | 'opay';
@@ -555,8 +566,46 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
     setIssuedCode(code);
     setIssuedGroupId(groupId);
     setIssuedClassLabel(classLabel);
+    setIssuedSemRecord(null);
+    setIssuedSemSchedule(null);
+    setIssuedSemTimeLock(null);
     setHostedCheckout(null);
     setPayStep('success');
+
+    // Additive: generate SEM-XXXXX Seminar Access Code + SMS/WhatsApp message (non-blocking)
+    try {
+      const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      const semRes = await fetch(getBackendUrl('/api/seminar-manager/issue-code'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          paymentReference: params.reference,
+          originalClassCode: code,
+          minutesPerDay,
+          days: daysCount,
+          classTime,
+          studentName: cleanName,
+          studentPhone: cleanPhone,
+          studentEmail: user?.email || auth.currentUser?.email || '',
+          userId: user?.uid || auth.currentUser?.uid || 'guest',
+          amount: displayAmount,
+          amountNgn: baseNgnAmount,
+          currency: activeCurrencyCode,
+          paymentMethod: params.usedMethod,
+          mode: initialMode === 'master' ? 'master' : 'seminar',
+        }),
+      });
+      const semJson = await semRes.json().catch(() => null);
+      if (semRes.ok && semJson?.success && semJson?.record) {
+        setIssuedSemRecord(semJson.record);
+        setIssuedSemSchedule(semJson.schedule || null);
+        setIssuedSemTimeLock(semJson.timeLock || null);
+      }
+    } catch {
+      // Non-blocking: existing payment success remains unaffected
+    }
 
     if (onPaymentSuccess) {
       onPaymentSuccess({
@@ -1049,6 +1098,63 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
                 Save this code to enter class ({durationLabel} · {timeSlotLabel} · {daysCount} {daysCount === 1 ? 'Day' : 'Days'})
               </p>
 
+              {/* Additive SEM-XXXXX Seminar Access Code + SMS/WhatsApp + Wait for Schedule Date */}
+              {issuedSemRecord && (
+                <div className="rounded-2xl border-2 border-sky-200 bg-sky-50/80 p-4 space-y-2.5 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-[#0066F5]">
+                      Seminar Access Code
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(issuedSemRecord.code).catch(() => {});
+                        setCopiedSemCode(true);
+                        setTimeout(() => setCopiedSemCode(false), 2000);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-white border border-sky-200 text-[11px] font-black text-[#0A1D4E] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedSemCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedSemCode ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <p className="font-mono text-2xl font-black text-[#0A1D4E] text-center tracking-wider">
+                    {issuedSemRecord.code}
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-700 text-center">
+                    {issuedSemRecord.hoursLabel} · {issuedSemRecord.days} {issuedSemRecord.days === 1 ? 'Day' : 'Days'} · {issuedSemRecord.timeLabel} ·{' '}
+                    <span className="text-amber-800">
+                      {issuedSemSchedule ? `${issuedSemSchedule.date} (${issuedSemSchedule.displayTimeRange})` : 'Wait for Schedule Date'}
+                    </span>
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={issuedSemRecord.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black text-center"
+                    >
+                      Send to WhatsApp
+                    </a>
+                    <a
+                      href={issuedSemRecord.smsUrl}
+                      className="py-2 px-3 rounded-xl bg-[#0A1D4E] hover:bg-slate-800 text-white text-xs font-black text-center"
+                    >
+                      Send via SMS
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowSchedulePopup(true)}
+                className="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-[#0A4D2E] hover:bg-[#083D24] text-white text-sm font-black flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+              >
+                <Calendar className="w-4 h-4 text-[#FDE047]" />
+                <span>Click to See Your Schedule</span>
+              </button>
+
               {initialMode === 'master' && (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                   <p className="text-xs sm:text-sm font-bold text-emerald-900">
@@ -1079,6 +1185,15 @@ const JambStudentPaymentInner: React.FC<JambPaymentPortalProps> = ({
               </button>
             </div>
           </div>
+
+          <SeminarSchedulePopup
+            open={showSchedulePopup}
+            onClose={() => setShowSchedulePopup(false)}
+            initialRecord={issuedSemRecord}
+            initialSchedule={issuedSemSchedule}
+            initialTimeLock={issuedSemTimeLock}
+            lookupCode={issuedSemRecord?.code || issuedCode || undefined}
+          />
         </div>
       );
     }
