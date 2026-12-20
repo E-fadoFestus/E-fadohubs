@@ -23,6 +23,17 @@ import {
   getDownloadURL,
 } from '../firebase';
 import { arrayUnion, arrayRemove, DocumentSnapshot } from 'firebase/firestore';
+
+export type NexusLanguageCode =
+  | 'english'
+  | 'pidgin'
+  | 'yoruba'
+  | 'igbo'
+  | 'hausa'
+  | 'french'
+  | 'spanish'
+  | 'arabic'
+  | 'portuguese';
 import { getBackendUrl } from '../config/backend';
 import { UserProfile } from '../types';
 import {
@@ -312,42 +323,47 @@ export const efadoNexusApi = {
         console.warn('[Storage upload fallback]', storageErr);
       }
 
-      // Fallback 1: Chunk upload for video/audio/files up to 500MB
-      if (file.type.startsWith('video/') || file.type.startsWith('audio/') || file.size > 650 * 1024) {
-        const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const chunkSize = 750 * 1024;
-        const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
-        for (let i = 0; i < totalChunks; i++) {
-          const slice = file.slice(i * chunkSize, Math.min(file.size, (i + 1) * chunkSize));
-          const b64 = await new Promise<string>((res, rej) => {
-            const reader = new FileReader();
-            reader.onload = () => res(String(reader.result || ''));
-            reader.onerror = () => rej(new Error('Chunk read failed'));
-            reader.readAsDataURL(slice);
-          });
-          const resp = await fetch(getBackendUrl('/api/uploadReelChunk'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              uploadId,
-              chunkIndex: i,
-              totalChunks,
-              chunkData: b64,
-              fileName: file.name,
-              mimeType: file.type || 'application/octet-stream',
-              userId: active.uid,
-            }),
-          });
-          const json = await resp.json().catch(() => ({}));
-          if (onProgress) onProgress(Math.round(((i + 1) / totalChunks) * 100));
-          if (json?.completed && json?.videoUrl) {
-            return String(json.videoUrl);
+      // Fallback 1: Chunk upload for video/audio/files
+      if (file.type.startsWith('video/') || file.type.startsWith('audio/') || file.size > 400 * 1024) {
+        try {
+          const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const chunkSize = 750 * 1024;
+          const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+          for (let i = 0; i < totalChunks; i++) {
+            const slice = file.slice(i * chunkSize, Math.min(file.size, (i + 1) * chunkSize));
+            const b64 = await new Promise<string>((res, rej) => {
+              const reader = new FileReader();
+              reader.onload = () => res(String(reader.result || ''));
+              reader.onerror = () => rej(new Error('Chunk read failed'));
+              reader.readAsDataURL(slice);
+            });
+            const resp = await fetch(getBackendUrl('/api/uploadReelChunk'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                uploadId,
+                chunkIndex: i,
+                totalChunks,
+                chunkData: b64,
+                fileName: file.name,
+                mimeType: file.type || 'application/octet-stream',
+                userId: active.uid,
+              }),
+            });
+            if (!resp.ok) throw new Error('Chunk upload rejected');
+            const json = await resp.json().catch(() => ({}));
+            if (onProgress) onProgress(Math.round(((i + 1) / totalChunks) * 100));
+            if (json?.completed && json?.videoUrl) {
+              return String(json.videoUrl);
+            }
           }
+        } catch (chunkErr) {
+          console.warn('[Chunk upload fallback]', chunkErr);
         }
       }
 
-      // Fallback 2: Inline safe compressed data URL for small images/audio/docs
-      return fileToSafeDataUrl(file, 900 * 1024);
+      // Fallback 2: Inline data URL strictly capped at 450KB raw (~600KB base64) to respect Firestore 1MB doc limit
+      return fileToSafeDataUrl(file, 450 * 1024);
     },
   },
 
@@ -990,6 +1006,26 @@ export const efadoNexusApi = {
         },
         { merge: true }
       ).catch(() => {});
+    },
+
+    async setRecordingState(user: UserProfile, roomId: string, recording: boolean) {
+      const active = requireActiveUser(user);
+      await setDoc(
+        doc(db, 'chats', roomId),
+        {
+          recordingUser: recording ? active.displayName || 'Member' : '',
+          recordingAtMs: recording ? Date.now() : 0,
+        },
+        { merge: true }
+      ).catch(() => {});
+    },
+
+    async saveMessageTranscript(msgId: string, transcript: string, language = 'english') {
+      if (!msgId || !transcript.trim()) return;
+      await updateDoc(doc(db, 'gist_chat_messages', msgId), {
+        transcript: transcript.trim().slice(0, 3000),
+        transcriptLanguage: language,
+      }).catch(() => {});
     },
 
     async createCommunity(user: UserProfile, name: string, description: string, groupIds: string[]) {
@@ -1664,9 +1700,28 @@ export const efadoNexusApi = {
       return String(json.reply);
     },
 
-    async getSmartReplies(lastMessageText: string, userName: string): Promise<string[]> {
+    async getSmartReplies(
+      lastMessageText: string,
+      userName: string,
+      targetLanguage: NexusLanguageCode = 'english'
+    ): Promise<string[]> {
       try {
-        const res = await fetch(getBackendUrl('/api/nexus/mind-pro/ai'), {
+        const res = await fetch(getBackendUrl('/api/nexus/smart-replies'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lastMessage: lastMessageText,
+            userName: userName || 'Member',
+            targetLanguage,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json?.success && Array.isArray(json?.suggestions) && json.suggestions.length > 0) {
+          return json.suggestions.slice(0, 3);
+        }
+      } catch {}
+      try {
+        const res2 = await fetch(getBackendUrl('/api/nexus/mind-pro/ai'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1675,9 +1730,9 @@ export const efadoNexusApi = {
             userName: userName || 'Member',
           }),
         });
-        const json = await res.json().catch(() => ({}));
-        if (Array.isArray(json?.suggestions) && json.suggestions.length > 0) {
-          return json.suggestions;
+        const json2 = await res2.json().catch(() => ({}));
+        if (Array.isArray(json2?.suggestions) && json2.suggestions.length > 0) {
+          return json2.suggestions.slice(0, 3);
         }
       } catch {}
       return ['Got it, thank you!', 'Okay, I will check and reply shortly.', 'Sounds great, let us proceed!'];
@@ -1836,31 +1891,84 @@ export const efadoNexusApi = {
   },
 
   extra: {
-    async translateText(text: string, targetLanguage: 'english' | 'pidgin' | 'yoruba' | 'igbo' | 'hausa' | 'french') {
+    async translateText(text: string, targetLanguage: NexusLanguageCode): Promise<string> {
       const res = await fetch(getBackendUrl('/api/nexus/translate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, targetLanguage }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.success) {
-        throw new Error(json?.message || 'Translation failed.');
+      if (!res.ok || !json?.success || !json?.translatedText) {
+        throw new Error(json?.message || 'Translation failed. Please try again.');
       }
-      return String(json.translatedText || text);
+      return String(json.translatedText);
     },
 
-    async transcribeVoice(audioBase64?: string, mimeType = 'audio/webm', transcriptHint = '') {
-      try {
-        const res = await fetch(getBackendUrl('/api/nexus/voice-transcribe'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ audioBase64, mimeType, transcriptHint }),
-        });
-        const json = await res.json().catch(() => ({}));
-        return String(json?.transcript || transcriptHint || 'Voice note recorded.');
-      } catch {
-        return transcriptHint || 'Voice note recorded.';
+    async transcribeVoice(
+      inputOrBase64?:
+        | string
+        | {
+            audioBase64?: string;
+            audioUrl?: string;
+            mimeType?: string;
+            targetLanguage?: NexusLanguageCode;
+            forceTranslate?: boolean;
+          },
+      mimeType = 'audio/webm',
+      transcriptHint = ''
+    ): Promise<string> {
+      const payload =
+        typeof inputOrBase64 === 'object' && inputOrBase64 !== null
+          ? inputOrBase64
+          : {
+              audioBase64: inputOrBase64 || '',
+              mimeType,
+              transcriptHint,
+            };
+      const res = await fetch(getBackendUrl('/api/nexus/voice-transcribe'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json?.transcript) {
+        throw new Error(json?.message || 'Could not convert voice note to text. Please try again.');
       }
+      return String(json.transcript);
+    },
+
+    async synthesizeSpeech(
+      text: string,
+      language: NexusLanguageCode = 'english',
+      voice = 'Kore'
+    ): Promise<string> {
+      const res = await fetch(getBackendUrl('/api/nexus/tts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language, voice }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json?.audioBase64) {
+        throw new Error(json?.message || 'Text-to-voice is unavailable right now.');
+      }
+      return `data:${json.mimeType || 'audio/wav'};base64,${json.audioBase64}`;
+    },
+
+    async summarizeChat(
+      messages: Array<{ senderName?: string; content?: string; transcript?: string }>,
+      roomName: string,
+      targetLanguage: NexusLanguageCode = 'english'
+    ): Promise<string> {
+      const res = await fetch(getBackendUrl('/api/nexus/summarize-chat'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages, roomName, targetLanguage }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json?.summary) {
+        throw new Error(json?.message || 'Could not summarize this chat right now.');
+      }
+      return String(json.summary);
     },
 
     async sendMoneyInChat(input: {
@@ -2204,7 +2312,11 @@ export async function startEfadoWebRtcSession(
     if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
+          audio: {
+            noiseSuppression: true,
+            echoCancellation: true,
+            autoGainControl: true,
+          },
           video: opts.video ? videoConstraints : false,
         });
       } catch (primaryMediaErr) {
@@ -2357,6 +2469,32 @@ export async function startEfadoWebRtcSession(
         const sender = pc?.getSenders().find((s) => s.track?.kind === 'video');
         await sender?.replaceTrack(nextTrack).catch(() => {});
         callbacks.onLocalStream?.(localStream);
+      }
+    },
+    startScreenShare: async () => {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        throw new Error('Screen sharing is not supported on this device.');
+      }
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const screenTrack = screenStream.getVideoTracks()[0];
+      if (screenTrack && pc) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) {
+          await sender.replaceTrack(screenTrack).catch(() => {});
+        } else {
+          pc.addTrack(screenTrack, screenStream);
+        }
+        callbacks.onLocalStream?.(screenStream);
+      }
+      return screenStream;
+    },
+    stopScreenShare: async (screenStream?: MediaStream | null) => {
+      screenStream?.getTracks().forEach((t) => t.stop());
+      const camTrack = localStream?.getVideoTracks()[0];
+      if (camTrack && pc) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        await sender?.replaceTrack(camTrack).catch(() => {});
+        if (localStream) callbacks.onLocalStream?.(localStream);
       }
     },
     stop: async (): Promise<Blob | null> => {

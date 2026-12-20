@@ -17,7 +17,6 @@ import {
   UserCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { UserProfile } from '../../types';
 
 // Supported Exam categories
@@ -138,30 +137,27 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
     }
   };
 
-  // Safe call to Gemini API
-  const getGeminiClient = () => {
-    const apiKey = process.env.GEMINI_API_KEY || '';
-    if (!apiKey) return null;
-    return new GoogleGenerativeAI(apiKey);
-  };
-
-  // Generate Study Materials
+  // Generate Study Materials via server-side Gemini endpoint
   const handleGenerateNotes = async () => {
     setIsGenerating(true);
     setGeneratedNotes('');
 
     try {
-      const genAI = getGeminiClient();
-      if (!genAI) throw new Error("No API Key configured");
-
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-      const prompt = `You are a world-class academic tutor preparing Nigerian candidates for ${examType} exam in ${selectedSubject.name}. 
-      Generate extremely structured, detailed, and high-yield study notes on the topic: "${selectedTopic}".
-      Include key formulas, definitions, common examination traps, and 2 quick shortcut tricks. Use bullet points and clean headers.`;
-
-      const result = await model.generateContent(prompt);
-      const text = result.response.text();
-      setGeneratedNotes(text);
+      const res = await fetch('/api/nexus/study-assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'notes',
+          examType,
+          subject: selectedSubject.name,
+          topic: selectedTopic,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success || !data?.text) {
+        throw new Error(data?.message || 'Study notes generation unavailable');
+      }
+      setGeneratedNotes(String(data.text));
     } catch (error) {
       console.warn("AI generation failed or no API key, loading strategic preset:", error);
       // Fallback
@@ -189,31 +185,21 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
     setQuizFinished(false);
 
     try {
-      const genAI = getGeminiClient();
-      if (!genAI) throw new Error("No API Key configured");
-
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-      const prompt = `You are an examination compiler for ${examType}. Generate 3 highly tactical, syllabus-compliant multiple-choice questions for the subject "${selectedSubject.name}" on the topic "${selectedTopic}".
-      Return the output strictly as a JSON array of objects, with no extra markdown formatting (no backticks).
-      Each object must match this schema:
-      {
-        "question": "The question string",
-        "options": ["Option A", "Option B", "Option C", "Option D"],
-        "answerIndex": 0, // 0 for A, 1 for B, 2 for C, 3 for D
-        "explanation": "Brief step-by-step academic explanation"
-      }`;
-
-      const result = await model.generateContent(prompt);
-      let text = result.response.text().trim();
-      // Remove possible markdown wraps
-      if (text.startsWith("```json")) text = text.replace(/```json/g, "").replace(/```/g, "").trim();
-      else if (text.startsWith("```")) text = text.replace(/```/g, "").trim();
-
-      const parsed = JSON.parse(text);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        setQuizQuestions(parsed);
+      const res = await fetch('/api/nexus/study-assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'quiz',
+          examType,
+          subject: selectedSubject.name,
+          topic: selectedTopic,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success && Array.isArray(data?.questions) && data.questions.length > 0) {
+        setQuizQuestions(data.questions);
       } else {
-        throw new Error("Invalid array format returned");
+        throw new Error(data?.message || 'Quiz generation unavailable');
       }
     } catch (error) {
       console.warn("Quiz compile fallback activated:", error);
@@ -267,18 +253,23 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
     setIsGenerating(true);
 
     try {
-      const genAI = getGeminiClient();
-      if (!genAI) throw new Error("No key");
-
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-      const prompt = `You are a helpful, expert AI Academic Advisor for Nigerian secondary and tertiary entrance exams (JAMB, WAEC, NECO).
-      The student's name is ${user.displayName}.
-      They asked: "${userMsg}".
-      Provide a highly encouraging, clear, precise, and syllabus-focused answer. Keep your response under 150 words.`;
-
-      const result = await model.generateContent(prompt);
-      const text = result.response.text();
-      setChatMessages(prev => [...prev, { role: 'assistant', text }]);
+      const res = await fetch('/api/nexus/study-assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'chat',
+          examType,
+          subject: selectedSubject.name,
+          topic: selectedTopic,
+          studentName: user.displayName,
+          message: userMsg,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success || !data?.text) {
+        throw new Error(data?.message || 'Tutor chat unavailable');
+      }
+      setChatMessages(prev => [...prev, { role: 'assistant', text: String(data.text) }]);
     } catch (error) {
       setTimeout(() => {
         setChatMessages(prev => [...prev, { 

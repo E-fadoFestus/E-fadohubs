@@ -43,7 +43,15 @@ import {
   Wifi,
   WifiOff,
   X,
+  Moon,
+  Sun,
+  Monitor,
+  Loader2,
+  Square,
+  GraduationCap,
 } from 'lucide-react';
+import { NexusVoiceRecorder, type RecordedVoiceNote } from './NexusVoiceRecorder';
+import { NexusVoicePlayer } from './NexusVoicePlayer';
 import {
   OFFLINE_CONNECT_PLANS,
   type OfflineActivationLicense,
@@ -60,7 +68,7 @@ import { OfflineConnectWorkspace } from '../connect/OfflineConnectWorkspace';
 import { auth, db, collection, doc, limit, onSnapshot, query, where } from '../../firebase';
 import { getBackendUrl } from '../../config/backend';
 import { UserProfile } from '../../types';
-import { efadoNexusApi, startEfadoWebRtcSession } from '../../services/efadoNexusApi';
+import { efadoNexusApi, startEfadoWebRtcSession, type NexusLanguageCode } from '../../services/efadoNexusApi';
 import {
   NEXUS_BTN_DARK,
   NEXUS_BTN_GREEN,
@@ -128,6 +136,34 @@ const COMMUNITY_STUDY_ROOMS = [
 ];
 
 const CHAT_STICKERS = ['🙌 Welcome!', '🔥 Big Gist!', '✅ Confirmed', '🎉 Congrats!', '💼 Business Deal', '🙏 Thank you'];
+
+const TRANSLATE_LANGUAGES: Array<{ code: NexusLanguageCode; label: string }> = [
+  { code: 'english', label: 'EN' },
+  { code: 'pidgin', label: 'Pidgin' },
+  { code: 'yoruba', label: 'Yorùbá' },
+  { code: 'igbo', label: 'Igbo' },
+  { code: 'hausa', label: 'Hausa' },
+  { code: 'french', label: 'French' },
+  { code: 'spanish', label: 'Spanish' },
+  { code: 'arabic', label: 'Arabic' },
+  { code: 'portuguese', label: 'Portuguese' },
+];
+
+const TRANSLATE_LABEL_MAP: Record<NexusLanguageCode, string> = {
+  english: 'English',
+  pidgin: 'Pidgin',
+  yoruba: 'Yorùbá',
+  igbo: 'Igbo',
+  hausa: 'Hausa',
+  french: 'French',
+  spanish: 'Spanish',
+  arabic: 'Arabic',
+  portuguese: 'Portuguese',
+};
+
+const AUTO_TRANSLATE_STORAGE_KEY = 'efado_connect_auto_translate_lang';
+const DARK_MODE_STORAGE_KEY = 'efado_connect_dark_mode';
+const OFFLINE_QUEUE_STORAGE_KEY = 'efado_connect_offline_queue';
 const MSG_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏'];
 const WALLPAPERS = [
   { id: 'default', label: 'Clean White', bg: 'bg-slate-50/40' },
@@ -369,7 +405,42 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [groupInfoTab, setGroupInfoTab] = useState<'INFO' | 'MEDIA'>('INFO');
   const [smartReplies, setSmartReplies] = useState<string[]>([]);
   const [loadingSmartReplies, setLoadingSmartReplies] = useState(false);
-  const [msgTranslations, setMsgTranslations] = useState<Record<string, string>>({});
+  const [msgTranslations, setMsgTranslations] = useState<Record<string, { text: string; lang: NexusLanguageCode; label: string }>>({});
+  const [translatingIds, setTranslatingIds] = useState<Record<string, boolean>>({});
+  const [msgTranslateErrors, setMsgTranslateErrors] = useState<Record<string, string>>({});
+  const [autoTranslateLang, setAutoTranslateLang] = useState<'off' | NexusLanguageCode>(() => {
+    try {
+      const saved = localStorage.getItem(AUTO_TRANSLATE_STORAGE_KEY);
+      if (saved && (saved === 'off' || saved in TRANSLATE_LABEL_MAP)) {
+        return saved as 'off' | NexusLanguageCode;
+      }
+    } catch {}
+    return 'off';
+  });
+  const autoTranslatedKeysRef = useRef<Set<string>>(new Set());
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DARK_MODE_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [chatSummary, setChatSummary] = useState<string | null>(null);
+  const [summarizingChat, setSummarizingChat] = useState(false);
+  const [playingTtsId, setPlayingTtsId] = useState<string | null>(null);
+  const [loadingTtsId, setLoadingTtsId] = useState<string | null>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [lowDataCall, setLowDataCall] = useState(true);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const [offlineQueue, setOfflineQueue] = useState<Array<{ id: string; roomId: string; content: string; msgType: 'text' | 'broadcast'; disappearingHours?: number; replyTo?: any; createdAtMs: number }>>(() => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Communities & Broadcast Channels
   const [communities, setCommunities] = useState<any[]>([]);
@@ -384,11 +455,8 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [statusMediaUrl, setStatusMediaUrl] = useState('');
   const [statusPrivacy, setStatusPrivacy] = useState<'CONTACTS' | 'EXCEPT' | 'ONLY_SHARE_WITH'>('CONTACTS');
 
-  // Voice Note Recorder
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordSeconds, setRecordSeconds] = useState(0);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  // Voice Note Sending State
+  const [sendingVoice, setSendingVoice] = useState(false);
 
   // Real WebRTC Voice/Video Call State
   const [activeCall, setActiveCall] = useState<{
@@ -474,9 +542,17 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             badge: 'bg-emerald-100 text-[#1E7A46]',
           }]
         : [];
+      const seminarRooms = ((connectedEduChat as any)?.joinedGroups || [])
+        .filter((gid: string) => /^CLASS-/i.test(String(gid)))
+        .map((gid: string) => ({
+          id: String(gid),
+          name: `Seminar Group · ${gid}`,
+          kind: 'Automatic Seminar Group Chat',
+          badge: 'bg-emerald-700 text-[#FDE047]',
+        }));
       const seen = new Set<string>();
       const merged: any[] = [];
-      for (const r of [...personalPinRoom, ...injected, ...DEFAULT_ROOMS, ...custom, ...COMMUNITY_STUDY_ROOMS]) {
+      for (const r of [...personalPinRoom, ...seminarRooms, ...injected, ...DEFAULT_ROOMS, ...custom, ...COMMUNITY_STUDY_ROOMS]) {
         if (!seen.has(r.id)) {
           seen.add(r.id);
           merged.push(r);
@@ -625,13 +701,61 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   }, [activeRoomId, user?.uid, connectedEduChat?.sessionToken]);
 
   useEffect(() => {
-    if (!isRecording) {
-      setRecordSeconds(0);
-      return;
-    }
-    const id = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, [isRecording]);
+    try {
+      localStorage.setItem(AUTO_TRANSLATE_STORAGE_KEY, autoTranslateLang);
+    } catch {}
+  }, [autoTranslateLang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DARK_MODE_STORAGE_KEY, String(darkMode));
+    } catch {}
+  }, [darkMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(offlineQueue));
+    } catch {}
+  }, [offlineQueue]);
+
+  // Flush queued offline messages automatically when internet returns
+  useEffect(() => {
+    if (!isOnlineNet || offlineQueue.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const pending = [...offlineQueue];
+      const sentIds: string[] = [];
+      for (const qItem of pending) {
+        if (cancelled) break;
+        try {
+          await efadoNexusApi.connect.sendMessage(user, {
+            roomId: qItem.roomId,
+            content: qItem.content,
+            msgType: qItem.msgType,
+            disappearingHours: qItem.disappearingHours,
+            replyTo: qItem.replyTo,
+          });
+          sentIds.push(qItem.id);
+        } catch {
+          break;
+        }
+      }
+      if (sentIds.length > 0 && !cancelled) {
+        setOfflineQueue((prev) => prev.filter((item) => !sentIds.includes(item.id)));
+        setFeedback(`Network restored! Sent ${sentIds.length} queued message(s).`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnlineNet, offlineQueue, user]);
+
+  useEffect(() => {
+    return () => {
+      ttsAudioRef.current?.pause();
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   const currentRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || rooms[0],
@@ -697,6 +821,110 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     [combinedMessages]
   );
 
+  const translateMessageNow = async (msgId: string, text: string, lang: NexusLanguageCode) => {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    setTranslatingIds((p) => ({ ...p, [msgId]: true }));
+    setMsgTranslateErrors((p) => {
+      const next = { ...p };
+      delete next[msgId];
+      return next;
+    });
+    try {
+      const translated = await efadoNexusApi.extra.translateText(clean, lang);
+      setMsgTranslations((p) => ({
+        ...p,
+        [msgId]: { text: translated, lang, label: TRANSLATE_LABEL_MAP[lang] },
+      }));
+    } catch (err: any) {
+      const errMsg = err?.message || 'Translation failed. Please try again.';
+      setMsgTranslateErrors((p) => ({ ...p, [msgId]: errMsg }));
+      setFeedback(errMsg);
+    } finally {
+      setTranslatingIds((p) => ({ ...p, [msgId]: false }));
+    }
+  };
+
+  // Auto-Translate incoming messages whenever user chooses an Auto-Translate language
+  useEffect(() => {
+    if (autoTranslateLang === 'off') return;
+    const incoming = visibleMessages
+      .filter((m) => {
+        if (!m || m.deletedForEveryone) return false;
+        const text = String(m.content || '').trim();
+        if (!text || m.msgType === 'sticker' || m.msgType === 'voice') return false;
+        const isMine = m.senderId === user.uid || m.userId === user.uid;
+        if (isMine) return false;
+        const key = `${m.id}::${autoTranslateLang}`;
+        return !autoTranslatedKeysRef.current.has(key) && msgTranslations[m.id]?.lang !== autoTranslateLang;
+      })
+      .slice(-8);
+
+    if (incoming.length === 0) return;
+    for (const m of incoming) {
+      const key = `${m.id}::${autoTranslateLang}`;
+      autoTranslatedKeysRef.current.add(key);
+      void translateMessageNow(m.id, String(m.content || ''), autoTranslateLang);
+    }
+  }, [autoTranslateLang, visibleMessages, user.uid]);
+
+  const handleToggleTtsListen = async (msgId: string, text: string, lang?: NexusLanguageCode) => {
+    if (playingTtsId === msgId) {
+      ttsAudioRef.current?.pause();
+      setPlayingTtsId(null);
+      return;
+    }
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    setLoadingTtsId(msgId);
+    setFeedback(null);
+    try {
+      const chosenLang: NexusLanguageCode = lang || (autoTranslateLang !== 'off' ? autoTranslateLang : 'english');
+      const dataUrl = await efadoNexusApi.extra.synthesizeSpeech(clean, chosenLang);
+      ttsAudioRef.current?.pause();
+      const audio = new Audio(dataUrl);
+      ttsAudioRef.current = audio;
+      audio.onended = () => setPlayingTtsId(null);
+      audio.onerror = () => {
+        setPlayingTtsId(null);
+        setFeedback('Could not play generated speech on this device.');
+      };
+      setPlayingTtsId(msgId);
+      await audio.play();
+    } catch (err: any) {
+      setPlayingTtsId(null);
+      setFeedback(err?.message || 'Could not read message aloud right now.');
+    } finally {
+      setLoadingTtsId(null);
+    }
+  };
+
+  const handleSummarizeChat = async () => {
+    if (combinedMessages.length === 0) {
+      setFeedback('No messages to summarize yet.');
+      return;
+    }
+    setSummarizingChat(true);
+    setFeedback(null);
+    try {
+      const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
+      const summary = await efadoNexusApi.extra.summarizeChat(
+        combinedMessages.map((m) => ({
+          senderName: m.senderName || m.ownerName || 'Member',
+          content: String(m.content || ''),
+          transcript: m.transcript || undefined,
+        })),
+        currentRoom.name,
+        lang
+      );
+      setChatSummary(summary);
+    } catch (err: any) {
+      setFeedback(err?.message || 'Could not summarize this chat right now.');
+    } finally {
+      setSummarizingChat(false);
+    }
+  };
+
   const handleSendText = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingMsg) {
@@ -710,13 +938,37 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       return;
     }
     if (!messageText.trim() || isSending) return;
+    const msgContent = messageText;
+    const msgType = activeRoomId === 'broadcast-list' ? 'broadcast' : 'text';
+
+    // Offline outbox: store locally and auto-send as soon as network returns
+    if (!navigator.onLine) {
+      setOfflineQueue((prev) => [
+        ...prev,
+        {
+          id: `oq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          roomId: activeRoomId,
+          content: msgContent,
+          msgType,
+          disappearingHours: disappearingHours || undefined,
+          replyTo: replyTo || undefined,
+          createdAtMs: Date.now(),
+        },
+      ]);
+      setMessageText('');
+      setReplyTo(null);
+      setSmartReplies([]);
+      setFeedback('Offline: message saved and will send automatically when network returns.');
+      return;
+    }
+
     setIsSending(true);
     setFeedback(null);
     try {
       await efadoNexusApi.connect.sendMessage(user, {
         roomId: activeRoomId,
-        content: messageText,
-        msgType: activeRoomId === 'broadcast-list' ? 'broadcast' : 'text',
+        content: msgContent,
+        msgType,
         disappearingHours: disappearingHours || undefined,
         replyTo: replyTo || undefined,
       });
@@ -757,49 +1009,46 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     }
   };
 
-  const handleToggleVoiceRecord = async () => {
+  const handleSendVoiceNote = async (note: RecordedVoiceNote) => {
+    setSendingVoice(true);
     setFeedback(null);
-    if (isRecording && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      return;
-    }
-
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-      };
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+      const audioFile = new File([note.blob], note.fileName, { type: note.mimeType || 'audio/webm' });
+      const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, audioFile, 'chat');
+      const msgId = await efadoNexusApi.connect.sendMessage(user, {
+        roomId: activeRoomId,
+        content: `Voice note (${note.durationSec}s)`,
+        msgType: 'voice',
+        mediaUrl,
+        fileName: note.fileName,
+        voiceDuration: note.durationSec,
+        disappearingHours: disappearingHours || undefined,
+      });
+
+      // Transcribe in background so sending voice note is instant and never blocked
+      if (msgId) {
         const reader = new FileReader();
         reader.onload = async () => {
           try {
-            const audioB64 = String(reader.result || '');
-            const transcript = await efadoNexusApi.extra.transcribeVoice(audioB64, 'audio/webm', '');
-            await efadoNexusApi.connect.sendMessage(user, {
-              roomId: activeRoomId,
-              content: `Voice note (${Math.max(1, recordSeconds)}s)`,
-              msgType: 'voice',
-              mediaUrl: audioB64,
-              voiceDuration: Math.max(1, recordSeconds),
-              transcript,
-              disappearingHours: disappearingHours || undefined,
+            const b64 = String(reader.result || '');
+            const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
+            const transcript = await efadoNexusApi.extra.transcribeVoice({
+              audioBase64: b64,
+              mimeType: note.mimeType,
+              targetLanguage: lang,
+              forceTranslate: lang !== 'english',
             });
-          } catch (err: any) {
-            setFeedback(err?.message || 'Not sent, please try again.');
+            await efadoNexusApi.connect.saveMessageTranscript(msgId, transcript, lang);
+          } catch {
+            // User can still tap "Convert to Text" on the voice note bubble anytime
           }
         };
-        reader.readAsDataURL(blob);
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setIsRecording(true);
-    } catch {
-      setFeedback('Please allow microphone access on your device to send a voice note.');
+        reader.readAsDataURL(note.blob);
+      }
+    } catch (err: any) {
+      setFeedback(err?.message || 'Could not send voice note. Please try again.');
+    } finally {
+      setSendingVoice(false);
     }
   };
 
@@ -826,7 +1075,13 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         status: 'connecting',
       });
       const ctrl = await startEfadoWebRtcSession(
-        { collectionName: 'calls', sessionId: callId, role: 'host', video: isVideo },
+        {
+          collectionName: 'calls',
+          sessionId: callId,
+          role: 'host',
+          video: isVideo,
+          quality: lowDataCall ? 'low' : 'medium',
+        },
         {
           onLocalStream: (stream) => {
             if (localVideoRef.current) localVideoRef.current.srcObject = stream;
@@ -845,8 +1100,28 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     }
   };
 
+  const handleToggleScreenShare = async () => {
+    if (!rtcControllerRef.current) return;
+    try {
+      if (screenSharing) {
+        await rtcControllerRef.current.stopScreenShare?.(screenStreamRef.current);
+        screenStreamRef.current = null;
+        setScreenSharing(false);
+      } else {
+        const sStream = await rtcControllerRef.current.startScreenShare?.();
+        screenStreamRef.current = sStream || null;
+        setScreenSharing(true);
+      }
+    } catch (err: any) {
+      setFeedback(err?.message || 'Screen share is not available on this browser.');
+    }
+  };
+
   const handleEndCall = async () => {
     if (!activeCall) return;
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    setScreenSharing(false);
     await rtcControllerRef.current?.stop();
     rtcControllerRef.current = null;
     await efadoNexusApi.connect.endCallRecord(activeCall.id, 'DONE');
@@ -854,9 +1129,9 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 pb-20 flex flex-col">
+    <div className={`min-h-screen pb-20 flex flex-col transition-colors ${darkMode ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-emerald-100 px-4 sm:px-6 py-3">
+      <header className={`sticky top-0 z-30 backdrop-blur border-b px-4 sm:px-6 py-3 ${darkMode ? 'bg-slate-900/95 border-emerald-900' : 'bg-white/95 border-emerald-100'}`}>
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {privateReturnCtx && (
@@ -898,6 +1173,19 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                 {tab === 'CHATS' ? 'Chats' : tab === 'COMMUNITIES' ? 'Communities & Channels' : tab === 'STATUS' ? '24h Status' : 'Calls'}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-black border whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+                darkMode
+                  ? 'bg-slate-800 text-[#FDE047] border-slate-700'
+                  : 'bg-slate-100 text-slate-800 border-slate-200'
+              }`}
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              <span className="hidden sm:inline">{darkMode ? 'Light' : 'Dark'}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -1096,7 +1384,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                     {activeCall.type.replace('_', ' ')} Call · {activeCall.title}
                   </p>
                   <p className="text-xs text-[#1E7A46] font-extrabold">
-                    🔒 End-to-End Encrypted · Status: {activeCall.status.toUpperCase()}
+                    🔒 End-to-End Encrypted · Noise Suppression ON · Status: {activeCall.status.toUpperCase()}
                     {activeCall.recordingConsent ? ' · 🔴 Recording with Consent' : ''}
                   </p>
                 </div>
@@ -1152,6 +1440,27 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy Call Link</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setLowDataCall((v) => !v)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-black ${
+                    lowDataCall ? 'bg-[#0A4D2E] text-[#FDE047]' : NEXUS_BTN_DARK
+                  }`}
+                >
+                  {lowDataCall ? 'Low Data ON' : 'HD Mode'}
+                </button>
+                {activeCall.type.includes('VIDEO') && (
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleScreenShare()}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 ${
+                      screenSharing ? 'bg-amber-600 text-white' : NEXUS_BTN_PRIMARY
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>{screenSharing ? 'Stop Share' : 'Share Screen'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setActiveCall({ ...activeCall, recordingConsent: !activeCall.recordingConsent })}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs ${
@@ -1463,9 +1772,11 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                 <div>
                   <h3 className={`text-base ${NEXUS_HEADING_CLASS}`}>{currentRoom.name}</h3>
                   <p className="text-xs font-semibold text-[#1E7A46]">
-                    {roomMetaDoc?.typingUser && Date.now() - Number(roomMetaDoc?.typingAtMs || 0) < 6000
-                      ? `${roomMetaDoc.typingUser} is typing...`
-                      : 'Online · 🔒 Encrypted'}
+                    {roomMetaDoc?.recordingUser && Date.now() - Number(roomMetaDoc?.recordingAtMs || 0) < 15000
+                      ? `🎙 ${roomMetaDoc.recordingUser} is recording a voice note...`
+                      : roomMetaDoc?.typingUser && Date.now() - Number(roomMetaDoc?.typingAtMs || 0) < 6000
+                        ? `${roomMetaDoc.typingUser} is typing...`
+                        : `Online · 🔒 Encrypted${offlineQueue.length > 0 ? ` · ${offlineQueue.length} queued offline` : ''}`}
                   </p>
                 </div>
 
@@ -1480,6 +1791,30 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                       className="min-h-[36px] w-28 sm:w-36 pl-8 pr-2 py-1 rounded-xl bg-slate-50 border border-slate-300 text-xs"
                     />
                   </div>
+                  <select
+                    value={autoTranslateLang}
+                    onChange={(e) => setAutoTranslateLang(e.target.value as 'off' | NexusLanguageCode)}
+                    className="min-h-[36px] px-2 py-1 rounded-xl bg-sky-50 border border-sky-300 text-[#0F4C8C] text-xs font-extrabold"
+                    title="Auto-Translate all incoming messages"
+                    aria-label="Auto-Translate incoming messages"
+                  >
+                    <option value="off">🌐 Auto: Off</option>
+                    {TRANSLATE_LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        🌐 Auto: {l.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={summarizingChat}
+                    onClick={() => void handleSummarizeChat()}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    title="Summarize this chat with AI"
+                  >
+                    {summarizingChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">Summarize</span>
+                  </button>
                   <select
                     value={disappearingHours}
                     onChange={(e) => setDisappearingHours(Number(e.target.value))}
@@ -1535,6 +1870,21 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   </button>
                 </div>
               </div>
+
+              {chatSummary && (
+                <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black inline-flex items-center gap-1.5 text-indigo-800">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      AI Chat Summary
+                    </span>
+                    <button type="button" onClick={() => setChatSummary(null)} className="p-0.5 hover:bg-indigo-100 rounded cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="whitespace-pre-wrap leading-relaxed font-medium">{chatSummary}</p>
+                </div>
+              )}
 
               {/* Chat Lock Screen or Messages */}
               {isRoomLocked ? (
@@ -1627,10 +1977,65 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
                             <p className="text-sm whitespace-pre-wrap">{m.content}</p>
 
-                            {msgTranslations[m.id] && (
-                              <p className={`text-xs p-2 rounded-xl ${isMine ? 'bg-emerald-800 text-white' : 'bg-sky-50 text-[#0F4C8C]'}`}>
-                                🌐 {msgTranslations[m.id]}
+                            {translatingIds[m.id] && (
+                              <p className={`text-[11px] flex items-center gap-1 opacity-85 ${isMine ? 'text-emerald-100' : 'text-[#0F4C8C]'}`}>
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>Translating...</span>
                               </p>
+                            )}
+
+                            {msgTranslateErrors[m.id] && (
+                              <p className={`text-[11px] font-bold ${isMine ? 'text-amber-200' : 'text-rose-600'}`}>
+                                {msgTranslateErrors[m.id]}
+                              </p>
+                            )}
+
+                            {msgTranslations[m.id] && (
+                              <div className={`text-xs p-2.5 rounded-xl border ${isMine ? 'bg-emerald-900/70 border-emerald-400/40 text-white' : 'bg-sky-50 border-sky-200 text-[#0F4C8C]'}`}>
+                                <div className="flex items-center justify-between gap-2 mb-0.5">
+                                  <span className="text-[10px] font-black uppercase tracking-wider opacity-80">
+                                    🌐 {msgTranslations[m.id].label} Translation
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setMsgTranslations((p) => {
+                                        const next = { ...p };
+                                        delete next[m.id];
+                                        return next;
+                                      })
+                                    }
+                                    className="text-[10px] underline opacity-75 cursor-pointer"
+                                  >
+                                    Hide
+                                  </button>
+                                </div>
+                                <p className="whitespace-pre-wrap font-semibold">{msgTranslations[m.id].text}</p>
+                              </div>
+                            )}
+
+                            {m.msgType === 'seminar_notice' && (
+                              <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-sky-50 border border-emerald-300 text-[#0A1D4E] space-y-2 mt-1">
+                                <div className="flex items-center justify-between gap-2 text-[11px] font-black text-[#0A4D2E]">
+                                  <span className="inline-flex items-center gap-1">
+                                    <GraduationCap className="w-3.5 h-3.5" />
+                                    {m.topic || 'EFADO Live Seminar'}
+                                  </span>
+                                  {(m.seminarCode || m.pinCode) && (
+                                    <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200">
+                                      {m.seminarCode || m.pinCode}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => navigate('/hub/education')}
+                                  className="w-full py-2 px-3 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-[#FDE047] text-xs font-black cursor-pointer flex items-center justify-center gap-1.5"
+                                >
+                                  <Video className="w-3.5 h-3.5" />
+                                  <span>Join Seminar Class / View Schedule</span>
+                                </button>
+                              </div>
                             )}
 
                             {m.msgType === 'money' && m.moneyReceipt && (
@@ -1670,12 +2075,18 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                             )}
 
                             {m.msgType === 'voice' && m.mediaUrl && (
-                              <div className="space-y-1">
-                                <audio src={m.mediaUrl} controls className="w-full max-w-[260px] h-9" />
-                                {m.transcript && (
-                                  <p className="text-[11px] opacity-90 italic">Transcript: "{m.transcript}"</p>
-                                )}
-                              </div>
+                              <NexusVoicePlayer
+                                messageId={m.id}
+                                audioUrl={m.mediaUrl}
+                                durationHint={Number(m.voiceDuration || 0)}
+                                initialTranscript={m.transcript || null}
+                                isMine={isMine}
+                                defaultLang={autoTranslateLang !== 'off' ? autoTranslateLang : 'english'}
+                                onSaveTranscript={(id, txt, lang) => {
+                                  void efadoNexusApi.connect.saveMessageTranscript(id, txt, lang);
+                                }}
+                                onError={(msg) => setFeedback(msg)}
+                              />
                             )}
 
                             {m.msgType === 'image' && m.mediaUrl && (
@@ -1812,23 +2223,49 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                 </button>
                                 <select
                                   value=""
-                                  onChange={async (e) => {
-                                    const lang = e.target.value as any;
+                                  onChange={(e) => {
+                                    const lang = e.target.value as NexusLanguageCode;
                                     if (!lang) return;
-                                    const t = await efadoNexusApi.extra.translateText(String(m.content || ''), lang).catch(() => m.content);
-                                    setMsgTranslations((p) => ({ ...p, [m.id]: t }));
+                                    void translateMessageNow(m.id, String(m.content || ''), lang);
                                   }}
-                                  className="px-1 py-0.5 rounded bg-white text-[#111111] font-bold text-[10px]"
+                                  className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-bold text-[10px]"
                                   aria-label="Translate message"
                                 >
-                                  <option value="">🌐</option>
-                                  <option value="english">EN</option>
-                                  <option value="pidgin">Pidgin</option>
-                                  <option value="yoruba">Yoruba</option>
-                                  <option value="igbo">Igbo</option>
-                                  <option value="hausa">Hausa</option>
-                                  <option value="french">French</option>
+                                  <option value="">🌐 Translate</option>
+                                  {TRANSLATE_LANGUAGES.map((l) => (
+                                    <option key={l.code} value={l.code}>
+                                      {l.label}
+                                    </option>
+                                  ))}
                                 </select>
+                                {m.msgType !== 'voice' && String(m.content || '').trim().length > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={loadingTtsId === m.id}
+                                    onClick={() =>
+                                      void handleToggleTtsListen(
+                                        m.id,
+                                        msgTranslations[m.id]?.text || String(m.content || ''),
+                                        msgTranslations[m.id]?.lang
+                                      )
+                                    }
+                                    className={`px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-0.5 cursor-pointer ${
+                                      playingTtsId === m.id
+                                        ? 'bg-amber-400 text-[#0A1D4E]'
+                                        : 'bg-black/15'
+                                    }`}
+                                    title="Listen (Text-to-Voice)"
+                                  >
+                                    {loadingTtsId === m.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : playingTtsId === m.id ? (
+                                      <Square className="w-3 h-3" />
+                                    ) : (
+                                      <Volume2 className="w-3 h-3" />
+                                    )}
+                                    <span>{playingTtsId === m.id ? 'Stop' : 'Listen'}</span>
+                                  </button>
+                                )}
                                 {canEdit && (
                                   <button
                                     type="button"
@@ -1969,7 +2406,8 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   onClick={async () => {
                     setLoadingSmartReplies(true);
                     const lastIncoming = [...combinedMessages].reverse().find((x) => x.senderId !== user.uid)?.content || currentRoom.name;
-                    const chips = await efadoNexusApi.mindPro.getSmartReplies(String(lastIncoming), user.displayName || 'Member');
+                    const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
+                    const chips = await efadoNexusApi.mindPro.getSmartReplies(String(lastIncoming), user.displayName || 'Member', lang);
                     setSmartReplies(chips);
                     setLoadingSmartReplies(false);
                   }}
@@ -1993,18 +2431,20 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   <input type="file" className="hidden" onChange={handleFileShare} />
                 </label>
 
-                <button
-                  type="button"
-                  onClick={handleToggleVoiceRecord}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 ${
-                    isRecording
-                      ? `bg-[#BE123C] text-white ${NEXUS_BTN_SHADOW}`
-                      : NEXUS_BTN_GREEN
-                  }`}
-                >
-                  <Mic className="w-4 h-4" />
-                  <span>{isRecording ? `Stop (${recordSeconds}s)` : 'Voice'}</span>
-                </button>
+                <NexusVoiceRecorder
+                  disabled={sendingVoice}
+                  onSendVoiceNote={handleSendVoiceNote}
+                  onRecordingStateChange={(rec) => {
+                    efadoNexusApi.connect.setRecordingState(user, activeRoomId, rec).catch(() => {});
+                  }}
+                  onError={(msg) => setFeedback(msg)}
+                />
+                {sendingVoice && (
+                  <span className="text-[11px] font-bold text-[#1E7A46] inline-flex items-center gap-1">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Sending...
+                  </span>
+                )}
 
                 <input
                   type="text"

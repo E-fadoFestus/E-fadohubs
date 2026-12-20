@@ -1490,6 +1490,65 @@ export function registerSeminarManagerRoutes(app: express.Express): void {
         { merge: true }
       ).catch(() => {});
 
+      // Auto-create / update Seminar Group Chat in EFADO Connect (Tutor = Admin, all activated students added)
+      const activatedMembers = Array.from(
+        new Set(
+          groupCodes
+            .filter((r) => !(r.source === 'voucher' && r.voucherStatus === 'Unused') && r.userId && r.userId !== 'guest')
+            .map((r) => r.userId)
+        )
+      );
+      await db.doc(`gist_groups/${groupMeta.groupId}`).set(
+        {
+          id: groupMeta.groupId,
+          name: `Seminar · ${groupMeta.groupId} (${scheduleRecord.topic})`,
+          category: 'EFADO Live Seminar Group',
+          groupId: groupMeta.groupId,
+          adminEmail: admin.email,
+          tutorRole: 'admin',
+          isSeminarGroup: true,
+          rules: 'Official EFADO Seminar Group Chat. Tutor is admin. Keep questions focused on today\'s topic.',
+          members: activatedMembers,
+          memberCount: activatedMembers.length,
+          topic: scheduleRecord.topic,
+          scheduleDate: scheduleRecord.date,
+          displayTimeRange: scheduleRecord.displayTimeRange,
+          updatedAtIso: nowIso,
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      const groupMsgId = `semgrp_${sanitizePassDocId(groupMeta.groupId)}_${scheduleRecord.date}`;
+      await db.doc(`chats/${groupMeta.groupId}`).set(
+        {
+          id: groupMeta.groupId,
+          name: `Seminar · ${groupMeta.groupId}`,
+          isSeminarGroup: true,
+          lastMessage: `Class Scheduled: ${scheduleRecord.topic} (${scheduleRecord.displayTimeRange})`,
+          lastSenderName: 'EFADO Live Seminar Desk',
+          updatedAtIso: nowIso,
+        },
+        { merge: true }
+      ).catch(() => {});
+
+      await db.doc(`gist_chat_messages/${groupMsgId}`).set(
+        {
+          id: groupMsgId,
+          roomId: groupMeta.groupId,
+          groupId: groupMeta.groupId,
+          senderId: 'efado_seminar_desk',
+          senderName: 'EFADO Live Seminar Desk',
+          content: `📢 Class Scheduled for ${groupMeta.groupId}: "${scheduleRecord.topic}" on ${formatReadableDate(scheduleRecord.date)}, ${scheduleRecord.displayTimeRange}. Tap below to view your schedule or join when class opens!`,
+          msgType: 'seminar_notice',
+          topic: scheduleRecord.topic,
+          scheduleDate: scheduleRecord.date,
+          displayTimeRange: scheduleRecord.displayTimeRange,
+          createdAtIso: nowIso,
+          createdAtMs: Date.now(),
+        },
+        { merge: true }
+      ).catch(() => {});
+
       persistState(state);
 
       await Promise.all([

@@ -3,6 +3,7 @@ import express from 'express';
 import { EventEmitter } from 'events';
 import { Readable } from 'stream';
 import { registerNexusEduConnectRoutes } from '../src/lib/nexus-edu-connect-routes.js';
+import { registerNexusAiRoutes } from '../src/lib/nexus-ai-routes.js';
 import { registerGistWorldRoutes } from '../src/lib/gist-world-routes.js';
 import { registerCeoPortalRoutes } from '../src/lib/ceo-portal-routes.js';
 import { registerCbtSyncRoutes } from '../src/lib/cbt-sync-routes.js';
@@ -53,6 +54,7 @@ function getEcosystemExpressApp(): express.Express {
   // 4) EFADO Home Bank & CBT Auto-Sync Manager (/api/cbt/* and /api/jamb-admin/cbt/*)
   // 5) EFADO Seminar Manager (/api/seminar-manager/* and /api/jamb-admin/seminar/*)
   registerNexusEduConnectRoutes(app);
+  registerNexusAiRoutes(app);
   registerGistWorldRoutes(app);
   registerCeoPortalRoutes(app);
   registerCbtSyncRoutes(app);

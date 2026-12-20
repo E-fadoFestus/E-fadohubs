@@ -53,6 +53,7 @@ import { registerOfflineConnectRoutes } from './src/lib/offline-connect-routes';
 import { registerPaymentEngineRoutes } from './src/lib/payments-engine-routes';
 import { registerGistWorldRoutes } from './src/lib/gist-world-routes';
 import { registerNexusEduConnectRoutes } from './src/lib/nexus-edu-connect-routes';
+import { registerNexusAiRoutes } from './src/lib/nexus-ai-routes';
 import { registerCeoPortalRoutes } from './src/lib/ceo-portal-routes';
 import { registerCbtSyncRoutes, startCbtDailyAutoSyncScheduler } from './src/lib/cbt-sync-routes';
 import { registerSeminarManagerRoutes } from './src/lib/seminar-manager-routes';
@@ -180,7 +181,7 @@ app.use(express.json({
 import { GoogleGenAI } from '@google/genai';
 
 const getAiClient = () => {
-  const apiKey = process.env.GEMINI_API_KEY || '';
+  const apiKey = String(process.env.GEMINI_API_KEY_NEW || '').trim();
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -528,6 +529,7 @@ registerGistWorldRoutes(app);
 // EFADO EDUCATION TO NEXUS CHAT AUTO-CONNECT & PIN DELIVERY
 // ============================================================================
 registerNexusEduConnectRoutes(app);
+registerNexusAiRoutes(app);
 
 // ============================================================================
 // EFADO EXECUTIVE CEO PORTAL AUTH & OPERATIONS API
@@ -2122,96 +2124,8 @@ app.post('/api/nexus/mind-pro/ai', async (req, res) => {
   }
 });
 
-// EFADO Translate (English, Pidgin, Yoruba, Igbo, Hausa, French)
-app.post('/api/nexus/translate', async (req, res) => {
-  try {
-    const { text = '', targetLanguage = 'english' } = req.body || {};
-    const cleanText = String(text || '').trim();
-    if (!cleanText) {
-      return res.status(400).json({ success: false, message: 'Text is required for translation.' });
-    }
-    const langKey = String(targetLanguage || 'english').toLowerCase().trim();
-    const langNames: Record<string, string> = {
-      english: 'clear standard English',
-      pidgin: 'natural Nigerian Pidgin English',
-      yoruba: 'natural Yoruba with proper diacritics',
-      igbo: 'natural Igbo',
-      hausa: 'natural Hausa',
-      french: 'natural French'
-    };
-    const targetDesc = langNames[langKey] || 'clear English';
+// EFADO Translate, Voice-to-Text, TTS, Smart Replies & Summarize are served via registerNexusAiRoutes(app)
 
-    const ai = getAiClient();
-    if (ai) {
-      try {
-        const prompt = `Translate the following message into ${targetDesc}. Return ONLY the translated text with no quotes or explanation.\n\nMessage: ${cleanText.slice(0, 2000)}`;
-        let translated = '';
-        try {
-          const resp = await ai.models.generateContent({ model: 'gemini-4-hydrogen', contents: prompt });
-          translated = resp.text ? resp.text.trim() : '';
-        } catch {
-          const resp2 = await ai.models.generateContent({ model: 'gemini-2.5-flash', contents: prompt });
-          translated = resp2.text ? resp2.text.trim() : '';
-        }
-        if (translated) {
-          return res.json({ success: true, originalText: cleanText, targetLanguage: langKey, translatedText: translated });
-        }
-      } catch (aiErr: any) {
-        console.warn('[Nexus Translate Fallback]', aiErr?.message);
-      }
-    }
-
-    const prefixMap: Record<string, string> = {
-      english: cleanText,
-      pidgin: `${cleanText} (No wahala, all set!)`,
-      yoruba: `[Yorùbá] ${cleanText}`,
-      igbo: `[Igbo] ${cleanText}`,
-      hausa: `[Hausa] ${cleanText}`,
-      french: `[Français] ${cleanText}`
-    };
-    return res.json({
-      success: true,
-      originalText: cleanText,
-      targetLanguage: langKey,
-      translatedText: prefixMap[langKey] || cleanText
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err?.message || 'Translation failed.' });
-  }
-});
-
-// EFADO Voice-to-Text Transcript
-app.post('/api/nexus/voice-transcribe', async (req, res) => {
-  try {
-    const { audioBase64 = '', mimeType = 'audio/webm', transcriptHint = '' } = req.body || {};
-    const cleanHint = String(transcriptHint || '').trim();
-    const ai = getAiClient();
-    if (ai && audioBase64 && String(audioBase64).length > 32) {
-      try {
-        const base64Body = String(audioBase64).replace(/^data:[^;]+;base64,/, '').slice(0, 4_500_000);
-        const resp = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: [
-            { text: 'Transcribe this EFADO voice note verbatim into plain text. Return only the spoken words.' },
-            { inlineData: { mimeType: String(mimeType || 'audio/webm'), data: base64Body } }
-          ] as any
-        });
-        const txt = resp.text ? resp.text.trim() : '';
-        if (txt) {
-          return res.json({ success: true, transcript: txt });
-        }
-      } catch (err: any) {
-        console.warn('[Voice Transcribe Fallback]', err?.message);
-      }
-    }
-    return res.json({
-      success: true,
-      transcript: cleanHint || 'Voice note recorded on EFADO Connect.'
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, message: err?.message || 'Voice transcription failed.' });
-  }
-});
 
 // EFADO Money in Chat (Atomic P2P Cash / Coin / Airtime transfer with Wallet & Ledger update)
 app.post('/api/nexus/chat-transfer', async (req, res) => {
