@@ -137,23 +137,43 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
     }
   };
 
+  const fetchStudyAssist = async (payload: Record<string, unknown>) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch('/api/nexus/study-assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429 || res.status === 504) {
+        throw new Error('Please try again in a minute.');
+      }
+      return { res, data };
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || /abort|timeout/i.test(String(err?.message || ''))) {
+        throw new Error('Please try again in a minute.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   // Generate Study Materials via server-side Gemini endpoint
   const handleGenerateNotes = async () => {
     setIsGenerating(true);
     setGeneratedNotes('');
 
     try {
-      const res = await fetch('/api/nexus/study-assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'notes',
-          examType,
-          subject: selectedSubject.name,
-          topic: selectedTopic,
-        }),
+      const { res, data } = await fetchStudyAssist({
+        mode: 'notes',
+        examType,
+        subject: selectedSubject.name,
+        topic: selectedTopic,
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success || !data?.text) {
         throw new Error(data?.message || 'Study notes generation unavailable');
       }
@@ -185,17 +205,12 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
     setQuizFinished(false);
 
     try {
-      const res = await fetch('/api/nexus/study-assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'quiz',
-          examType,
-          subject: selectedSubject.name,
-          topic: selectedTopic,
-        }),
+      const { res, data } = await fetchStudyAssist({
+        mode: 'quiz',
+        examType,
+        subject: selectedSubject.name,
+        topic: selectedTopic,
       });
-      const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success && Array.isArray(data?.questions) && data.questions.length > 0) {
         setQuizQuestions(data.questions);
       } else {
@@ -253,30 +268,28 @@ export const AiStudyPlatform: React.FC<AiStudyPlatformProps> = ({ onClose, user 
     setIsGenerating(true);
 
     try {
-      const res = await fetch('/api/nexus/study-assist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'chat',
-          examType,
-          subject: selectedSubject.name,
-          topic: selectedTopic,
-          studentName: user.displayName,
-          message: userMsg,
-        }),
+      const { res, data } = await fetchStudyAssist({
+        mode: 'chat',
+        examType,
+        subject: selectedSubject.name,
+        topic: selectedTopic,
+        studentName: user.displayName,
+        message: userMsg,
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.success || !data?.text) {
         throw new Error(data?.message || 'Tutor chat unavailable');
       }
       setChatMessages(prev => [...prev, { role: 'assistant', text: String(data.text) }]);
-    } catch (error) {
+    } catch (error: any) {
+      const isRetryLater = String(error?.message || '').includes('try again in a minute');
       setTimeout(() => {
-        setChatMessages(prev => [...prev, { 
-          role: 'assistant', 
-          text: `Offline assistance active: Regarding "${userMsg}", standard examination manuals suggest prioritizing consistent practice of past questions. Be sure to check the EFADO CBT simulator modules to test your timing.` 
+        setChatMessages(prev => [...prev, {
+          role: 'assistant',
+          text: isRetryLater
+            ? 'Please try again in a minute. In the meantime, you can continue practicing past questions in the CBT simulator.'
+            : `Offline assistance active: Regarding "${userMsg}", standard examination manuals suggest prioritizing consistent practice of past questions. Be sure to check the EFADO CBT simulator modules to test your timing.`
         }]);
-      }, 1000);
+      }, 400);
     } finally {
       setIsGenerating(false);
     }

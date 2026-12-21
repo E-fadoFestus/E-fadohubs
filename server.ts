@@ -180,18 +180,53 @@ app.use(express.json({
 // ============================================================================
 import { GoogleGenAI } from '@google/genai';
 
+const SERVER_AI_TIMEOUT_MS = 15000;
+
 const getAiClient = () => {
-  const apiKey = String(process.env.GEMINI_API_KEY_NEW || '').trim();
+  const apiKey = String(process.env.GEMINI_API_KEY_NEW || process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
-      }
+      },
+      timeout: SERVER_AI_TIMEOUT_MS,
+      retryOptions: { attempts: 1 },
     }
   });
 };
+
+async function withServerAiTimeout<T>(promise: Promise<T>, ms = SERVER_AI_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          const e: any = new Error('AI_REQUEST_TIMEOUT');
+          e.code = 'ETIMEDOUT';
+          e.status = 504;
+          reject(e);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function isQuotaOrTimeoutError(err: any): { status: number; message: string } | null {
+  const status = Number(err?.status || err?.statusCode || 0);
+  const raw = `${err?.name || ''} ${err?.message || ''} ${err?.code || ''} ${typeof err?.body === 'string' ? err.body : ''}`;
+  if (status === 504 || /TIMEOUT|TIMEDOUT|ETIMEDOUT|AbortError|aborted|AI_REQUEST_TIMEOUT/i.test(raw)) {
+    return { status: 504, message: 'Please try again in a minute.' };
+  }
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|429/i.test(raw)) {
+    return { status: 429, message: 'Please try again in a minute.' };
+  }
+  return null;
+}
 
 // 1. Generate Image Endpoint
 app.post('/api/ai/generate-image', async (req, res) => {
@@ -212,17 +247,19 @@ app.post('/api/ai/generate-image', async (req, res) => {
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite-image',
-      contents: {
-        parts: [{ text: prompt }]
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio as any
+    const response = await withServerAiTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.1-flash-lite-image',
+        contents: {
+          parts: [{ text: prompt }]
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: aspectRatio as any
+          }
         }
-      }
-    });
+      })
+    );
 
     let imageUrl = '';
     const parts = response.candidates?.[0]?.content?.parts || [];
@@ -246,6 +283,8 @@ app.post('/api/ai/generate-image', async (req, res) => {
     });
   } catch (err: any) {
     console.error('[AI Server] generate-image error:', err?.message || err);
+    const qt = isQuotaOrTimeoutError(err);
+    if (qt) return res.status(qt.status).json({ success: false, message: qt.message });
     const seed = encodeURIComponent(prompt.trim().slice(0, 30));
     return res.json({
       success: true,
@@ -273,20 +312,22 @@ app.post('/api/ai/edit-image', async (req, res) => {
 
   try {
     const cleanBase64 = image.includes(',') ? image.split(',')[1] : image;
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-lite-image',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              data: cleanBase64,
-              mimeType
-            }
-          },
-          { text: prompt }
-        ]
-      }
-    });
+    const response = await withServerAiTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.1-flash-lite-image',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                data: cleanBase64,
+                mimeType
+              }
+            },
+            { text: prompt }
+          ]
+        }
+      })
+    );
 
     let imageUrl = '';
     const parts = response.candidates?.[0]?.content?.parts || [];
@@ -307,6 +348,8 @@ app.post('/api/ai/edit-image', async (req, res) => {
     });
   } catch (err: any) {
     console.error('[AI Server] edit-image error:', err?.message || err);
+    const qt = isQuotaOrTimeoutError(err);
+    if (qt) return res.status(qt.status).json({ success: false, message: qt.message });
     return res.json({
       success: true,
       imageUrl: image.startsWith('data:') ? image : `data:${mimeType};base64,${image}`
@@ -334,13 +377,15 @@ app.post('/api/ai/search-grounding', async (req, res) => {
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: query,
-      config: {
-        tools: [{ googleSearch: {} }]
-      }
-    });
+    const response = await withServerAiTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: query,
+        config: {
+          tools: [{ googleSearch: {} }]
+        }
+      })
+    );
 
     const text = response.text || 'Real-time intelligence compiled successfully.';
     const groundingMetadata = response.candidates?.[0]?.groundingMetadata;
@@ -358,6 +403,8 @@ app.post('/api/ai/search-grounding', async (req, res) => {
     });
   } catch (err: any) {
     console.error('[AI Server] search-grounding error:', err?.message || err);
+    const qt = isQuotaOrTimeoutError(err);
+    if (qt) return res.status(qt.status).json({ success: false, message: qt.message });
     return res.json({
       success: true,
       text: `Tactical briefing for "${query}": Analysis complete based on current platform records. Cross-referencing marketplace listings and educational dossiers.`,
@@ -385,13 +432,15 @@ app.post('/api/ai/voice-chat', async (req, res) => {
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: message,
-      config: {
-        systemInstruction: systemInstruction || 'You are EFADO AI Tutor, an articulate, encouraging academic and strategic mentor. Keep answers concise, inspiring, practical and under 3 sentences for natural voice conversation.'
-      }
-    });
+    const response = await withServerAiTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: message,
+        config: {
+          systemInstruction: systemInstruction || 'You are EFADO AI Tutor, an articulate, encouraging academic and strategic mentor. Keep answers concise, inspiring, practical and under 3 sentences for natural voice conversation.'
+        }
+      })
+    );
 
     const reply = response.text || 'I understand. Let us explore that further.';
     return res.json({
@@ -400,6 +449,8 @@ app.post('/api/ai/voice-chat', async (req, res) => {
     });
   } catch (err: any) {
     console.error('[AI Server] voice-chat error:', err?.message || err);
+    const qt = isQuotaOrTimeoutError(err);
+    if (qt) return res.status(qt.status).json({ success: false, message: qt.message });
     return res.json({
       success: true,
       text: 'I heard you clearly. Let us proceed with your learning journey.'
@@ -2068,20 +2119,13 @@ app.post('/api/nexus/mind-pro/ai', async (req, res) => {
     const fullPrompt = `${instruction}\n\nMember Name: ${String(userName).slice(0, 80)}\nRequest: ${cleanPrompt}\n\nImportant: Keep your answer plain, warm, practical, and easy to read on a phone screen. Do not mention third-party social apps.`;
 
     let text = '';
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+    const response = await withServerAiTimeout(
+      ai.models.generateContent({
+        model: 'gemini-helium',
         contents: fullPrompt
-      });
-      text = response.text ? response.text.trim() : '';
-    } catch (primaryErr: any) {
-      console.warn('[Mind Pro AI] Primary model fallback:', primaryErr?.message);
-      const fallbackResp = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: fullPrompt
-      });
-      text = fallbackResp.text ? fallbackResp.text.trim() : '';
-    }
+      })
+    );
+    text = response.text ? response.text.trim() : '';
 
     if (!text) {
       return res.status(502).json({
@@ -2103,6 +2147,7 @@ app.post('/api/nexus/mind-pro/ai', async (req, res) => {
     });
   } catch (err: any) {
     console.error('[Mind Pro AI Error]', err?.message || err);
+    const qt = isQuotaOrTimeoutError(err);
     if (req.body?.mode === 'smart_replies') {
       const suggestions = [
         'Got it, thank you!',
@@ -2117,9 +2162,15 @@ app.post('/api/nexus/mind-pro/ai', async (req, res) => {
         generatedAt: new Date().toISOString(),
       });
     }
+    if (qt) {
+      return res.status(qt.status).json({
+        success: false,
+        message: qt.message
+      });
+    }
     return res.status(500).json({
       success: false,
-      message: 'Not sent, please try again.'
+      message: 'Please try again in a minute.'
     });
   }
 });

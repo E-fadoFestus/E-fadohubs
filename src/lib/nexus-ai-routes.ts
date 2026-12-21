@@ -54,8 +54,10 @@ let cachedTextAiKey = '';
 let cachedAudioAi: GoogleGenAI | null = null;
 let cachedAudioAiKey = '';
 
+const AI_TIMEOUT_MS = 15000;
+
 function getGeminiApiKey(): string {
-  return String(process.env.GEMINI_API_KEY_NEW || '').trim();
+  return String(process.env.GEMINI_API_KEY_NEW || process.env.GEMINI_API_KEY || '').trim();
 }
 
 function getTextAi(): GoogleGenAI | null {
@@ -67,7 +69,7 @@ function getTextAi(): GoogleGenAI | null {
       apiKey,
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
-        timeout: 18000,
+        timeout: AI_TIMEOUT_MS,
         retryOptions: { attempts: 1 },
       },
     });
@@ -85,12 +87,36 @@ function getAudioAi(): GoogleGenAI | null {
       apiVersion: 'v1beta',
       httpOptions: {
         headers: { 'User-Agent': 'aistudio-build' },
-        timeout: 25000,
+        timeout: AI_TIMEOUT_MS,
         retryOptions: { attempts: 1 },
       },
     });
   }
   return cachedAudioAi;
+}
+
+function isTimeoutError(err: any): boolean {
+  const msg = String(err?.name || '') + ' ' + String(err?.message || '') + ' ' + String(err?.code || '');
+  return /TIMEOUT|TIMEDOUT|ETIMEDOUT|AbortError|aborted|AI_REQUEST_TIMEOUT/i.test(msg);
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms = AI_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          const timeoutErr: any = new Error('AI_REQUEST_TIMEOUT');
+          timeoutErr.code = 'ETIMEDOUT';
+          timeoutErr.status = 504;
+          reject(timeoutErr);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function normalizeLanguage(raw: unknown): NexusLanguageCode {
@@ -181,19 +207,20 @@ function setCachedTranslation(lang: NexusLanguageCode, text: string, translated:
 }
 
 const TEXT_INTERACTION_OPTS = {
-  timeout_ms: 18000,
+  timeout_ms: AI_TIMEOUT_MS,
   retries: { strategy: 'none' as const },
 };
 
 const AUDIO_INTERACTION_OPTS = {
-  timeout_ms: 25000,
+  timeout_ms: AI_TIMEOUT_MS,
   retries: { strategy: 'none' as const },
 };
 
 async function runTranslationWithRetry(
   ai: GoogleGenAI,
   text: string,
-  lang: NexusLanguageCode
+  lang: NexusLanguageCode,
+  timeoutMs = AI_TIMEOUT_MS
 ): Promise<string> {
   const targetDesc = NEXUS_LANGUAGE_INSTRUCTIONS[lang];
   const systemInstruction =
@@ -203,37 +230,24 @@ async function runTranslationWithRetry(
 
   const prompt = `Translate this message into ${targetDesc}:\n\n${text}`;
 
-  let lastErr: any = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const interaction = await ai.interactions.create(
-        {
-          model: 'gemini-helium',
-          input: prompt,
-          system_instruction: systemInstruction,
-          generation_config: {
-            thinking_level: 'minimal',
-          },
-          store: false,
+  const interaction = await withTimeout(
+    ai.interactions.create(
+      {
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction: systemInstruction,
+        generation_config: {
+          thinking_level: 'minimal',
         },
-        TEXT_INTERACTION_OPTS
-      );
-      const out = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
-      if (out) return out;
-      throw new Error('Empty translation returned from engine.');
-    } catch (err: any) {
-      lastErr = err;
-      const status = Number(err?.status || err?.statusCode || 0);
-      const raw = `${err?.message || ''} ${typeof err?.body === 'string' ? err.body : ''}`;
-      if (status === 400 || status === 401 || status === 403 || status === 404 || status === 429 || /RESOURCE_EXHAUSTED|API_KEY_INVALID|PERMISSION_DENIED/i.test(raw)) {
-        break;
-      }
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 300));
-      }
-    }
-  }
-  throw lastErr || new Error('Translation engine did not respond.');
+        store: false,
+      },
+      { ...TEXT_INTERACTION_OPTS, timeout_ms: timeoutMs }
+    ),
+    timeoutMs
+  );
+  const out = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
+  if (out) return out;
+  throw new Error('Empty translation returned from engine.');
 }
 
 function extractGeminiErrorMessage(err: any, fallback: string): { status: number; message: string; reason?: string } {
@@ -244,22 +258,26 @@ function extractGeminiErrorMessage(err: any, fallback: string): { status: number
   ].filter(Boolean);
   const raw = parts.join(' ') || String(err || fallback);
   const statusNum = Number(err?.status || err?.statusCode || 0);
+  if (isTimeoutError(err) || statusNum === 504) {
+    return {
+      status: 504,
+      reason: 'TIMEOUT',
+      message: 'Please try again in a minute.',
+    };
+  }
   if (/PERMISSION_DENIED|API_KEY_INVALID|API key not valid|403/i.test(raw) || statusNum === 403) {
     return {
       status: 503,
       reason: 'INVALID_KEY',
-      message: 'Please ensure the GEMINI_API_KEY_NEW secret is valid in Settings > Secrets (and Vercel Environment Variables for live e-fado.com) to enable live AI features.',
+      message: 'AI key needs attention. Please check your Gemini key in Settings > Secrets or Vercel Environment Variables.',
     };
   }
   if (/RESOURCE_EXHAUSTED|quota|429/i.test(raw) || statusNum === 429) {
     const quotaZero = /limit:\s*0\b|free_tier|billing/i.test(raw);
-    const delayMatch = raw.match(/retryDelay"?\s*:\s*"?([0-9.]+s)/i);
     return {
       status: 429,
       reason: quotaZero ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
-      message: quotaZero
-        ? 'The GEMINI_API_KEY_NEW project has reached its Gemini API quota. Please check billing/quota limits in Google AI Studio.'
-        : `AI service is busy right now (rate limit reached${delayMatch ? `, retry in ${delayMatch[1]}` : ''}). Please try again in a few seconds.`,
+      message: 'Please try again in a minute.',
     };
   }
   if (/NOT_FOUND|404/i.test(raw) || statusNum === 404) {
@@ -364,34 +382,13 @@ export function registerNexusAiRoutes(app: express.Express) {
         ? `Transcribe this voice note accurately. Preserve the spoken words clearly; if spoken in ${NEXUS_LANGUAGE_LABELS[requestedLang]} or another language, write the transcript cleanly in ${NEXUS_LANGUAGE_LABELS[requestedLang]} (${NEXUS_LANGUAGE_INSTRUCTIONS[requestedLang]}). Return ONLY the transcript text with no quotes or preamble.`
         : 'Transcribe this voice note verbatim into plain text (it may be in English, Nigerian Pidgin, Yoruba, Igbo, Hausa, French, Spanish, Arabic, or Portuguese). Return ONLY the spoken words with no quotes or explanation.';
 
+      const startedAt = Date.now();
       let transcript = '';
       try {
-        const interaction = await audioAi.interactions.create(
-          {
-            model: 'gemini-3.5-transcribe',
-            input: [
-              {
-                type: 'audio',
-                data: base64Body,
-                mime_type: resolvedMime,
-              },
-              {
-                type: 'text',
-                text: transcribePrompt,
-              },
-            ],
-            store: false,
-          },
-          AUDIO_INTERACTION_OPTS
-        );
-        transcript = String(interaction.output_text || '').trim();
-      } catch (primaryErr: any) {
-        const primaryStatus = Number(primaryErr?.status || primaryErr?.statusCode || 0);
-        // Retry with gemini-helium audio multimodal only if transcribe model errors (not on 429/403 quota/key errors)
-        if (textAi && primaryStatus !== 429 && primaryStatus !== 403 && primaryStatus !== 401) {
-          const fallbackInteraction = await textAi.interactions.create(
+        const interaction = await withTimeout(
+          audioAi.interactions.create(
             {
-              model: 'gemini-helium',
+              model: 'gemini-3.5-transcribe',
               input: [
                 {
                   type: 'audio',
@@ -403,10 +400,39 @@ export function registerNexusAiRoutes(app: express.Express) {
                   text: transcribePrompt,
                 },
               ],
-              generation_config: { thinking_level: 'minimal' },
               store: false,
             },
             AUDIO_INTERACTION_OPTS
+          ),
+          AI_TIMEOUT_MS
+        );
+        transcript = String(interaction.output_text || '').trim();
+      } catch (primaryErr: any) {
+        const primaryStatus = Number(primaryErr?.status || primaryErr?.statusCode || 0);
+        const remainingMs = AI_TIMEOUT_MS - (Date.now() - startedAt);
+        // Retry with gemini-helium audio multimodal only if transcribe model errors fast (not on timeout/429/403/401)
+        if (textAi && !isTimeoutError(primaryErr) && remainingMs > 4000 && primaryStatus !== 429 && primaryStatus !== 403 && primaryStatus !== 401) {
+          const fallbackInteraction = await withTimeout(
+            textAi.interactions.create(
+              {
+                model: 'gemini-helium',
+                input: [
+                  {
+                    type: 'audio',
+                    data: base64Body,
+                    mime_type: resolvedMime,
+                  },
+                  {
+                    type: 'text',
+                    text: transcribePrompt,
+                  },
+                ],
+                generation_config: { thinking_level: 'minimal' },
+                store: false,
+              },
+              { ...AUDIO_INTERACTION_OPTS, timeout_ms: remainingMs }
+            ),
+            remainingMs
           );
           transcript = String(fallbackInteraction.output_text || '').trim();
         } else {
@@ -421,13 +447,14 @@ export function registerNexusAiRoutes(app: express.Express) {
         });
       }
 
-      // If caller asked for a specific target language, ensure accurate translation into that language
+      // If caller asked for a specific target language, ensure accurate translation into that language within remaining budget
       let finalTranscript = transcript.replace(/^["'“”]|["'“”]$/g, '').trim();
-      if (requestedLang && textAi && req.body?.forceTranslate === true) {
+      const remainingForTranslate = AI_TIMEOUT_MS - (Date.now() - startedAt);
+      if (requestedLang && textAi && req.body?.forceTranslate === true && remainingForTranslate > 3000) {
         try {
-          finalTranscript = await runTranslationWithRetry(textAi, finalTranscript, requestedLang);
+          finalTranscript = await runTranslationWithRetry(textAi, finalTranscript, requestedLang, remainingForTranslate);
         } catch {
-          // Keep verbatim transcript if secondary translation fails
+          // Keep verbatim transcript if secondary translation fails or times out
         }
       }
 
@@ -466,33 +493,36 @@ export function registerNexusAiRoutes(app: express.Express) {
         });
       }
 
-      const interaction = await audioAi.interactions.create(
-        {
-          model: 'gemini-3.8-flash-lite-tts',
-          input: [
-            {
-              type: 'text',
-              text: cleanText,
-              annotations: [
+      const interaction = await withTimeout(
+        audioAi.interactions.create(
+          {
+            model: 'gemini-3.8-flash-lite-tts',
+            input: [
+              {
+                type: 'text',
+                text: cleanText,
+                annotations: [
+                  {
+                    type: 'speech_metadata',
+                    style: 'Clear, warm, natural conversational voice',
+                  },
+                ],
+              },
+            ],
+            response_format: { type: 'audio' },
+            generation_config: {
+              speech_config: [
                 {
-                  type: 'speech_metadata',
-                  style: 'Clear, warm, natural conversational voice',
+                  language: NEXUS_BCP47_MAP[lang] || 'en-US',
+                  voice: safeVoice,
                 },
               ],
             },
-          ],
-          response_format: { type: 'audio' },
-          generation_config: {
-            speech_config: [
-              {
-                language: NEXUS_BCP47_MAP[lang] || 'en-US',
-                voice: safeVoice,
-              },
-            ],
+            store: false,
           },
-          store: false,
-        },
-        AUDIO_INTERACTION_OPTS
+          AUDIO_INTERACTION_OPTS
+        ),
+        AI_TIMEOUT_MS
       );
 
       const audio = interaction.output_audio;
@@ -533,29 +563,32 @@ export function registerNexusAiRoutes(app: express.Express) {
         return res.status(503).json({ success: false, message: 'AI Smart Reply is not configured yet.' });
       }
 
-      const interaction = await ai.interactions.create(
-        {
-          model: 'gemini-helium',
-          input: `Last message received by ${userName}: "${lastMessage}"\nGenerate exactly 3 short, natural, helpful chat reply suggestions (max 12 words each) in ${NEXUS_LANGUAGE_INSTRUCTIONS[lang]}.`,
-          system_instruction: 'Return JSON with a "suggestions" array containing exactly 3 short reply strings.',
-          generation_config: { thinking_level: 'minimal' },
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                suggestions: {
-                  type: 'array',
-                  items: { type: 'string' },
+      const interaction = await withTimeout(
+        ai.interactions.create(
+          {
+            model: 'gemini-helium',
+            input: `Last message received by ${userName}: "${lastMessage}"\nGenerate exactly 3 short, natural, helpful chat reply suggestions (max 12 words each) in ${NEXUS_LANGUAGE_INSTRUCTIONS[lang]}.`,
+            system_instruction: 'Return JSON with a "suggestions" array containing exactly 3 short reply strings.',
+            generation_config: { thinking_level: 'minimal' },
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  suggestions: {
+                    type: 'array',
+                    items: { type: 'string' },
+                  },
                 },
+                required: ['suggestions'],
               },
-              required: ['suggestions'],
             },
+            store: false,
           },
-          store: false,
-        },
-        TEXT_INTERACTION_OPTS
+          TEXT_INTERACTION_OPTS
+        ),
+        AI_TIMEOUT_MS
       );
 
       const parsed = JSON.parse(interaction.output_text?.trim() || '{"suggestions":[]}');
@@ -597,15 +630,18 @@ export function registerNexusAiRoutes(app: express.Express) {
         return res.status(503).json({ success: false, message: 'AI Chat Summary is not configured yet.' });
       }
 
-      const interaction = await ai.interactions.create(
-        {
-          model: 'gemini-helium',
-          input: `Summarize this EFADO Connect chat ("${roomName}") concisely in ${NEXUS_LANGUAGE_INSTRUCTIONS[lang]}.\nFormat as:\n• 3-5 brief bullet points of key info/decisions\n• Next step / action item (if any)\n\nMessages:\n${lines.join('\n')}`,
-          system_instruction: 'Be crisp, accurate, friendly, and easy to scan on a mobile screen. Preserve exact dates, times, prices, and EFADO codes.',
-          generation_config: { thinking_level: 'low' },
-          store: false,
-        },
-        TEXT_INTERACTION_OPTS
+      const interaction = await withTimeout(
+        ai.interactions.create(
+          {
+            model: 'gemini-helium',
+            input: `Summarize this EFADO Connect chat ("${roomName}") concisely in ${NEXUS_LANGUAGE_INSTRUCTIONS[lang]}.\nFormat as:\n• 3-5 brief bullet points of key info/decisions\n• Next step / action item (if any)\n\nMessages:\n${lines.join('\n')}`,
+            system_instruction: 'Be crisp, accurate, friendly, and easy to scan on a mobile screen. Preserve exact dates, times, prices, and EFADO codes.',
+            generation_config: { thinking_level: 'low' },
+            store: false,
+          },
+          TEXT_INTERACTION_OPTS
+        ),
+        AI_TIMEOUT_MS
       );
 
       const summary = String(interaction.output_text || '').trim();
@@ -640,20 +676,23 @@ export function registerNexusAiRoutes(app: express.Express) {
       if (!ai) {
         return res.status(503).json({
           success: false,
-          message: 'GEMINI_API_KEY_NEW is not configured on this server yet.',
+          message: 'AI study service is not configured yet on this server.',
         });
       }
 
       if (mode === 'notes') {
         const prompt = `You are a world-class academic tutor preparing Nigerian candidates for ${examType} in ${subject}. Generate structured, detailed, high-yield study notes on "${topic || subject}". Include key formulas/rules, definitions, common examination traps, and 2 quick shortcut tricks. Use bullet points and clean headers.`;
-        const interaction = await ai.interactions.create(
-          {
-            model: 'gemini-helium',
-            input: prompt,
-            generation_config: { thinking_level: 'low' },
-            store: false,
-          },
-          TEXT_INTERACTION_OPTS
+        const interaction = await withTimeout(
+          ai.interactions.create(
+            {
+              model: 'gemini-helium',
+              input: prompt,
+              generation_config: { thinking_level: 'low' },
+              store: false,
+            },
+            TEXT_INTERACTION_OPTS
+          ),
+          AI_TIMEOUT_MS
         );
         const text = String(interaction.output_text || '').trim();
         if (!text) return res.status(502).json({ success: false, message: 'Could not generate study notes.' });
@@ -662,38 +701,41 @@ export function registerNexusAiRoutes(app: express.Express) {
 
       if (mode === 'quiz') {
         const prompt = `Generate 3 tactical, syllabus-compliant multiple-choice questions for ${examType} in "${subject}" on "${topic || subject}".`;
-        const interaction = await ai.interactions.create(
-          {
-            model: 'gemini-helium',
-            input: prompt,
-            system_instruction: 'Return JSON with a "questions" array of exactly 3 objects containing "question", "options" (4 strings), "answerIndex" (0-3), and "explanation".',
-            generation_config: { thinking_level: 'low' },
-            response_format: {
-              type: 'text',
-              mime_type: 'application/json',
-              schema: {
-                type: 'object',
-                properties: {
-                  questions: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: {
-                        question: { type: 'string' },
-                        options: { type: 'array', items: { type: 'string' } },
-                        answerIndex: { type: 'integer' },
-                        explanation: { type: 'string' },
+        const interaction = await withTimeout(
+          ai.interactions.create(
+            {
+              model: 'gemini-helium',
+              input: prompt,
+              system_instruction: 'Return JSON with a "questions" array of exactly 3 objects containing "question", "options" (4 strings), "answerIndex" (0-3), and "explanation".',
+              generation_config: { thinking_level: 'low' },
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: {
+                  type: 'object',
+                  properties: {
+                    questions: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          question: { type: 'string' },
+                          options: { type: 'array', items: { type: 'string' } },
+                          answerIndex: { type: 'integer' },
+                          explanation: { type: 'string' },
+                        },
+                        required: ['question', 'options', 'answerIndex', 'explanation'],
                       },
-                      required: ['question', 'options', 'answerIndex', 'explanation'],
                     },
                   },
+                  required: ['questions'],
                 },
-                required: ['questions'],
               },
+              store: false,
             },
-            store: false,
-          },
-          TEXT_INTERACTION_OPTS
+            TEXT_INTERACTION_OPTS
+          ),
+          AI_TIMEOUT_MS
         );
         const parsed = JSON.parse(interaction.output_text?.trim() || '{"questions":[]}');
         const questions = Array.isArray(parsed?.questions) ? parsed.questions.slice(0, 3) : [];
@@ -704,14 +746,17 @@ export function registerNexusAiRoutes(app: express.Express) {
       if (!message) {
         return res.status(400).json({ success: false, message: 'Question is required.' });
       }
-      const interaction = await ai.interactions.create(
-        {
-          model: 'gemini-helium',
-          input: `You are a helpful AI Academic Advisor for Nigerian entrance exams (JAMB, WAEC, NECO, POST-UTME). Student: ${studentName}. Question: "${message}". Provide an encouraging, clear, syllabus-focused answer under 150 words.`,
-          generation_config: { thinking_level: 'minimal' },
-          store: false,
-        },
-        TEXT_INTERACTION_OPTS
+      const interaction = await withTimeout(
+        ai.interactions.create(
+          {
+            model: 'gemini-helium',
+            input: `You are a helpful AI Academic Advisor for Nigerian entrance exams (JAMB, WAEC, NECO, POST-UTME). Student: ${studentName}. Question: "${message}". Provide an encouraging, clear, syllabus-focused answer under 150 words.`,
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+          },
+          TEXT_INTERACTION_OPTS
+        ),
+        AI_TIMEOUT_MS
       );
       const text = String(interaction.output_text || '').trim();
       if (!text) return res.status(502).json({ success: false, message: 'Could not generate response.' });

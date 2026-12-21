@@ -1,4 +1,12 @@
 {
+  "functions": {
+    "api/ecosystem-router.ts": {
+      "maxDuration": 30
+    },
+    "api/seminar-manager-router.ts": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     {
       "source": "/api/paystack/withdraw/status",

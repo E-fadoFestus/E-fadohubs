@@ -127,6 +127,23 @@ export function checkRateLimit(): { allowed: boolean; usage: DailyUsage; message
   return { allowed: true, usage };
 }
 
+async function fetchWithAiTimeout(url: string, init: RequestInit, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || /abort|timeout/i.test(String(err?.message || ''))) {
+      throw new Error('Please try again in a minute.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Generate an image using Gemini server-side models.
  */
@@ -144,7 +161,7 @@ export async function generateImage(
   }
 
   try {
-    const res = await fetch(getBackendUrl('/api/ai/generate-image'), {
+    const { res, data } = await fetchWithAiTimeout(getBackendUrl('/api/ai/generate-image'), {
       method: 'POST',
       mode: 'cors',
       headers: {
@@ -157,7 +174,13 @@ export async function generateImage(
       })
     });
 
-    const data = await res.json();
+    if (res.status === 429 || res.status === 504) {
+      return {
+        success: false,
+        error: 'Please try again in a minute.',
+        usage: getDailyUsage()
+      };
+    }
     if (!res.ok || !data.success) {
       return {
         success: false,
@@ -176,7 +199,9 @@ export async function generateImage(
     console.error('[AI Core Service] generateImage error:', err);
     return {
       success: false,
-      error: 'Network connection to AI engine temporarily unavailable. Other hub features remain active.',
+      error: err?.message === 'Please try again in a minute.'
+        ? 'Please try again in a minute.'
+        : 'Network connection to AI engine temporarily unavailable. Other hub features remain active.',
       usage: getDailyUsage()
     };
   }
@@ -202,7 +227,7 @@ export async function editImage(
   try {
     const cleanBase64 = base64Image.includes(',') ? base64Image.split(',')[1] : base64Image;
 
-    const res = await fetch(getBackendUrl('/api/ai/edit-image'), {
+    const { res, data } = await fetchWithAiTimeout(getBackendUrl('/api/ai/edit-image'), {
       method: 'POST',
       mode: 'cors',
       headers: {
@@ -216,7 +241,13 @@ export async function editImage(
       })
     });
 
-    const data = await res.json();
+    if (res.status === 429 || res.status === 504) {
+      return {
+        success: false,
+        error: 'Please try again in a minute.',
+        usage: getDailyUsage()
+      };
+    }
     if (!res.ok || !data.success) {
       return {
         success: false,
@@ -235,7 +266,9 @@ export async function editImage(
     console.error('[AI Core Service] editImage error:', err);
     return {
       success: false,
-      error: 'Image editing engine temporarily unavailable.',
+      error: err?.message === 'Please try again in a minute.'
+        ? 'Please try again in a minute.'
+        : 'Image editing engine temporarily unavailable.',
       usage: getDailyUsage()
     };
   }
@@ -259,7 +292,7 @@ export async function searchWithGrounding(query: string): Promise<SearchGroundin
   }
 
   try {
-    const res = await fetch(getBackendUrl('/api/ai/search-grounding'), {
+    const { res, data } = await fetchWithAiTimeout(getBackendUrl('/api/ai/search-grounding'), {
       method: 'POST',
       mode: 'cors',
       headers: {
@@ -269,7 +302,13 @@ export async function searchWithGrounding(query: string): Promise<SearchGroundin
       body: JSON.stringify({ query: query.trim() })
     });
 
-    const data = await res.json();
+    if (res.status === 429 || res.status === 504) {
+      return {
+        success: false,
+        error: 'Please try again in a minute.',
+        usage: getDailyUsage()
+      };
+    }
     if (!res.ok || !data.success) {
       return {
         success: false,
@@ -290,7 +329,9 @@ export async function searchWithGrounding(query: string): Promise<SearchGroundin
     console.error('[AI Core Service] searchWithGrounding error:', err);
     return {
       success: false,
-      error: 'Google Grounding service temporarily unavailable. Standard search remains active.',
+      error: err?.message === 'Please try again in a minute.'
+        ? 'Please try again in a minute.'
+        : 'Google Grounding service temporarily unavailable. Standard search remains active.',
       usage: getDailyUsage()
     };
   }
@@ -348,7 +389,7 @@ export function startVoiceChat(options?: {
 
   const sendMessage = async (text: string): Promise<{ reply: string; audioBase64?: string }> => {
     try {
-      const res = await fetch(getBackendUrl('/api/ai/voice-chat'), {
+      const { res, data } = await fetchWithAiTimeout(getBackendUrl('/api/ai/voice-chat'), {
         method: 'POST',
         mode: 'cors',
         headers: {
@@ -361,7 +402,11 @@ export function startVoiceChat(options?: {
         })
       });
 
-      const data = await res.json();
+      if (res.status === 429 || res.status === 504) {
+        const busyMsg = 'Please try again in a minute.';
+        speak(busyMsg);
+        return { reply: busyMsg };
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Voice tutor response unavailable');
       }
@@ -370,7 +415,9 @@ export function startVoiceChat(options?: {
       speak(reply);
       return { reply, audioBase64: data.audioBase64 };
     } catch (err: any) {
-      const fallback = 'I heard you, but my network bridge is currently reconnecting. Please ask again in a moment.';
+      const fallback = err?.message === 'Please try again in a minute.'
+        ? 'Please try again in a minute.'
+        : 'I heard you, but my network bridge is currently reconnecting. Please ask again in a moment.';
       speak(fallback);
       return { reply: fallback };
     }
@@ -423,7 +470,7 @@ export async function animateImageToVideo(
 export async function generateReelCaption(concept: string, userName: string = 'Creator'): Promise<string> {
   const cleanConcept = concept.trim() || 'Manifesting greatness';
   try {
-    const res = await fetch(getBackendUrl('/api/ai/voice-chat'), {
+    const { res, data } = await fetchWithAiTimeout(getBackendUrl('/api/ai/voice-chat'), {
       method: 'POST',
       mode: 'cors',
       headers: {
@@ -435,9 +482,8 @@ export async function generateReelCaption(concept: string, userName: string = 'C
         systemInstruction: 'You are EFADO AI Social Copywriter. Create catchy, authentic, viral social captions with 2-3 hashtags and emojis. Return only the caption text.'
       })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.text) return data.text.trim();
+    if (res.ok && data.text) {
+      return data.text.trim();
     }
   } catch (err) {
     console.warn('[AI Core Service] generateReelCaption fallback engaged:', err);

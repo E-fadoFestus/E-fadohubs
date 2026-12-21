@@ -845,7 +845,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     }
   };
 
-  // Auto-Translate incoming messages whenever user chooses an Auto-Translate language
+  // Auto-Translate incoming messages sequentially (stops on 429/timeout to avoid burst limits)
   useEffect(() => {
     if (autoTranslateLang === 'off') return;
     const incoming = visibleMessages
@@ -858,14 +858,47 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         const key = `${m.id}::${autoTranslateLang}`;
         return !autoTranslatedKeysRef.current.has(key) && msgTranslations[m.id]?.lang !== autoTranslateLang;
       })
-      .slice(-8);
+      .slice(-5);
 
     if (incoming.length === 0) return;
-    for (const m of incoming) {
-      const key = `${m.id}::${autoTranslateLang}`;
-      autoTranslatedKeysRef.current.add(key);
-      void translateMessageNow(m.id, String(m.content || ''), autoTranslateLang);
-    }
+    let cancelled = false;
+    (async () => {
+      for (const m of incoming) {
+        if (cancelled) break;
+        const key = `${m.id}::${autoTranslateLang}`;
+        autoTranslatedKeysRef.current.add(key);
+        const clean = String(m.content || '').trim();
+        setTranslatingIds((p) => ({ ...p, [m.id]: true }));
+        setMsgTranslateErrors((p) => {
+          const next = { ...p };
+          delete next[m.id];
+          return next;
+        });
+        try {
+          const translated = await efadoNexusApi.extra.translateText(clean, autoTranslateLang);
+          if (!cancelled) {
+            setMsgTranslations((p) => ({
+              ...p,
+              [m.id]: { text: translated, lang: autoTranslateLang, label: TRANSLATE_LABEL_MAP[autoTranslateLang] },
+            }));
+          }
+        } catch (err: any) {
+          const errMsg = err?.message || 'Please try again in a minute.';
+          if (!cancelled) {
+            setMsgTranslateErrors((p) => ({ ...p, [m.id]: errMsg }));
+            setFeedback(errMsg);
+          }
+          if (/try again in a minute|not configured/i.test(errMsg)) break;
+        } finally {
+          if (!cancelled) {
+            setTranslatingIds((p) => ({ ...p, [m.id]: false }));
+          }
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [autoTranslateLang, visibleMessages, user.uid]);
 
   const handleToggleTtsListen = async (msgId: string, text: string, lang?: NexusLanguageCode) => {

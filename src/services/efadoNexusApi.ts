@@ -43,6 +43,23 @@ import {
   fileToSafeDataUrl,
 } from '../components/nexus/nexusTypes';
 
+async function fetchAiWithTimeout(url: string, init: RequestInit, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    const json = await res.json().catch(() => ({}));
+    return { res, json };
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || /abort|timeout/i.test(String(err?.message || ''))) {
+      throw new Error('Please try again in a minute.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const actionLocks = new Set<string>();
 
 function requireActiveUser(user: UserProfile | null | undefined): UserProfile {
@@ -1683,7 +1700,7 @@ export const efadoNexusApi = {
     }) {
       const clean = input.prompt.trim();
       if (clean.length < 2) throw new Error('Please write your question or topic first.');
-      const res = await fetch(getBackendUrl('/api/nexus/mind-pro/ai'), {
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/mind-pro/ai'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1693,9 +1710,11 @@ export const efadoNexusApi = {
           faculty: input.faculty,
         }),
       });
-      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 || res.status === 504) {
+        throw new Error(json?.message || 'Please try again in a minute.');
+      }
       if (!res.ok || !json?.success || !json?.reply) {
-        throw new Error(json?.message || 'Not sent, please try again.');
+        throw new Error(json?.message || 'Please try again in a minute.');
       }
       return String(json.reply);
     },
@@ -1706,7 +1725,7 @@ export const efadoNexusApi = {
       targetLanguage: NexusLanguageCode = 'english'
     ): Promise<string[]> {
       try {
-        const res = await fetch(getBackendUrl('/api/nexus/smart-replies'), {
+        const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/smart-replies'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1715,13 +1734,15 @@ export const efadoNexusApi = {
             targetLanguage,
           }),
         });
-        const json = await res.json().catch(() => ({}));
         if (res.ok && json?.success && Array.isArray(json?.suggestions) && json.suggestions.length > 0) {
           return json.suggestions.slice(0, 3);
         }
+        if (res.status === 429 || res.status === 504) {
+          return ['Got it, thank you!', 'Okay, I will check and reply shortly.', 'Sounds great, let us proceed!'];
+        }
       } catch {}
       try {
-        const res2 = await fetch(getBackendUrl('/api/nexus/mind-pro/ai'), {
+        const { json: json2 } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/mind-pro/ai'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1730,7 +1751,6 @@ export const efadoNexusApi = {
             userName: userName || 'Member',
           }),
         });
-        const json2 = await res2.json().catch(() => ({}));
         if (Array.isArray(json2?.suggestions) && json2.suggestions.length > 0) {
           return json2.suggestions.slice(0, 3);
         }
@@ -1892,12 +1912,14 @@ export const efadoNexusApi = {
 
   extra: {
     async translateText(text: string, targetLanguage: NexusLanguageCode): Promise<string> {
-      const res = await fetch(getBackendUrl('/api/nexus/translate'), {
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/translate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, targetLanguage }),
       });
-      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 || res.status === 504) {
+        throw new Error('Please try again in a minute.');
+      }
       if (!res.ok || !json?.success || !json?.translatedText) {
         throw new Error(json?.message || 'Translation failed. Please try again.');
       }
@@ -1925,12 +1947,14 @@ export const efadoNexusApi = {
               mimeType,
               transcriptHint,
             };
-      const res = await fetch(getBackendUrl('/api/nexus/voice-transcribe'), {
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/voice-transcribe'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 || res.status === 504) {
+        throw new Error('Please try again in a minute.');
+      }
       if (!res.ok || !json?.success || !json?.transcript) {
         throw new Error(json?.message || 'Could not convert voice note to text. Please try again.');
       }
@@ -1942,12 +1966,14 @@ export const efadoNexusApi = {
       language: NexusLanguageCode = 'english',
       voice = 'Kore'
     ): Promise<string> {
-      const res = await fetch(getBackendUrl('/api/nexus/tts'), {
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, language, voice }),
       });
-      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 || res.status === 504) {
+        throw new Error('Please try again in a minute.');
+      }
       if (!res.ok || !json?.success || !json?.audioBase64) {
         throw new Error(json?.message || 'Text-to-voice is unavailable right now.');
       }
@@ -1959,12 +1985,14 @@ export const efadoNexusApi = {
       roomName: string,
       targetLanguage: NexusLanguageCode = 'english'
     ): Promise<string> {
-      const res = await fetch(getBackendUrl('/api/nexus/summarize-chat'), {
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/summarize-chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages, roomName, targetLanguage }),
       });
-      const json = await res.json().catch(() => ({}));
+      if (res.status === 429 || res.status === 504) {
+        throw new Error('Please try again in a minute.');
+      }
       if (!res.ok || !json?.success || !json?.summary) {
         throw new Error(json?.message || 'Could not summarize this chat right now.');
       }
