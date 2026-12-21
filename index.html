@@ -54,14 +54,16 @@
             title = 'Job CBT - EFADO Super App';
             shortTitle = 'Job CBT';
             icon = '/efado_jamb_cbt_192.png';
-          } else if (ih === 'nexus-hub' || app === 'nexus-hub' || p === '/hub/nexus-hub') {
+          } else if (ih === 'nexus-hub' || app === 'nexus-hub' || p === '/hub/nexus-hub' || p.indexOf('/hub/nexus-hub/') === 0) {
             m = '/manifests/nexus-hub.json';
-            title = 'Nexus Hub - EFADO Super App';
+            title = 'EFADO Nexus Hub';
             shortTitle = 'Nexus Hub';
-          } else if (ih === 'game-arena' || app === 'game-arena' || p === '/hub/arena') {
+            icon = '/efado_nexus_hub_180.png';
+          } else if (ih === 'game-arena' || app === 'game-arena' || p === '/hub/arena' || p.indexOf('/hub/arena/') === 0) {
             m = '/manifests/game-arena.json';
-            title = 'Game Arena - EFADO Super App';
-            shortTitle = 'Game Arena';
+            title = 'EFADO Game Hub';
+            shortTitle = 'Game Hub';
+            icon = '/efado_game_hub_180.png';
           }
           var linkEl = document.getElementById('efado-manifest-link');
           if (linkEl && m !== '/manifest.json') linkEl.setAttribute('href', m);
@@ -71,6 +73,13 @@
             if (metaTitle) metaTitle.setAttribute('content', shortTitle);
             var appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
             if (appleIcon) appleIcon.setAttribute('href', icon);
+            if (m === '/manifests/nexus-hub.json' || m === '/manifests/game-arena.json') {
+              var favIcon = document.querySelector('link[rel="icon"]');
+              var shortIcon = m === '/manifests/nexus-hub.json' ? '/efado_nexus_hub_192.png' : '/efado_game_hub_192.png';
+              if (favIcon) favIcon.setAttribute('href', shortIcon);
+              var scIcon = document.querySelector('link[rel="shortcut icon"]');
+              if (scIcon) scIcon.setAttribute('href', shortIcon);
+            }
           }
           if (sp.get('openInstall')) {
             sp.delete('openInstall');

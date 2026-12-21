@@ -23,6 +23,8 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { db, doc, onSnapshot } from '../../firebase';
+import { UserProfile } from '../../types';
 import { efadoNexusApi, type NexusLanguageCode } from '../../services/efadoNexusApi';
 import { getAvatarGradient, getInitials } from './nexusChatTheme';
 import { buildCssFilterString, type BeautySettings } from './efadoBeautyEngine';
@@ -47,20 +49,36 @@ export interface BusinessAutoReplySettings {
  * =========================== */
 export const VoiceRoomModal: React.FC<{
   open: boolean;
+  roomId?: string;
   roomName: string;
   userName: string;
+  user?: UserProfile | null;
   onClose: () => void;
   onFeedback: (msg: string) => void;
-}> = ({ open, roomName, userName, onClose, onFeedback }) => {
+}> = ({ open, roomId, roomName, userName, user, onClose, onFeedback }) => {
   const [joined, setJoined] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(true);
   const [handRaised, setHandRaised] = useState(false);
+  const [activeLiveId, setActiveLiveId] = useState<string | null>(null);
+  const [liveDoc, setLiveDoc] = useState<any>(null);
   const [roomTitle, setRoomTitle] = useState(`${roomName} Live Audio`);
   const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     setRoomTitle(`${roomName} Live Audio`);
   }, [roomName]);
+
+  useEffect(() => {
+    if (!activeLiveId) {
+      setLiveDoc(null);
+      return;
+    }
+    const unsub = onSnapshot(doc(db, 'lives', activeLiveId), (snap) => {
+      setLiveDoc(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+    });
+    return () => unsub();
+  }, [activeLiveId]);
 
   useEffect(() => {
     return () => {
@@ -71,26 +89,53 @@ export const VoiceRoomModal: React.FC<{
 
   if (!open) return null;
 
+  const raisedUsers: string[] = Array.isArray(liveDoc?.handRaisedUsers) ? liveDoc.handRaisedUsers : [];
+  const listenerCount = Number(liveDoc?.viewerCount || (joined ? 1 : 0));
+
   const handleJoinToggle = async () => {
+    if (busy) return;
     if (joined) {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-      setJoined(false);
-      setMuted(true);
-      setHandRaised(false);
+      setBusy(true);
+      try {
+        if (activeLiveId && user && liveDoc?.hostId === user.uid) {
+          await efadoNexusApi.live.endLive(user, activeLiveId).catch(() => {});
+        }
+      } finally {
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        setActiveLiveId(null);
+        setJoined(false);
+        setMuted(true);
+        setHandRaised(false);
+        setBusy(false);
+      }
       return;
     }
+    setBusy(true);
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      s.getAudioTracks().forEach((t) => (t.enabled = false));
-      streamRef.current = s;
+      let liveId: string | null = null;
+      if (user?.uid && user.uid !== 'guest-preview') {
+        liveId = await efadoNexusApi.live.startLive(user, {
+          hub: 'assembly',
+          mode: 'AUDIO_PODCAST',
+          title: roomTitle.trim() || `${roomName} Live Audio`,
+        });
+        setActiveLiveId(liveId);
+      }
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        s.getAudioTracks().forEach((t) => (t.enabled = false));
+        streamRef.current = s;
+        onFeedback(liveId ? 'Live Voice Room started! You are muted — tap Unmute to speak.' : 'Joined local preview (sign in to broadcast live).');
+      } catch {
+        onFeedback('Joined as listener. Allow microphone permission to speak.');
+      }
       setJoined(true);
       setMuted(true);
-      onFeedback('Joined Live Audio Room (muted). Raise hand or unmute to speak.');
-    } catch {
-      setJoined(true);
-      setMuted(true);
-      onFeedback('Joined as listener. Allow microphone permission to speak.');
+    } catch (err: any) {
+      onFeedback(err?.message || 'Could not start Live Voice Room right now.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -100,6 +145,15 @@ export const VoiceRoomModal: React.FC<{
     streamRef.current?.getAudioTracks().forEach((t) => {
       t.enabled = !next;
     });
+  };
+
+  const handleRaiseHand = async () => {
+    const next = !handRaised;
+    setHandRaised(next);
+    if (activeLiveId && user?.uid && user.uid !== 'guest-preview') {
+      await efadoNexusApi.live.raiseHand(user, activeLiveId, next).catch(() => {});
+    }
+    onFeedback(next ? 'You raised your hand to speak.' : 'Hand lowered.');
   };
 
   return (
@@ -126,9 +180,9 @@ export const VoiceRoomModal: React.FC<{
         {/* Speakers Stage */}
         <div className="grid grid-cols-3 gap-3 py-2">
           {[
-            { name: 'Host / Admin', role: 'Host', active: true },
+            { name: liveDoc?.hostName || userName || 'Host', role: activeLiveId ? 'Live Host' : 'Host', active: joined },
             { name: userName || 'You', role: handRaised ? 'Hand Raised' : muted ? 'Listener' : 'Speaking', active: joined && !muted },
-            { name: 'Open Mic Seat', role: 'Tap Raise Hand', active: false },
+            { name: raisedUsers[0] || 'Open Mic Seat', role: raisedUsers[0] ? 'Hand Raised' : 'Tap Raise Hand', active: Boolean(raisedUsers[0]) },
           ].map((sp, i) => (
             <div key={i} className="flex flex-col items-center text-center gap-1.5">
               <div
@@ -147,20 +201,21 @@ export const VoiceRoomModal: React.FC<{
         <div className="flex items-center justify-between text-xs text-slate-300 bg-white/5 rounded-xl px-3 py-2">
           <span className="inline-flex items-center gap-1.5">
             <Users className="w-4 h-4 text-emerald-400" />
-            {joined ? '1 active listener in this session' : 'Ready to host or listen'}
+            {joined ? `${listenerCount} active listener${listenerCount === 1 ? '' : 's'} (live)` : 'Ready to host or listen'}
           </span>
-          <span className="text-amber-300 font-semibold">Max 1,000</span>
+          <span className="text-amber-300 font-semibold">{activeLiveId ? 'LIVE' : 'Max 1,000'}</span>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={() => void handleJoinToggle()}
-            className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold cursor-pointer ${
+            className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 ${
               joined ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-[#1E7A46] hover:bg-[#176137] text-white'
             }`}
           >
-            {joined ? 'Leave Room' : 'Start / Join Voice Room'}
+            {busy ? 'Connecting...' : joined ? 'End / Leave Room' : 'Start / Join Voice Room'}
           </button>
           {joined && (
             <>
@@ -174,11 +229,7 @@ export const VoiceRoomModal: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const next = !handRaised;
-                  setHandRaised(next);
-                  onFeedback(next ? 'You raised your hand to speak.' : 'Hand lowered.');
-                }}
+                onClick={() => void handleRaiseHand()}
                 className={`py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
                   handRaised ? 'bg-amber-400 text-[#0A1D4E]' : 'bg-white/15 text-white hover:bg-white/25'
                 }`}

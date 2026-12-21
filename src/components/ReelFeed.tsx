@@ -24,6 +24,7 @@ import {
 import { collection, query, limit, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { recordQualifiedView } from '../lib/creatorMonetization';
+import { efadoNexusApi } from '../services/efadoNexusApi';
 
 interface Reel {
   id: string;
@@ -65,14 +66,13 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
   const [savedReels, setSavedReels] = useState<string[]>([]);
   const [followingAuthors, setFollowingAuthors] = useState<string[]>([]);
   
-  // Comments modal state
+  // Comments modal state (backed by live Firestore currentReel.comments)
   const [showCommentsModal, setShowCommentsModal] = useState(false);
-  const [activeComments, setActiveComments] = useState<Array<{ id: string; user: string; text: string }>>([
-    { id: '1', user: 'Blessing_N', text: 'This video reel player is super smooth! 🔥' },
-    { id: '2', user: 'Tunde_Tech', text: 'EFADO is building the true super app for Africa 🚀' },
-    { id: '3', user: 'Chioma_Vibe', text: 'Loving the audio track and quality 🎵' }
-  ]);
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+  const [reelFeedback, setReelFeedback] = useState<string | null>(null);
   const [newCommentText, setNewCommentText] = useState('');
+  const [reelsLoaded, setReelsLoaded] = useState(false);
+  const [reelsError, setReelsError] = useState<string | null>(null);
 
   // 5-second qualified view tracking
   const [watchSeconds, setWatchSeconds] = useState(0);
@@ -95,50 +95,13 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
         return tB - tA;
       });
 
-      if (data.length > 0) {
-        setReels(data);
-      } else {
-        setReels([
-          {
-            id: 'mock-1',
-            authorId: 'dj_vibe',
-            authorName: 'DJ Blaze',
-            authorPhoto: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-            videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-vertical-shot-of-a-woman-smiling-at-the-camera-41584-large.mp4',
-            caption: 'Welcome to the global era of EFADO Reels! 🚀 Create, stream & monetize your craft! #Viral #Reels #EFADO #Music',
-            likes: ['user1', 'user2', 'user3', 'user4'],
-            comments: [{ id: 'c1', authorName: 'Chioma', text: 'This video reel player is super slick! 🔥' }],
-            shares: 482,
-            tags: ['#Viral', '#EFADO', '#Music']
-          },
-          {
-            id: 'mock-2',
-            authorId: 'tech_guru',
-            authorName: 'Tech Vanguard',
-            authorPhoto: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-            videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-young-woman-working-on-her-laptop-in-a-coffee-shop-40340-large.mp4',
-            caption: 'Building next-gen fintech in Lagos 💻 Share your reels and earn ₦100 per 1k views! #Tech #Innovation #Business',
-            likes: ['user1', 'user5'],
-            comments: [{ id: 'c2', authorName: 'Emeka', text: 'This beats Facebook reels completely!' }],
-            shares: 319,
-            tags: ['#Tech', '#Innovation', '#Business']
-          },
-          {
-            id: 'mock-3',
-            authorId: 'afritunes',
-            authorName: 'Brother Paul',
-            authorPhoto: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
-            videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-hands-holding-a-smartphone-scrolling-through-a-social-media-app-41126-large.mp4',
-            caption: 'When you check your bank balance after Lagos weekend 😂🔥 Record & post yours today! #Comedy #Relatable #Viral',
-            likes: ['user2', 'user6', 'user7'],
-            comments: [],
-            shares: 890,
-            tags: ['#Comedy', '#Relatable', '#Viral']
-          }
-        ]);
-      }
+      setReels(data);
+      setReelsLoaded(true);
+      setReelsError(null);
     }, (error) => {
-      console.warn("Index query issue, loading local presets:", error);
+      console.error("Failed to load reels:", error);
+      setReelsLoaded(true);
+      setReelsError('Could not load reels right now. Check your connection and retry.');
     });
     return unsub;
   }, []);
@@ -214,49 +177,115 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
   };
 
   const currentReel = reels[activeIndex];
-  if (!currentReel) return null;
+  if (!currentReel) {
+    return (
+      <div className="relative w-full max-w-md h-full min-h-[420px] bg-slate-950 md:rounded-[2.5rem] border border-white/10 shadow-2xl p-8 flex flex-col items-center justify-center text-center text-white gap-4">
+        <Flame className="w-10 h-10 text-amber-400" />
+        <div>
+          <h3 className="text-lg font-bold">{reelsError ? 'Reels Unavailable' : reelsLoaded ? 'No Reels Posted Yet' : 'Loading Reels...'}</h3>
+          <p className="text-xs text-slate-300 mt-1">
+            {reelsError || (reelsLoaded ? 'Upload the first video reel in EFADO Nexus Hub to start earning from views.' : 'Fetching the latest videos from EFADO servers...')}
+          </p>
+        </div>
+        {reelsLoaded && (
+          <button
+            type="button"
+            onClick={onOpenCreator}
+            className="px-5 py-2.5 rounded-full bg-gradient-to-r from-[#0A4D2E] to-[#1E7A46] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Create Reel
+          </button>
+        )}
+      </div>
+    );
+  }
 
-  const isLiked = likedReels.includes(currentReel.id) || currentReel.likes.includes(user.uid);
+  const realLikes: string[] = Array.isArray(currentReel.likes) ? currentReel.likes : [];
+  const activeComments: any[] = Array.isArray(currentReel.comments) ? currentReel.comments : [];
+  const isLiked = likedReels.includes(currentReel.id) || Boolean(user?.uid && realLikes.includes(user.uid));
+  const likeCount = realLikes.length + (likedReels.includes(currentReel.id) && !realLikes.includes(user?.uid) ? 1 : 0);
   const isSaved = savedReels.includes(currentReel.id);
   const isFollowing = followingAuthors.includes(currentReel.authorId);
 
-  const toggleLike = () => {
-    setLikedReels(prev => 
-      prev.includes(currentReel.id) 
-        ? prev.filter(id => id !== currentReel.id) 
-        : [...prev, currentReel.id]
-    );
-    onLike(currentReel.id);
+  const showToast = (msg: string) => {
+    setReelFeedback(msg);
+    window.setTimeout(() => setReelFeedback((cur) => (cur === msg ? null : cur)), 3000);
   };
 
-  const toggleSave = () => {
-    setSavedReels(prev => 
-      prev.includes(currentReel.id) 
-        ? prev.filter(id => id !== currentReel.id) 
-        : [...prev, currentReel.id]
+  const toggleLike = async () => {
+    const currentlyLiked = isLiked;
+    setLikedReels(prev =>
+      currentlyLiked ? prev.filter(id => id !== currentReel.id) : [...prev, currentReel.id]
     );
+    try {
+      await efadoNexusApi.vibes.toggleLikeVibe(user, currentReel.id, currentlyLiked);
+      onLike(currentReel.id);
+    } catch (err: any) {
+      setLikedReels(prev =>
+        currentlyLiked ? [...prev, currentReel.id] : prev.filter(id => id !== currentReel.id)
+      );
+      showToast(err?.message || 'Sign in to like reels.');
+    }
   };
 
-  const toggleFollow = () => {
-    setFollowingAuthors(prev => 
-      prev.includes(currentReel.authorId) 
-        ? prev.filter(id => id !== currentReel.authorId) 
-        : [...prev, currentReel.authorId]
+  const toggleSave = async () => {
+    const currentlySaved = isSaved;
+    setSavedReels(prev =>
+      currentlySaved ? prev.filter(id => id !== currentReel.id) : [...prev, currentReel.id]
     );
+    try {
+      await efadoNexusApi.vibes.toggleFavouriteVibe(user, currentReel.id, currentlySaved);
+      showToast(currentlySaved ? 'Removed from saved reels.' : 'Saved to your favourites!');
+    } catch (err: any) {
+      setSavedReels(prev =>
+        currentlySaved ? [...prev, currentReel.id] : prev.filter(id => id !== currentReel.id)
+      );
+      showToast(err?.message || 'Sign in to save reels.');
+    }
   };
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const toggleFollow = async () => {
+    const currentlyFollowing = isFollowing;
+    setFollowingAuthors(prev =>
+      currentlyFollowing ? prev.filter(id => id !== currentReel.authorId) : [...prev, currentReel.authorId]
+    );
+    try {
+      await efadoNexusApi.social.toggleFollow(user, currentReel.authorId, currentReel.authorName, currentlyFollowing);
+      showToast(currentlyFollowing ? `Unfollowed ${currentReel.authorName}` : `Following ${currentReel.authorName}!`);
+    } catch (err: any) {
+      setFollowingAuthors(prev =>
+        currentlyFollowing ? [...prev, currentReel.authorId] : prev.filter(id => id !== currentReel.authorId)
+      );
+      showToast(err?.message || 'Sign in to follow creators.');
+    }
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCommentText.trim()) return;
-    setActiveComments(prev => [
-      ...prev,
-      {
-        id: Math.random().toString(),
-        user: user.displayName || 'You',
-        text: newCommentText.trim()
-      }
-    ]);
-    setNewCommentText('');
+    const clean = newCommentText.trim();
+    if (!clean || commentSubmitting) return;
+    setCommentSubmitting(true);
+    try {
+      await efadoNexusApi.vibes.addVibeComment(user, currentReel.id, clean);
+      setNewCommentText('');
+      showToast('Comment posted!');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not post comment. Please sign in and retry.');
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const handleShareReel = async () => {
+    await efadoNexusApi.vibes.shareVibe(currentReel.id);
+    onShare(currentReel);
+    const shareUrl = `${window.location.origin}/hub/nexus-hub/vibes`;
+    const shareText = `Watch this reel on EFADO Nexus Hub: "${currentReel.caption || 'EFADO Reel'}"`;
+    if (navigator.share) {
+      navigator.share({ title: 'EFADO Reel', text: shareText, url: shareUrl }).catch(() => {});
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(`${shareText} ${shareUrl}`).then(() => showToast('Reel link copied to share!')).catch(() => {});
+    }
   };
 
   return (
@@ -449,7 +478,7 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
             <Heart className={`w-5 h-5 ${isLiked ? 'fill-white' : ''}`} />
           </div>
           <span className="text-[10px] font-bold text-white drop-shadow-md">
-            {(currentReel.likes.length + (isLiked ? 1 : 0)).toLocaleString()}
+            {likeCount.toLocaleString()}
           </span>
         </button>
 
@@ -498,35 +527,52 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
 
         {/* Share Button */}
         <button 
-          onClick={() => onShare(currentReel)}
-          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform"
+          type="button"
+          onClick={() => void handleShareReel()}
+          className="flex flex-col items-center gap-1 group active:scale-90 transition-transform cursor-pointer"
         >
           <div className="w-11 h-11 bg-black/40 backdrop-blur-md border border-white/20 hover:bg-black/60 rounded-full flex items-center justify-center text-white transition-all">
             <Share2 className="w-5 h-5" />
           </div>
           <span className="text-[10px] font-bold text-white drop-shadow-md">
-            {currentReel.shares || 120}
+            {Number(currentReel.shares || 0).toLocaleString()}
           </span>
         </button>
 
-        {/* WhatsApp Direct Share Button */}
+        {/* Direct Share Link Button */}
         <button 
+          type="button"
           onClick={() => {
-            const text = `🔥 Watch this viral reel on EFADO Nexus Hub: "${currentReel.caption || 'EFADO Reel'}"`;
-            const url = window.location.origin + '/hub/nexus-hub';
-            window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text + '\n' + url)}`, '_blank', 'noopener,noreferrer');
+            void efadoNexusApi.vibes.shareVibe(currentReel.id);
+            const text = `Watch this reel on EFADO Nexus Hub: "${currentReel.caption || 'EFADO Reel'}"`;
+            const url = `${window.location.origin}/hub/nexus-hub/vibes`;
+            const waLink = `https://api.whatsapp.com/send?text=${encodeURIComponent(text + '\n' + url)}`;
+            if (navigator.share) {
+              navigator.share({ title: 'EFADO Reel', text, url }).catch(() => {
+                navigator.clipboard?.writeText(waLink).catch(() => {});
+                showToast('Share link copied!');
+              });
+            } else {
+              navigator.clipboard?.writeText(`${text}\n${url}`).then(() => showToast('WhatsApp share text copied!')).catch(() => {});
+            }
           }}
           className="flex flex-col items-center gap-1 group active:scale-90 transition-transform cursor-pointer"
-          title="Direct WhatsApp Share"
+          title="Share Reel"
         >
           <div className="w-11 h-11 bg-emerald-600/40 backdrop-blur-md border border-emerald-500/40 hover:bg-emerald-600 rounded-full flex items-center justify-center text-emerald-300 hover:text-white transition-all shadow-lg shadow-emerald-900/30">
             <Share2 className="w-5 h-5" />
           </div>
           <span className="text-[9px] font-bold text-emerald-300 drop-shadow-md">
-            WhatsApp
+            Share
           </span>
         </button>
       </div>
+
+      {reelFeedback && (
+        <div className="absolute top-16 left-4 right-4 z-50 mx-auto max-w-xs rounded-xl bg-slate-900/95 border border-emerald-400/50 px-3 py-2 text-center text-xs font-semibold text-white shadow-xl">
+          {reelFeedback}
+        </div>
+      )}
 
       {/* Bottom Info Overlay - TikTok Style */}
       <div className="relative z-30 p-5 space-y-2 pointer-events-auto max-w-[80%]">
@@ -630,16 +676,20 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
 
               {/* Comments List */}
               <div className="flex-grow overflow-y-auto custom-scrollbar py-4 space-y-3">
-                {activeComments.map(c => (
-                  <div key={c.id} className="text-xs leading-relaxed">
-                    <span className="font-bold text-[#06B6D4] mr-1.5">@{c.user}:</span>
-                    <span className="text-slate-200">{c.text}</span>
-                  </div>
-                ))}
+                {activeComments.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-6">No comments yet. Start the conversation!</p>
+                ) : (
+                  activeComments.map((c: any, idx: number) => (
+                    <div key={c.id || idx} className="text-xs leading-relaxed">
+                      <span className="font-bold text-[#06B6D4] mr-1.5">@{c.user || c.authorName || 'Member'}:</span>
+                      <span className="text-slate-200">{c.text}</span>
+                    </div>
+                  ))
+                )}
               </div>
 
               {/* Comment Input */}
-              <form onSubmit={handleAddComment} className="pt-2 border-t border-white/10 flex items-center gap-2">
+              <form onSubmit={(e) => void handleAddComment(e)} className="pt-2 border-t border-white/10 flex items-center gap-2">
                 <input 
                   type="text"
                   placeholder="Add comment..."
@@ -649,7 +699,8 @@ export const ReelFeed: React.FC<ReelFeedProps> = ({
                 />
                 <button 
                   type="submit"
-                  className="p-2.5 bg-gradient-to-r from-[#8B5CF6] to-[#06B6D4] text-white rounded-xl shadow-md active:scale-95 transition-all"
+                  disabled={commentSubmitting || !newCommentText.trim()}
+                  className="p-2.5 bg-gradient-to-r from-[#8B5CF6] to-[#06B6D4] text-white rounded-xl shadow-md active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
                 </button>

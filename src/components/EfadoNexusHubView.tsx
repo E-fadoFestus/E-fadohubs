@@ -533,14 +533,16 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
             }}
             className="flex items-center gap-2.5 text-left"
           >
-            <div className="w-10 h-10 rounded-2xl bg-[#0F4C8C] text-white font-extrabold text-base flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.15)]">
-              E
-            </div>
+            <img
+              src="/efado_nexus_hub_192.png"
+              alt="EFADO Nexus Hub"
+              className="w-10 h-10 rounded-full object-cover shadow-[0_4px_12px_rgba(0,0,0,0.22)] ring-2 ring-[#C9A227]/60 shrink-0"
+            />
             <div>
               <span className={`text-base sm:text-lg block leading-tight ${NEXUS_HEADING_CLASS}`}>
                 EFADO
               </span>
-              <span className="text-xs text-slate-600 font-semibold block leading-tight">Nexus Hub</span>
+              <span className="text-xs text-[#0A4D2E] font-bold block leading-tight">Nexus Hub</span>
             </div>
           </button>
         </div>

@@ -21,6 +21,7 @@ import { UserProfile } from '../types';
 import { db } from '../firebase';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { applyHubManifestMeta, detectActiveHubPwaId } from '../utils/hubPwaInstall';
+import { HubPwaInstallButton } from './HubPwaInstallButton';
 
 interface ArenaHubViewProps {
   user: UserProfile | null;
@@ -155,8 +156,19 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
       {/* Top Banner / Game Switcher & Shadow Wallet Bar */}
       <div className="bg-slate-900/95 border-b border-white/10 px-3 sm:px-6 py-3 sticky top-14 z-30 backdrop-blur-md">
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Game Tabs */}
+          {/* Brand Lockup + Game Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
+            <div className="flex items-center gap-2 pr-2 mr-1 border-r border-white/15 shrink-0">
+              <img
+                src="/efado_game_hub_192.png"
+                alt="EFADO Game Hub"
+                className="w-9 h-9 rounded-full object-cover ring-2 ring-[#C9A227]/70 shadow-md shrink-0"
+              />
+              <div className="hidden sm:block leading-tight">
+                <span className="text-xs font-black text-white block">EFADO</span>
+                <span className="text-[11px] font-bold text-[#F5C542] block">Game Hub</span>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => setActiveGame('none')}
@@ -226,6 +238,8 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
                 </button>
               </div>
             )}
+
+            <HubPwaInstallButton hubId="game-arena" compact />
           </div>
         </div>
       </div>

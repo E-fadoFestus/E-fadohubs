@@ -110,7 +110,7 @@ import {
 } from '../../services/offlineConnectEngine';
 import { OfflinePinGateModal } from '../connect/OfflinePinGateModal';
 import { OfflineConnectWorkspace } from '../connect/OfflineConnectWorkspace';
-import { auth, db, collection, doc, limit, onSnapshot, query, where } from '../../firebase';
+import { auth, db, collection, doc, limit, onSnapshot, query, setDoc, where } from '../../firebase';
 import { getBackendUrl } from '../../config/backend';
 import { UserProfile } from '../../types';
 import { efadoNexusApi, startEfadoWebRtcSession, type NexusLanguageCode } from '../../services/efadoNexusApi';
@@ -595,7 +595,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       return {};
     }
   });
-  const [assignmentSubs, setAssignmentSubs] = useState<Record<string, { fileName: string; submittedAt: string; status: string }>>(() => {
+  const [assignmentSubs, setAssignmentSubs] = useState<Record<string, { fileName: string; fileUrl?: string; submittedAt: string; status: string }>>(() => {
     try {
       return JSON.parse(localStorage.getItem(ASSIGNMENT_SUBS_KEY) || '{}');
     } catch {
@@ -792,9 +792,13 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     let unsubUser: (() => void) | undefined;
     if (user?.uid && user.uid !== 'guest-preview') {
       unsubUser = onSnapshot(doc(db, 'users', user.uid), (snap) => {
-        if (snap.exists() && snap.data()?.chatPrefs) {
-          setChatPrefs(snap.data()!.chatPrefs);
-        }
+        if (!snap.exists()) return;
+        const d = snap.data() as any;
+        if (d?.chatPrefs) setChatPrefs(d.chatPrefs);
+        if (Array.isArray(d?.nexusScheduledMessages)) setScheduledMsgs(d.nexusScheduledMessages);
+        if (d?.nexusAutoReplySettings) setAutoReplySettings(d.nexusAutoReplySettings);
+        if (d?.nexusQuizAnswers && typeof d.nexusQuizAnswers === 'object') setQuizAnswers(d.nexusQuizAnswers);
+        if (d?.nexusAssignmentSubs && typeof d.nexusAssignmentSubs === 'object') setAssignmentSubs(d.nexusAssignmentSubs);
       });
     }
 
@@ -985,6 +989,15 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     try { localStorage.setItem(ASSIGNMENT_SUBS_KEY, JSON.stringify(assignmentSubs)); } catch {}
   }, [assignmentSubs]);
 
+  const persistUserNexusField = async (field: string, value: any) => {
+    if (!user?.uid || user.uid === 'guest-preview' || !auth.currentUser) return;
+    try {
+      await setDoc(doc(db, 'users', user.uid), { [field]: value }, { merge: true });
+    } catch (err: any) {
+      console.error(`[EFADO Connect sync][${field}]`, err);
+    }
+  };
+
   // Auto-send scheduled messages when due
   useEffect(() => {
     if (scheduledMsgs.length === 0) return;
@@ -1006,7 +1019,11 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         }
       }
       if (sentIds.length > 0) {
-        setScheduledMsgs((prev) => prev.filter((x) => !sentIds.includes(x.id)));
+        setScheduledMsgs((prev) => {
+          const next = prev.filter((x) => !sentIds.includes(x.id));
+          void persistUserNexusField('nexusScheduledMessages', next);
+          return next;
+        });
         setFeedback(`Sent ${sentIds.length} scheduled message(s)!`);
       }
     }, 15000);
@@ -3106,7 +3123,11 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                             key={oi}
                                             type="button"
                                             onClick={() => {
-                                              setQuizAnswers((p) => ({ ...p, [m.id]: oi }));
+                                              setQuizAnswers((p) => {
+                                                const next = { ...p, [m.id]: oi };
+                                                void persistUserNexusField('nexusQuizAnswers', next);
+                                                return next;
+                                              });
                                               if (isCorrect) triggerCelebration('confetti');
                                             }}
                                             className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left flex items-center justify-between cursor-pointer ${
@@ -3140,29 +3161,52 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                     <p className="text-xs font-bold">{m.assignmentData.title}</p>
                                     {m.assignmentData.instructions && <p className="text-[11px] text-slate-700">{m.assignmentData.instructions}</p>}
                                     {m.assignmentData.dueDate && <p className="text-[10px] font-bold text-amber-700">Due: {m.assignmentData.dueDate}</p>}
-                                    {asgnSub ? (
-                                      <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg">
-                                        Submitted: {asgnSub.fileName} · {asgnSub.status}
-                                      </p>
-                                    ) : (
-                                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F4C8C] text-white text-xs font-bold cursor-pointer">
-                                        <Paperclip className="w-3.5 h-3.5" />
-                                        <span>Submit File / Photo</span>
-                                        <input
-                                          type="file"
-                                          className="hidden"
-                                          onChange={(e) => {
-                                            const f = e.target.files?.[0];
-                                            if (!f) return;
-                                            setAssignmentSubs((p) => ({
-                                              ...p,
-                                              [m.id]: { fileName: f.name, submittedAt: new Date().toLocaleTimeString(), status: 'Pending Tutor Mark' },
-                                            }));
-                                            setFeedback(`Assignment "${f.name}" submitted.`);
-                                          }}
-                                        />
-                                      </label>
-                                    )}
+                                      {asgnSub ? (
+                                        <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2">
+                                          <span className="truncate">Submitted: {asgnSub.fileName} · {asgnSub.status}</span>
+                                          {asgnSub.fileUrl && (
+                                            <a
+                                              href={asgnSub.fileUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="underline text-[#0F4C8C] shrink-0"
+                                            >
+                                              Open
+                                            </a>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F4C8C] text-white text-xs font-bold cursor-pointer">
+                                          <Paperclip className="w-3.5 h-3.5" />
+                                          <span>Submit File / Photo</span>
+                                          <input
+                                            type="file"
+                                            className="hidden"
+                                            onChange={async (e) => {
+                                              const f = e.target.files?.[0];
+                                              if (!f) return;
+                                              setFeedback(`Uploading assignment "${f.name}"...`);
+                                              try {
+                                                const fileUrl = await efadoNexusApi.upload.uploadMedia(user, f, 'chat');
+                                                const entry = {
+                                                  fileName: f.name,
+                                                  fileUrl,
+                                                  submittedAt: new Date().toISOString(),
+                                                  status: 'Pending Tutor Mark',
+                                                };
+                                                setAssignmentSubs((p) => {
+                                                  const next = { ...p, [m.id]: entry };
+                                                  void persistUserNexusField('nexusAssignmentSubs', next);
+                                                  return next;
+                                                });
+                                                setFeedback(`Assignment "${f.name}" uploaded & saved!`);
+                                              } catch (err: any) {
+                                                setFeedback(err?.message || 'Could not upload assignment file. Please sign in and retry.');
+                                              }
+                                            }}
+                                          />
+                                        </label>
+                                      )}
                                   </div>
                                 )}
 
@@ -3899,8 +3943,10 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       {/* Add-On Step 4 Innovation Modals */}
       <VoiceRoomModal
         open={showVoiceRoomModal}
+        roomId={activeRoomId}
         roomName={currentRoom.name}
         userName={user.displayName || 'You'}
+        user={user}
         onClose={() => setShowVoiceRoomModal(false)}
         onFeedback={setFeedback}
       />
@@ -3949,11 +3995,21 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         items={scheduledMsgs}
         onClose={() => setShowScheduleModal(false)}
         onAdd={(item) => {
-          setScheduledMsgs((prev) => [...prev, item]);
+          setScheduledMsgs((prev) => {
+            const next = [...prev, item];
+            void persistUserNexusField('nexusScheduledMessages', next);
+            return next;
+          });
           setMessageText('');
-          setFeedback(`Message scheduled for ${new Date(item.sendAtMs).toLocaleString()}.`);
+          setFeedback(`Message scheduled & saved for ${new Date(item.sendAtMs).toLocaleString()}.`);
         }}
-        onDelete={(id) => setScheduledMsgs((prev) => prev.filter((x) => x.id !== id))}
+        onDelete={(id) =>
+          setScheduledMsgs((prev) => {
+            const next = prev.filter((x) => x.id !== id);
+            void persistUserNexusField('nexusScheduledMessages', next);
+            return next;
+          })
+        }
       />
 
       <VoiceCloneNoteModal
@@ -3971,7 +4027,8 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         onClose={() => setShowAutoReplyModal(false)}
         onSave={(next) => {
           setAutoReplySettings(next);
-          setFeedback(next.enabled ? 'Business auto-reply scheduler enabled.' : 'Business auto-reply paused.');
+          void persistUserNexusField('nexusAutoReplySettings', next);
+          setFeedback(next.enabled ? 'Business auto-reply saved & enabled.' : 'Business auto-reply paused.');
         }}
       />
 

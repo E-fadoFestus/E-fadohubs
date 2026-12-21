@@ -25,7 +25,38 @@ export default defineConfig(({mode}) => {
           maximumFileSizeToCacheInBytes: 25 * 1024 * 1024, // 25MB to precache all 4,800 JAMB CBT questions offline
           cleanupOutdatedCaches: true,
           clientsClaim: true,
-          skipWaiting: true
+          skipWaiting: true,
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /\/efado_(nexus|game)_hub_.*\.png$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'efado-hub-icons-cache',
+                expiration: { maxEntries: 24, maxAgeSeconds: 60 * 60 * 24 * 90 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+          ],
         },
         includeAssets: [
           'efado_super_app_192.png',
@@ -33,6 +64,14 @@ export default defineConfig(({mode}) => {
           'efado_super_app_maskable_512.png',
           'efado_jamb_cbt_192.png',
           'efado_jamb_cbt_512.png',
+          'efado_nexus_hub_180.png',
+          'efado_nexus_hub_192.png',
+          'efado_nexus_hub_512.png',
+          'efado_nexus_hub_maskable_512.png',
+          'efado_game_hub_180.png',
+          'efado_game_hub_192.png',
+          'efado_game_hub_512.png',
+          'efado_game_hub_maskable_512.png',
           'manifest.json',
           'manifests/*.json',
         ],

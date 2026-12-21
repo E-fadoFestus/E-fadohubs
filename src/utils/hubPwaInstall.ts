@@ -44,14 +44,14 @@ export const HUB_PWA_CONFIGS: Record<InstallableHubId, HubPwaConfig> = {
   },
   'nexus-hub': {
     id: 'nexus-hub',
-    name: 'Nexus Hub - EFADO Super App',
+    name: 'EFADO Nexus Hub',
     shortName: 'Nexus Hub',
     buttonLabel: 'Install Nexus Hub',
-    description: 'Standalone icon that opens straight into Live Classes, Study Rooms & Chat.',
+    description: 'Standalone icon that opens straight into Chat, Live Classes, Voice, Reels & AI Beauty Video.',
     manifestPath: '/manifests/nexus-hub.json',
     startUrl: '/hub/nexus-hub',
-    iconUrl: '/efado_super_app_192.png',
-    accentGradient: 'from-indigo-600 to-violet-700',
+    iconUrl: '/efado_nexus_hub_192.png',
+    accentGradient: 'from-[#0A4D2E] to-[#1E7A46]',
   },
   'job-cbt': {
     id: 'job-cbt',
@@ -66,14 +66,14 @@ export const HUB_PWA_CONFIGS: Record<InstallableHubId, HubPwaConfig> = {
   },
   'game-arena': {
     id: 'game-arena',
-    name: 'Game Arena - EFADO Super App',
-    shortName: 'Game Arena',
-    buttonLabel: 'Install Game Arena',
-    description: 'Standalone icon that opens straight into EFADO Game Arena.',
+    name: 'EFADO Game Hub',
+    shortName: 'Game Hub',
+    buttonLabel: 'Install Game Hub',
+    description: 'Standalone icon that opens straight into EFADO Game Hub.',
     manifestPath: '/manifests/game-arena.json',
     startUrl: '/hub/arena',
-    iconUrl: '/efado_super_app_192.png',
-    accentGradient: 'from-orange-600 to-rose-600',
+    iconUrl: '/efado_game_hub_192.png',
+    accentGradient: 'from-[#0F172A] to-[#0E7490]',
   },
 };
 
@@ -330,7 +330,21 @@ export function applyHubManifestMeta(hubId: InstallableHubId): HubPwaConfig {
 
     const appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
     if (appleIcon) {
-      appleIcon.setAttribute('href', cfg.iconUrl);
+      appleIcon.setAttribute(
+        'href',
+        cfg.id === 'nexus-hub'
+          ? '/efado_nexus_hub_180.png'
+          : cfg.id === 'game-arena'
+            ? '/efado_game_hub_180.png'
+            : cfg.iconUrl
+      );
+    }
+
+    if (cfg.id === 'nexus-hub' || cfg.id === 'game-arena') {
+      const favIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (favIcon) favIcon.setAttribute('href', cfg.iconUrl);
+      const scIcon = document.querySelector<HTMLLinkElement>('link[rel="shortcut icon"]');
+      if (scIcon) scIcon.setAttribute('href', cfg.iconUrl);
     }
 
     document.title = cfg.id === 'super-app' ? 'EFADO Super App | All-in-One Ecosystem' : cfg.name;
