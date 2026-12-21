@@ -766,4 +766,53 @@ export function registerNexusAiRoutes(app: express.Express) {
       return res.status(mapped.status).json({ success: false, message: mapped.message });
     }
   });
+
+  // 7. AI Grammar Fix & Tone Changer (Formal / Friendly / Pidgin)
+  app.post('/api/nexus/rewrite', async (req, res) => {
+    try {
+      const cleanText = String(req.body?.text || '').trim().slice(0, 2000);
+      const mode = String(req.body?.mode || 'grammar').toLowerCase().trim();
+      if (!cleanText) {
+        return res.status(400).json({ success: false, message: 'Type a message first before using AI rewrite.' });
+      }
+      const ai = getTextAi();
+      if (!ai) {
+        return res.status(503).json({
+          success: false,
+          message: 'AI writing helper is not configured yet on this server.',
+        });
+      }
+
+      const modeInstructions: Record<string, string> = {
+        grammar: 'Fix spelling, punctuation, and grammar while keeping the exact meaning, names, numbers, and EFADO codes intact.',
+        formal: 'Rewrite this message in polite, clear, professional formal English while keeping names, numbers, and codes intact.',
+        friendly: 'Rewrite this message in a warm, natural, friendly, encouraging tone while keeping names, numbers, and codes intact.',
+        pidgin: 'Rewrite this message in authentic, friendly everyday Nigerian Pidgin English while keeping names, numbers, and codes intact.',
+      };
+      const instruction = modeInstructions[mode] || modeInstructions.grammar;
+
+      const interaction = await withTimeout(
+        ai.interactions.create(
+          {
+            model: 'gemini-helium',
+            input: `${instruction}\n\nMessage:\n${cleanText}`,
+            system_instruction: 'Return ONLY the rewritten message text itself — no quotes, no preamble, no labels.',
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+          },
+          TEXT_INTERACTION_OPTS
+        ),
+        AI_TIMEOUT_MS
+      );
+
+      const rewrittenText = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
+      if (!rewrittenText) {
+        return res.status(502).json({ success: false, message: 'Could not rewrite message.' });
+      }
+      return res.json({ success: true, mode, rewrittenText });
+    } catch (err: any) {
+      const mapped = extractGeminiErrorMessage(err, 'Could not rewrite message right now.');
+      return res.status(mapped.status).json({ success: false, message: mapped.message });
+    }
+  });
 }

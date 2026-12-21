@@ -855,7 +855,7 @@ export const efadoNexusApi = {
       input: {
         roomId: string;
         content: string;
-        msgType?: 'text' | 'voice' | 'file' | 'image' | 'video' | 'broadcast' | 'status' | 'sticker' | 'gif' | 'location' | 'contact' | 'poll' | 'money' | 'market';
+        msgType?: 'text' | 'voice' | 'file' | 'image' | 'video' | 'circle_video' | 'broadcast' | 'status' | 'sticker' | 'gif' | 'location' | 'contact' | 'poll' | 'money' | 'market' | 'quiz' | 'assignment' | 'seminar_notice';
         mediaUrl?: string;
         fileName?: string;
         voiceDuration?: number;
@@ -867,12 +867,16 @@ export const efadoNexusApi = {
         poll?: { question: string; options: Array<{ label: string; votes: string[] }> };
         moneyReceipt?: any;
         marketProduct?: any;
+        quizData?: any;
+        assignmentData?: any;
+        seminarCode?: string;
+        topic?: string;
         forwardedFrom?: string;
       }
     ) {
       const active = requireActiveUser(user);
       const clean = (input.content || '').trim();
-      if (!clean && !input.mediaUrl && !input.poll && !input.moneyReceipt && !input.marketProduct) {
+      if (!clean && !input.mediaUrl && !input.poll && !input.moneyReceipt && !input.marketProduct && !input.quizData && !input.assignmentData) {
         throw new Error('Please type a message or attach a file or voice note.');
       }
       const lockKey = `${active.uid}:sendMsg:${input.roomId}:${clean.slice(0, 20)}`;
@@ -905,6 +909,10 @@ export const efadoNexusApi = {
           poll: input.poll || null,
           moneyReceipt: input.moneyReceipt || null,
           marketProduct: input.marketProduct || null,
+          quizData: input.quizData || null,
+          assignmentData: input.assignmentData || null,
+          seminarCode: input.seminarCode || null,
+          topic: input.topic || null,
           forwardedFrom: input.forwardedFrom || null,
           reactions: {},
           starredBy: [],
@@ -1096,6 +1104,10 @@ export const efadoNexusApi = {
         mediaUrl?: string;
         privacy: 'CONTACTS' | 'EXCEPT' | 'ONLY_SHARE_WITH';
         targetIds?: string[];
+        bgCss?: string;
+        musicTag?: string;
+        pollQuestion?: string;
+        pollOptions?: string[];
       }
     ) {
       const active = requireActiveUser(user);
@@ -1110,6 +1122,10 @@ export const efadoNexusApi = {
         mediaUrl: input.mediaUrl || '',
         privacy: input.privacy,
         targetIds: input.targetIds || [],
+        bgCss: input.bgCss || '',
+        musicTag: input.musicTag || '',
+        pollQuestion: input.pollQuestion || '',
+        pollOptions: input.pollOptions || [],
         viewers: [active.uid],
         viewerNames: [active.displayName || 'You'],
         expiresAtMs: Date.now() + 24 * 60 * 60 * 1000,
@@ -1997,6 +2013,24 @@ export const efadoNexusApi = {
         throw new Error(json?.message || 'Could not summarize this chat right now.');
       }
       return String(json.summary);
+    },
+
+    async rewriteText(
+      text: string,
+      mode: 'grammar' | 'formal' | 'friendly' | 'pidgin'
+    ): Promise<string> {
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/rewrite'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, mode }),
+      });
+      if (res.status === 429 || res.status === 504) {
+        throw new Error('Please try again in a minute.');
+      }
+      if (!res.ok || !json?.success || !json?.rewrittenText) {
+        throw new Error(json?.message || 'Could not rewrite this message right now.');
+      }
+      return String(json.rewrittenText);
     },
 
     async sendMoneyInChat(input: {

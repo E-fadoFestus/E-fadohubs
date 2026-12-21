@@ -49,9 +49,46 @@ import {
   Loader2,
   Square,
   GraduationCap,
+  Accessibility,
+  BadgeCheck,
+  Bot,
+  CalendarClock,
+  CheckCircle2,
+  Coins,
+  PanelRight,
+  Radio,
+  Shield,
+  Wand2,
 } from 'lucide-react';
 import { NexusVoiceRecorder, type RecordedVoiceNote } from './NexusVoiceRecorder';
 import { NexusVoicePlayer } from './NexusVoicePlayer';
+import {
+  EFADO_AFRICAN_GEO_BG,
+  NETWORK_BADGE_COLORS,
+  NEXUS_CHAT_THEMES,
+  NEXUS_PREMIUM_WALLPAPERS,
+  SMART_FOLDERS,
+  STATUS_BG_PRESETS,
+  type SmartFolderId,
+  detectCelebration,
+  getAvatarGradient,
+  getDailyEfadoMoment,
+  getInitials,
+} from './nexusChatTheme';
+import { NexusCelebrationLayer } from './NexusCelebrationLayer';
+import { NexusChatDetailsPanel } from './NexusChatDetailsPanel';
+import {
+  BusinessAutoReplyModal,
+  CircleVideoRecorderModal,
+  MemberProfileQrModal,
+  QuizAssignmentModal,
+  ScheduledMessagesModal,
+  StatusViewerModal,
+  VoiceCloneNoteModal,
+  VoiceRoomModal,
+  type BusinessAutoReplySettings,
+  type ScheduledMessageItem,
+} from './NexusChatModals';
 import {
   OFFLINE_CONNECT_PLANS,
   type OfflineActivationLicense,
@@ -164,13 +201,21 @@ const TRANSLATE_LABEL_MAP: Record<NexusLanguageCode, string> = {
 const AUTO_TRANSLATE_STORAGE_KEY = 'efado_connect_auto_translate_lang';
 const DARK_MODE_STORAGE_KEY = 'efado_connect_dark_mode';
 const OFFLINE_QUEUE_STORAGE_KEY = 'efado_connect_offline_queue';
+const CUSTOM_WALLPAPER_KEY = 'efado_connect_custom_wallpaper';
+const ROOM_WALLPAPER_KEY = 'efado_connect_room_wallpapers';
+const ROOM_THEME_KEY = 'efado_connect_room_themes';
+const SECRET_CHAT_KEY = 'efado_connect_secret_chats';
+const SCHEDULED_MSGS_KEY = 'efado_connect_scheduled_msgs';
+const AUTO_REPLY_KEY = 'efado_connect_auto_reply';
+const ACCESSIBILITY_KEY = 'efado_connect_accessibility';
+const QUIZ_ANSWERS_KEY = 'efado_connect_quiz_answers';
+const ASSIGNMENT_SUBS_KEY = 'efado_connect_assignment_subs';
 const MSG_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏'];
-const WALLPAPERS = [
-  { id: 'default', label: 'Clean White', bg: 'bg-slate-50/40' },
-  { id: 'sky', label: 'Sky Pastel', bg: 'bg-sky-50/70' },
-  { id: 'emerald', label: 'Mint Soft', bg: 'bg-emerald-50/70' },
-  { id: 'amber', label: 'Warm Cream', bg: 'bg-amber-50/60' },
-];
+const WALLPAPERS = NEXUS_PREMIUM_WALLPAPERS.map((w) => ({
+  id: w.id,
+  label: w.label,
+  bg: w.isDark ? 'bg-[#071427]' : 'bg-slate-50/40',
+}));
 
 export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   user,
@@ -454,6 +499,114 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [statusNote, setStatusNote] = useState('');
   const [statusMediaUrl, setStatusMediaUrl] = useState('');
   const [statusPrivacy, setStatusPrivacy] = useState<'CONTACTS' | 'EXCEPT' | 'ONLY_SHARE_WITH'>('CONTACTS');
+  const [statusBgCss, setStatusBgCss] = useState(STATUS_BG_PRESETS[0].css);
+  const [statusMusicTag, setStatusMusicTag] = useState('');
+  const [statusPollQ, setStatusPollQ] = useState('');
+  const [statusPollA, setStatusPollA] = useState('');
+  const [statusPollB, setStatusPollB] = useState('');
+  const [viewingStatus, setViewingStatus] = useState<any | null>(null);
+
+  // Add-On Step 4 Mindblowing Chat Experience State
+  const [smartFolder, setSmartFolder] = useState<SmartFolderId>('ALL');
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [showDetailsPanel, setShowDetailsPanel] = useState<boolean>(false);
+  const [hasSelectedChat, setHasSelectedChat] = useState<boolean>(true);
+  const [showAccessibilityMenu, setShowAccessibilityMenu] = useState(false);
+  const [largeText, setLargeText] = useState<boolean>(() => {
+    try {
+      return Boolean(JSON.parse(localStorage.getItem(ACCESSIBILITY_KEY) || '{}').largeText);
+    } catch {
+      return false;
+    }
+  });
+  const [highContrast, setHighContrast] = useState<boolean>(() => {
+    try {
+      return Boolean(JSON.parse(localStorage.getItem(ACCESSIBILITY_KEY) || '{}').highContrast);
+    } catch {
+      return false;
+    }
+  });
+  const [roomWallpapers, setRoomWallpapers] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ROOM_WALLPAPER_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [roomThemes, setRoomThemes] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ROOM_THEME_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(CUSTOM_WALLPAPER_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [secretChats, setSecretChats] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SECRET_CHAT_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [scheduledMsgs, setScheduledMsgs] = useState<ScheduledMessageItem[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SCHEDULED_MSGS_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [autoReplySettings, setAutoReplySettings] = useState<BusinessAutoReplySettings>(() => {
+    try {
+      return (
+        JSON.parse(localStorage.getItem(AUTO_REPLY_KEY) || 'null') || {
+          enabled: false,
+          welcomeMessage: 'Welcome to EFADO! Thanks for reaching out — we will respond right away.',
+          awayMessage: 'We are currently away and will reply as soon as we return.',
+          fiveMinReply: 'Still checking on your request! Expect an update shortly.',
+        }
+      );
+    } catch {
+      return {
+        enabled: false,
+        welcomeMessage: 'Welcome to EFADO! Thanks for reaching out — we will respond right away.',
+        awayMessage: 'We are currently away and will reply as soon as we return.',
+        fiveMinReply: 'Still checking on your request! Expect an update shortly.',
+      };
+    }
+  });
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(QUIZ_ANSWERS_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [assignmentSubs, setAssignmentSubs] = useState<Record<string, { fileName: string; submittedAt: string; status: string }>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(ASSIGNMENT_SUBS_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  });
+  const [rewritingMode, setRewritingMode] = useState<string | null>(null);
+  const [celebrationKind, setCelebrationKind] = useState<'confetti' | 'coins' | null>(null);
+  const [celebrationTriggerId, setCelebrationTriggerId] = useState(0);
+  const [showVoiceRoomModal, setShowVoiceRoomModal] = useState(false);
+  const [showCircleVideoModal, setShowCircleVideoModal] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [showVoiceCloneModal, setShowVoiceCloneModal] = useState(false);
+  const [showAutoReplyModal, setShowAutoReplyModal] = useState(false);
+  const [showQuizModal, setShowQuizModal] = useState(false);
+  const [showProfileQrModal, setShowProfileQrModal] = useState(false);
+  const [receiptModalMsg, setReceiptModalMsg] = useState<any | null>(null);
+  const [showPayNextSeminarModal, setShowPayNextSeminarModal] = useState(false);
+  const dailyMoment = useMemo(() => getDailyEfadoMoment(), []);
 
   // Voice Note Sending State
   const [sendingVoice, setSendingVoice] = useState(false);
@@ -757,6 +910,62 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    try { localStorage.setItem(ROOM_WALLPAPER_KEY, JSON.stringify(roomWallpapers)); } catch {}
+  }, [roomWallpapers]);
+  useEffect(() => {
+    try { localStorage.setItem(ROOM_THEME_KEY, JSON.stringify(roomThemes)); } catch {}
+  }, [roomThemes]);
+  useEffect(() => {
+    try { localStorage.setItem(CUSTOM_WALLPAPER_KEY, customWallpaperUrl); } catch {}
+  }, [customWallpaperUrl]);
+  useEffect(() => {
+    try { localStorage.setItem(SECRET_CHAT_KEY, JSON.stringify(secretChats)); } catch {}
+  }, [secretChats]);
+  useEffect(() => {
+    try { localStorage.setItem(SCHEDULED_MSGS_KEY, JSON.stringify(scheduledMsgs)); } catch {}
+  }, [scheduledMsgs]);
+  useEffect(() => {
+    try { localStorage.setItem(AUTO_REPLY_KEY, JSON.stringify(autoReplySettings)); } catch {}
+  }, [autoReplySettings]);
+  useEffect(() => {
+    try { localStorage.setItem(ACCESSIBILITY_KEY, JSON.stringify({ largeText, highContrast })); } catch {}
+  }, [largeText, highContrast]);
+  useEffect(() => {
+    try { localStorage.setItem(QUIZ_ANSWERS_KEY, JSON.stringify(quizAnswers)); } catch {}
+  }, [quizAnswers]);
+  useEffect(() => {
+    try { localStorage.setItem(ASSIGNMENT_SUBS_KEY, JSON.stringify(assignmentSubs)); } catch {}
+  }, [assignmentSubs]);
+
+  // Auto-send scheduled messages when due
+  useEffect(() => {
+    if (scheduledMsgs.length === 0) return;
+    const timer = window.setInterval(async () => {
+      const now = Date.now();
+      const due = scheduledMsgs.filter((s) => s.sendAtMs <= now);
+      if (due.length === 0) return;
+      const sentIds: string[] = [];
+      for (const item of due) {
+        try {
+          await efadoNexusApi.connect.sendMessage(user, {
+            roomId: item.roomId,
+            content: item.content,
+            msgType: 'text',
+          });
+          sentIds.push(item.id);
+        } catch {
+          // retry next tick
+        }
+      }
+      if (sentIds.length > 0) {
+        setScheduledMsgs((prev) => prev.filter((x) => !sentIds.includes(x.id)));
+        setFeedback(`Sent ${sentIds.length} scheduled message(s)!`);
+      }
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [scheduledMsgs, user]);
+
   const currentRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || rooms[0],
     [rooms, activeRoomId]
@@ -764,18 +973,57 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
   const currentPref = chatPrefs[activeRoomId] || {};
   const isRoomLocked = Boolean(currentPref.lockedPin) && !unlockedRooms[activeRoomId];
-  const activeWallpaper = WALLPAPERS.find((w) => w.id === currentPref.wallpaper) || WALLPAPERS[0];
+  const activeWallpaperId = roomWallpapers[activeRoomId] || currentPref.wallpaper || 'efado-green';
+  const activeWallpaper = NEXUS_PREMIUM_WALLPAPERS.find((w) => w.id === activeWallpaperId) || NEXUS_PREMIUM_WALLPAPERS[0];
+  const activeThemeId = roomThemes[activeRoomId] || 'emerald';
+  const activeChatTheme = NEXUS_CHAT_THEMES.find((t) => t.id === activeThemeId) || NEXUS_CHAT_THEMES[0];
+  const isSeminarRoom = useMemo(
+    () => /^(CLASS-|JAMB|WAEC|NECO|POST-UTME|putme-|JOB-CBT)/i.test(currentRoom.id) || /seminar|exam|post-utme/i.test(currentRoom.kind),
+    [currentRoom]
+  );
+  const isVerifiedRoom = useMemo(
+    () => /^(connect-general|sarah|tactical-hq|CLASS-|JAMB|WAEC|NECO|POST-UTME)/i.test(currentRoom.id),
+    [currentRoom]
+  );
+  const triggerCelebration = (kind: 'confetti' | 'coins') => {
+    setCelebrationKind(kind);
+    setCelebrationTriggerId((n) => n + 1);
+  };
 
   const sortedRooms = useMemo(() => {
     let list = [...rooms];
-    if (chatFilter === 'ARCHIVED') {
+    const gq = globalSearch.trim().toLowerCase();
+    if (smartFolder === 'ARCHIVED' || chatFilter === 'ARCHIVED') {
       list = list.filter((r) => chatPrefs[r.id]?.archived);
+    } else if (smartFolder === 'LOCKED') {
+      list = list.filter((r) => Boolean(chatPrefs[r.id]?.lockedPin));
     } else {
       list = list.filter((r) => !chatPrefs[r.id]?.archived);
     }
+
+    if (smartFolder === 'GROUPS') {
+      list = list.filter((r) => /group/i.test(r.kind) || r.id === 'tactical-hq');
+    } else if (smartFolder === 'CHANNELS') {
+      list = list.filter((r) => /channel|broadcast/i.test(r.kind));
+    } else if (smartFolder === 'SEMINARS') {
+      list = list.filter((r) => /^(CLASS-|JAMB|WAEC|NECO|POST-UTME|putme-|JOB-CBT)/i.test(r.id) || /seminar|exam/i.test(r.kind));
+    } else if (smartFolder === 'MARKET') {
+      list = list.filter((r) => /^seller-/i.test(r.id) || /market|business/i.test(r.kind));
+    } else if (smartFolder === 'MONEY') {
+      list = list.filter((r) => /concierge|business|pin|money/i.test(r.name + ' ' + r.kind));
+    } else if (smartFolder === 'UNREAD') {
+      list = list.filter((r) => Boolean(chatPrefs[r.id]?.unread));
+    } else if (smartFolder === 'STARRED' || chatFilter === 'STARRED') {
+      list = list.filter((r) => Boolean(chatPrefs[r.id]?.pinned));
+    }
+
+    if (gq) {
+      list = list.filter((r) => `${r.name} ${r.kind} ${r.id}`.toLowerCase().includes(gq));
+    }
+
     list.sort((a, b) => Number(Boolean(chatPrefs[b.id]?.pinned)) - Number(Boolean(chatPrefs[a.id]?.pinned)));
     return list;
-  }, [rooms, chatPrefs, chatFilter]);
+  }, [rooms, chatPrefs, chatFilter, smartFolder, globalSearch]);
 
   const combinedMessages = useMemo(() => {
     const seen = new Set<string>();
@@ -1005,6 +1253,8 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         disappearingHours: disappearingHours || undefined,
         replyTo: replyTo || undefined,
       });
+      const celeb = detectCelebration(msgContent);
+      if (celeb) triggerCelebration(celeb);
       setMessageText('');
       setReplyTo(null);
       setSmartReplies([]);
@@ -1014,6 +1264,67 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     } finally {
       setIsSending(false);
     }
+  };
+
+  const handleAiRewrite = async (mode: 'grammar' | 'formal' | 'friendly' | 'pidgin') => {
+    if (!messageText.trim()) {
+      setFeedback('Type a draft message first, then tap an AI writing tool.');
+      return;
+    }
+    setRewritingMode(mode);
+    setFeedback(null);
+    try {
+      const updated = await efadoNexusApi.extra.rewriteText(messageText.trim(), mode);
+      setMessageText(updated);
+    } catch (err: any) {
+      setFeedback(err?.message || 'Please try again in a minute.');
+    } finally {
+      setRewritingMode(null);
+    }
+  };
+
+  const handleBrowserVoiceRead = (text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setFeedback('Voice reading is not supported on this browser.');
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(text);
+      window.speechSynthesis.speak(utt);
+    } catch {
+      setFeedback('Could not start voice reader.');
+    }
+  };
+
+  const handleSendCircleVideo = async (blob: Blob, durationSec: number) => {
+    const file = new File([blob], `circle-${Date.now()}.webm`, { type: blob.type || 'video/webm' });
+    const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, file, 'chat');
+    await efadoNexusApi.connect.sendMessage(user, {
+      roomId: activeRoomId,
+      content: `Circle video message (${durationSec}s)`,
+      msgType: 'circle_video',
+      mediaUrl,
+      fileName: file.name,
+      voiceDuration: durationSec,
+      disappearingHours: disappearingHours || undefined,
+    });
+  };
+
+  const handleSendVoiceClone = async (dataUrl: string, text: string) => {
+    const resp = await fetch(dataUrl);
+    const blob = await resp.blob();
+    const audioFile = new File([blob], `ai-voice-${Date.now()}.wav`, { type: blob.type || 'audio/wav' });
+    const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, audioFile, 'chat');
+    await efadoNexusApi.connect.sendMessage(user, {
+      roomId: activeRoomId,
+      content: `AI Voice Note: ${text}`,
+      msgType: 'voice',
+      mediaUrl,
+      fileName: audioFile.name,
+      transcript: text,
+      disappearingHours: disappearingHours || undefined,
+    });
   };
 
   const handleFileShare = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1162,10 +1473,61 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   };
 
   return (
-    <div className={`min-h-screen pb-20 flex flex-col transition-colors ${darkMode ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-900'}`}>
+    <div
+      className={`min-h-screen pb-20 flex flex-col relative overflow-x-hidden transition-colors ${
+        highContrast
+          ? 'bg-black text-yellow-200'
+          : darkMode
+            ? 'bg-gradient-to-br from-[#061326] via-[#0A1D4E] to-[#06281F] text-slate-100'
+            : 'bg-gradient-to-br from-[#ecfdf5] via-[#f4faf6] to-[#fef9e7] text-slate-900'
+      } ${largeText ? 'text-[17px]' : ''}`}
+    >
+      {/* Subtle EFADO African geometric pattern + floating ambient light particles */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 opacity-60"
+        style={{ backgroundImage: EFADO_AFRICAN_GEO_BG, backgroundSize: '96px 96px' }}
+      />
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        {[
+          { left: '8%', top: '20%', size: 90, color: 'rgba(16,185,129,0.14)', delay: '0s' },
+          { left: '78%', top: '14%', size: 110, color: 'rgba(217,119,6,0.12)', delay: '2s' },
+          { left: '42%', top: '68%', size: 120, color: 'rgba(15,76,140,0.12)', delay: '4s' },
+          { left: '85%', top: '72%', size: 80, color: 'rgba(16,185,129,0.12)', delay: '1.5s' },
+        ].map((p, idx) => (
+          <span
+            key={idx}
+            className="efado-particle"
+            style={{
+              left: p.left,
+              top: p.top,
+              width: `${p.size}px`,
+              height: `${p.size}px`,
+              background: p.color,
+              animationDelay: p.delay,
+            }}
+          />
+        ))}
+      </div>
+
+      {/* Confetti & Gold Coins Celebration Layer */}
+      <NexusCelebrationLayer
+        kind={celebrationKind}
+        triggerId={celebrationTriggerId}
+        onDone={() => setCelebrationKind(null)}
+      />
+
       {/* Header */}
-      <header className={`sticky top-0 z-30 backdrop-blur border-b px-4 sm:px-6 py-3 ${darkMode ? 'bg-slate-900/95 border-emerald-900' : 'bg-white/95 border-emerald-100'}`}>
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <header
+        className={`sticky top-0 z-30 backdrop-blur-md border-b px-4 sm:px-6 py-3 ${
+          highContrast
+            ? 'bg-black border-yellow-400'
+            : darkMode
+              ? 'bg-[#071427]/85 border-emerald-500/20'
+              : 'bg-white/80 border-emerald-900/10'
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {privateReturnCtx && (
               <button
@@ -1179,37 +1541,57 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             )}
             <button
               onClick={onBack}
-              className={`min-h-[44px] px-3.5 py-2 rounded-xl ${NEXUS_BTN_GREEN} text-sm flex items-center gap-2`}
+              className={`min-h-[42px] px-3.5 py-2 rounded-xl ${NEXUS_BTN_GREEN} text-sm flex items-center gap-2 cursor-pointer`}
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Hub</span>
             </button>
             <div>
-              <h1 className={`text-lg sm:text-xl ${NEXUS_HEADING_CLASS}`}>EFADO Connect</h1>
-              <p className="text-xs text-slate-700 font-semibold">
-                Private chats, communities, encrypted calls, money & 24h status
+              <h1 className={`text-lg sm:text-xl font-black tracking-tight ${darkMode ? 'text-white' : 'text-[#0A1D4E]'}`}>
+                EFADO Connect
+              </h1>
+              <p className={`text-xs font-semibold ${darkMode ? 'text-emerald-200/80' : 'text-slate-600'}`}>
+                Chats, voice rooms, seminars, encrypted calls, money &amp; stories
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {(['CHATS', 'COMMUNITIES', 'STATUS', 'CALLS'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`min-h-[42px] px-4 py-2 rounded-xl text-sm border whitespace-nowrap ${
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm border whitespace-nowrap cursor-pointer ${
                   activeTab === tab
                     ? `${NEXUS_BTN_GREEN} border-[#1E7A46]`
-                    : `bg-emerald-100 text-[#111111] border-emerald-300 font-extrabold tracking-[0.3px] shadow-[0_4px_10px_rgba(0,0,0,0.08)]`
+                    : darkMode
+                      ? 'bg-white/10 text-white border-white/15 font-bold hover:bg-white/15'
+                      : 'bg-emerald-50 text-[#0A4D2E] border-emerald-200 font-bold hover:bg-emerald-100'
                 }`}
               >
-                {tab === 'CHATS' ? 'Chats' : tab === 'COMMUNITIES' ? 'Communities & Channels' : tab === 'STATUS' ? '24h Status' : 'Calls'}
+                {tab === 'CHATS' ? 'Chats' : tab === 'COMMUNITIES' ? 'Communities' : tab === 'STATUS' ? 'Stories' : 'Calls'}
               </button>
             ))}
+
+            <button
+              type="button"
+              onClick={() => setShowAccessibilityMenu((v) => !v)}
+              className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border whitespace-nowrap inline-flex items-center gap-1 cursor-pointer ${
+                largeText || highContrast
+                  ? 'bg-amber-400 text-[#0A1D4E] border-amber-500'
+                  : darkMode
+                    ? 'bg-white/10 text-white border-white/15'
+                    : 'bg-slate-100 text-slate-800 border-slate-200'
+              }`}
+              title="Accessibility & display options"
+            >
+              <Accessibility className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-black border whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-black border whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
                 darkMode
                   ? 'bg-slate-800 text-[#FDE047] border-slate-700'
                   : 'bg-slate-100 text-slate-800 border-slate-200'
@@ -1221,9 +1603,37 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             </button>
           </div>
         </div>
+
+        {showAccessibilityMenu && (
+          <div className="max-w-[1440px] mx-auto mt-2 p-3 rounded-2xl bg-white text-slate-900 border border-slate-200 shadow-lg flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-bold text-[#0A1D4E]">Accessibility:</span>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+              <input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} />
+              Large Text
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+              <input type="checkbox" checked={highContrast} onChange={(e) => setHighContrast(e.target.checked)} />
+              High Contrast
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowAutoReplyModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-emerald-50 text-[#0A4D2E] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Bot className="w-3.5 h-3.5" /> Business Auto-Reply
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAccessibilityMenu(false)}
+              className="ml-auto text-slate-500 font-bold cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        )}
       </header>
 
-      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 flex-1 flex flex-col gap-4">
+      <main className="relative z-10 max-w-[1440px] w-full mx-auto px-3 sm:px-5 py-4 flex-1 flex flex-col gap-4">
         {/* MODE A (NORMAL) <-> MODE B (OFFLINE CONNECT MODE) SWITCHER BAR */}
         <section className="rounded-3xl bg-[#FFFDF7] border-2 border-[#0A1D4E]/25 p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -1642,6 +2052,48 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   placeholder="Write your status caption or text..."
                   className="flex-1 min-w-[220px] min-h-[44px] px-4 py-2 rounded-xl bg-white border border-purple-200 text-sm"
                 />
+                <input
+                  type="text"
+                  value={statusMusicTag}
+                  onChange={(e) => setStatusMusicTag(e.target.value)}
+                  placeholder="Optional music tag (e.g. Victory Anthem)"
+                  className="min-w-[180px] min-h-[44px] px-3 py-2 rounded-xl bg-white border border-purple-200 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-purple-900">Card Color:</span>
+                {STATUS_BG_PRESETS.map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => setStatusBgCss(bg.css)}
+                    className={`w-7 h-7 rounded-full border-2 cursor-pointer ${statusBgCss === bg.css ? 'border-[#0A1D4E] scale-110' : 'border-white'}`}
+                    style={{ background: bg.css }}
+                    title={bg.label}
+                  />
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  value={statusPollQ}
+                  onChange={(e) => setStatusPollQ(e.target.value)}
+                  placeholder="Optional poll question..."
+                  className="px-3 py-2 rounded-xl bg-white border border-purple-200 text-xs"
+                />
+                <input
+                  value={statusPollA}
+                  onChange={(e) => setStatusPollA(e.target.value)}
+                  placeholder="Poll Option A"
+                  className="px-3 py-2 rounded-xl bg-white border border-purple-200 text-xs"
+                />
+                <input
+                  value={statusPollB}
+                  onChange={(e) => setStatusPollB(e.target.value)}
+                  placeholder="Poll Option B"
+                  className="px-3 py-2 rounded-xl bg-white border border-purple-200 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
                 {(statusKind === 'PHOTO' || statusKind === 'VIDEO' || statusKind === 'VOICE') && (
                   <label className={`min-h-[44px] px-4 py-2 rounded-xl ${NEXUS_BTN_PRIMARY} text-xs flex items-center cursor-pointer`}>
                     <span>{statusMediaUrl ? 'Media Ready' : `Pick ${statusKind}`}</span>
@@ -1670,15 +2122,23 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                         text: statusNote || 'Shared status update',
                         mediaUrl: statusMediaUrl,
                         privacy: statusPrivacy,
+                        bgCss: statusBgCss,
+                        musicTag: statusMusicTag.trim() || undefined,
+                        pollQuestion: statusPollQ.trim() || undefined,
+                        pollOptions: statusPollQ.trim() ? [statusPollA.trim(), statusPollB.trim()].filter(Boolean) : undefined,
                       });
                       setStatusNote('');
                       setStatusMediaUrl('');
+                      setStatusMusicTag('');
+                      setStatusPollQ('');
+                      setStatusPollA('');
+                      setStatusPollB('');
                       setFeedback('Your status has been posted for 24 hours.');
                     } catch (err: any) {
                       setFeedback(err?.message || 'Not sent, please try again.');
                     }
                   }}
-                  className={`min-h-[44px] px-5 py-2 rounded-xl bg-[#6D28D9] text-white ${NEXUS_BTN_SHADOW} text-sm`}
+                  className={`min-h-[44px] px-5 py-2 rounded-xl bg-[#6D28D9] text-white ${NEXUS_BTN_SHADOW} text-sm cursor-pointer`}
                 >
                   Post Status
                 </button>
@@ -1689,8 +2149,11 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               {statuses.map((st) => (
                 <div
                   key={st.id}
-                  onClick={() => efadoNexusApi.connect.markStatusViewed(user, st.statusId || st.id)}
-                  className="p-4 rounded-3xl bg-white border border-purple-200 shadow-sm space-y-2 cursor-pointer"
+                  onClick={() => {
+                    efadoNexusApi.connect.markStatusViewed(user, st.statusId || st.id);
+                    setViewingStatus(st);
+                  }}
+                  className="p-4 rounded-3xl bg-white border border-purple-200 shadow-sm space-y-2 cursor-pointer hover:shadow-md transition-shadow"
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-extrabold text-[#111111]">{st.ownerName}</span>
@@ -1699,9 +2162,18 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   {st.kind === 'PHOTO' && st.mediaUrl && <img src={st.mediaUrl} alt="Status" className="w-full h-40 rounded-2xl object-cover" />}
                   {st.kind === 'VIDEO' && st.mediaUrl && <video src={st.mediaUrl} controls className="w-full h-40 rounded-2xl bg-slate-900" />}
                   {st.kind === 'VOICE' && st.mediaUrl && <audio src={st.mediaUrl} controls className="w-full" />}
-                  <p className="text-sm text-slate-800 font-medium">{st.text}</p>
+                  {st.kind === 'TEXT' && (
+                    <div
+                      className="rounded-2xl p-4 text-white text-sm font-semibold min-h-[84px] flex items-center justify-center text-center"
+                      style={{ background: st.bgCss || STATUS_BG_PRESETS[0].css }}
+                    >
+                      {st.text}
+                    </div>
+                  )}
+                  {st.kind !== 'TEXT' && <p className="text-sm text-slate-800 font-medium">{st.text}</p>}
+                  {st.musicTag && <p className="text-[11px] font-bold text-amber-700">Music: {st.musicTag}</p>}
                   <p className="text-[11px] font-bold text-[#6D28D9]">
-                    👁 {Array.isArray(st.viewers) ? st.viewers.length : 1} viewers
+                    👁 {Array.isArray(st.viewers) ? st.viewers.length : 1} viewers · Tap to view &amp; react
                   </p>
                 </div>
               ))}
@@ -1747,759 +2219,1186 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           </section>
         )}
 
-        {/* CHATS WORKSPACE */}
+        {/* CHATS WORKSPACE — 3-COLUMN PREMIUM LAYOUT */}
         {activeTab === 'CHATS' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
-            {/* Rooms List */}
-            <aside className="lg:col-span-4 space-y-2 p-4 rounded-3xl bg-slate-50 border border-slate-200">
-              <div className="flex items-center justify-between gap-2 px-1 mb-1">
-                <h2 className={`text-sm ${NEXUS_HEADING_CLASS}`}>Chats & Groups</h2>
-                <span className="text-[11px] font-bold text-[#1E7A46]">
-                  {connectedEduChat ? `✅ ${connectedEduChat.phoneMasked}` : '☁️ Cloud Synced'}
-                </span>
+          <div className="flex flex-col xl:flex-row gap-4 flex-1 items-stretch">
+            {/* LEFT COLUMN: EFADO MOMENT + STORIES STRIP + GLOBAL SEARCH + SMART FOLDERS + RICH CHAT LIST */}
+            <aside
+              className={`w-full xl:w-[330px] shrink-0 p-3.5 rounded-3xl border backdrop-blur-md shadow-xl flex flex-col gap-3 max-h-[760px] ${
+                darkMode
+                  ? 'bg-[#0B1628]/90 border-white/10 text-white'
+                  : 'bg-white/90 border-emerald-900/10 text-slate-900'
+              }`}
+            >
+              {/* EFADO Moment daily quote */}
+              <div className="p-2.5 rounded-2xl bg-gradient-to-r from-[#0A4D2E] via-[#136038] to-[#8C640F] text-white text-[11px] shadow-sm">
+                <p className="font-bold uppercase tracking-wider text-amber-200 text-[10px]">EFADO Moment</p>
+                <p className="leading-snug mt-0.5">{dailyMoment}</p>
               </div>
-              <div className="flex gap-1.5 pb-1">
-                {(['ALL', 'ARCHIVED', 'STARRED'] as const).map((f) => (
+
+              {/* Instagram-style Stories / Status Circular Strip */}
+              <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('STATUS')}
+                  className="flex flex-col items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <div className="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-[#0A4D2E] via-[#1E7A46] to-[#D4A017]">
+                    <div className={`w-full h-full rounded-full flex items-center justify-center ${darkMode ? 'bg-[#0B1628]' : 'bg-white'}`}>
+                      <Plus className="w-5 h-5 text-[#1E7A46]" />
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-semibold w-12 truncate text-center">Add</span>
+                </button>
+                {statuses.slice(0, 10).map((st) => (
                   <button
-                    key={f}
-                    onClick={() => setChatFilter(f)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] ${chatFilter === f ? NEXUS_BTN_GREEN : NEXUS_BTN_DARK}`}
+                    key={st.id}
+                    type="button"
+                    onClick={() => {
+                      efadoNexusApi.connect.markStatusViewed(user, st.statusId || st.id);
+                      setViewingStatus(st);
+                    }}
+                    className="flex flex-col items-center gap-1 shrink-0 cursor-pointer"
                   >
-                    {f === 'ALL' ? 'All' : f === 'ARCHIVED' ? 'Archived' : 'Starred'}
+                    <div className="w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-amber-400 via-emerald-500 to-sky-500">
+                      <div className={`w-full h-full rounded-full bg-gradient-to-br ${getAvatarGradient(st.ownerName || st.id)} text-white flex items-center justify-center text-xs font-bold border-2 ${darkMode ? 'border-[#0B1628]' : 'border-white'}`}>
+                        {getInitials(st.ownerName || 'EF')}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-semibold w-12 truncate text-center">{String(st.ownerName || 'Member').split(' ')[0]}</span>
                   </button>
                 ))}
               </div>
-              <div className="space-y-2 max-h-[520px] overflow-y-auto">
+
+              {/* Header + Cloud Synced status */}
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <h2 className="text-sm font-black">Chats &amp; Groups</h2>
+                <span className="text-[11px] font-bold text-emerald-600">
+                  {connectedEduChat ? `Synced ${connectedEduChat.phoneMasked}` : 'Cloud Synced'}
+                </span>
+              </div>
+
+              {/* Global Search */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={globalSearch}
+                  onChange={(e) => setGlobalSearch(e.target.value)}
+                  placeholder="Global search chats, groups, seminars..."
+                  className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs ${
+                    darkMode
+                      ? 'bg-white/10 border-white/15 text-white placeholder:text-slate-400'
+                      : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                />
+              </div>
+
+              {/* Smart Folders */}
+              <div className="flex gap-1 overflow-x-auto pb-1">
+                {SMART_FOLDERS.map((sf) => (
+                  <button
+                    key={sf.id}
+                    type="button"
+                    onClick={() => {
+                      setSmartFolder(sf.id);
+                      if (sf.id === 'ARCHIVED') setChatFilter('ARCHIVED');
+                      else if (sf.id === 'STARRED') setChatFilter('STARRED');
+                      else setChatFilter('ALL');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                      smartFolder === sf.id
+                        ? 'bg-[#0A4D2E] text-white'
+                        : darkMode
+                          ? 'bg-white/10 text-slate-200 hover:bg-white/15'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {sf.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Rich Chat List */}
+              <div className="space-y-1.5 flex-1 overflow-y-auto pr-0.5">
                 {sortedRooms.map((room) => {
-                  const selected = room.id === activeRoomId;
+                  const selected = room.id === activeRoomId && hasSelectedChat;
                   const pref = chatPrefs[room.id] || {};
+                  const isTypingHere =
+                    room.id === activeRoomId &&
+                    roomMetaDoc?.typingUser &&
+                    Date.now() - Number(roomMetaDoc?.typingAtMs || 0) < 6000;
+                  const unreadCount = Number(pref.unreadCount || 0);
+                  const roomLastTime = room.id === activeRoomId && combinedMessages.length > 0
+                    ? formatRelativeTime(combinedMessages[combinedMessages.length - 1]?.timestamp || combinedMessages[combinedMessages.length - 1]?.createdAt)
+                    : 'Now';
+                  const lastPreview = room.id === activeRoomId && combinedMessages.length > 0
+                    ? combinedMessages[combinedMessages.length - 1]
+                    : null;
                   return (
                     <button
                       key={room.id}
-                      onClick={() => setActiveRoomId(room.id)}
-                      className={`w-full text-left p-3.5 rounded-2xl border transition-colors ${
+                      type="button"
+                      onClick={() => {
+                        setActiveRoomId(room.id);
+                        setHasSelectedChat(true);
+                      }}
+                      className={`w-full text-left p-2.5 rounded-2xl border flex items-center gap-2.5 transition-all cursor-pointer ${
                         selected
-                          ? 'bg-emerald-50 border-[#1E7A46] shadow-sm'
-                          : 'bg-white border-slate-200 hover:bg-emerald-50/40'
+                          ? darkMode
+                            ? 'bg-emerald-900/50 border-emerald-400 shadow-sm'
+                            : 'bg-emerald-50 border-[#1E7A46] shadow-sm'
+                          : darkMode
+                            ? 'bg-white/5 border-white/10 hover:bg-white/10'
+                            : 'bg-white border-slate-100 hover:bg-emerald-50/40'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className={`text-sm truncate ${NEXUS_HEADING_CLASS}`}>
-                          {pref.pinned ? '📌 ' : ''}{pref.lockedPin ? '🔒 ' : ''}{pref.muted ? '🔕 ' : ''}{room.name}
-                        </p>
-                        <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${room.badge}`}>
-                          {room.kind.split(' ')[0]}
-                        </span>
+                      <div className="relative shrink-0">
+                        <div className={`w-11 h-11 rounded-full bg-gradient-to-br ${getAvatarGradient(room.id)} text-white flex items-center justify-center text-xs font-bold ring-2 ring-emerald-500`}>
+                          {getInitials(room.name)}
+                        </div>
+                        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-white" />
                       </div>
-                      <p className="text-xs text-slate-600 mt-0.5">{room.kind}</p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold truncate">
+                            {pref.pinned ? '📌 ' : ''}{pref.lockedPin ? '🔒 ' : ''}{room.name}
+                          </p>
+                          <span className={`text-[10px] shrink-0 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                            {roomLastTime}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                          {isTypingHere ? (
+                            <span className="text-[11px] font-semibold text-emerald-600 inline-flex items-center gap-1">
+                              <span>{roomMetaDoc.typingUser}</span>
+                              <span className="inline-flex gap-0.5">
+                                <span className="efado-typing-dot w-1 h-1 rounded-full bg-emerald-500" />
+                                <span className="efado-typing-dot w-1 h-1 rounded-full bg-emerald-500" />
+                                <span className="efado-typing-dot w-1 h-1 rounded-full bg-emerald-500" />
+                              </span>
+                            </span>
+                          ) : (
+                            <p className={`text-[11px] truncate inline-flex items-center gap-1 ${darkMode ? 'text-slate-300' : 'text-slate-500'}`}>
+                              {lastPreview?.msgType === 'voice' && <Mic className="w-3 h-3 text-emerald-600 shrink-0" />}
+                              {lastPreview?.msgType === 'image' && <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />}
+                              <span className="truncate">{lastPreview ? String(lastPreview.content || room.kind) : room.kind}</span>
+                            </p>
+                          )}
+                          {unreadCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#D4A017] text-[#0A1D4E] text-[10px] font-black shrink-0">
+                              {unreadCount}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}
+                {sortedRooms.length === 0 && (
+                  <p className="text-xs text-center py-6 opacity-70">No chats match this folder or search.</p>
+                )}
               </div>
             </aside>
 
-            {/* Chat Thread */}
-            <section className="lg:col-span-8 rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col min-h-[560px]">
-              {/* Room Header */}
-              <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className={`text-base ${NEXUS_HEADING_CLASS}`}>{currentRoom.name}</h3>
-                  <p className="text-xs font-semibold text-[#1E7A46]">
-                    {roomMetaDoc?.recordingUser && Date.now() - Number(roomMetaDoc?.recordingAtMs || 0) < 15000
-                      ? `🎙 ${roomMetaDoc.recordingUser} is recording a voice note...`
-                      : roomMetaDoc?.typingUser && Date.now() - Number(roomMetaDoc?.typingAtMs || 0) < 6000
-                        ? `${roomMetaDoc.typingUser} is typing...`
-                        : `Online · 🔒 Encrypted${offlineQueue.length > 0 ? ` · ${offlineQueue.length} queued offline` : ''}`}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search..."
-                      className="min-h-[36px] w-28 sm:w-36 pl-8 pr-2 py-1 rounded-xl bg-slate-50 border border-slate-300 text-xs"
-                    />
+            {/* MIDDLE COLUMN: ACTIVE CHAT OR EMPTY STATE */}
+            <section
+              className={`flex-1 min-w-0 rounded-3xl border shadow-2xl flex flex-col min-h-[640px] max-h-[760px] overflow-hidden ${
+                darkMode
+                  ? 'bg-[#071427]/90 border-white/10 text-white'
+                  : 'bg-white/95 border-emerald-900/10 text-slate-900'
+              }`}
+            >
+              {!hasSelectedChat ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-5">
+                  <svg width="160" height="120" viewBox="0 0 160 120" className="mx-auto">
+                    <rect x="14" y="20" width="84" height="52" rx="18" fill="#0A4D2E" fillOpacity="0.9" />
+                    <rect x="28" y="36" width="54" height="6" rx="3" fill="#FDE047" />
+                    <rect x="28" y="48" width="38" height="6" rx="3" fill="#ffffff" fillOpacity="0.85" />
+                    <rect x="62" y="52" width="84" height="52" rx="18" fill="#0F4C8C" fillOpacity="0.92" />
+                    <rect x="76" y="68" width="54" height="6" rx="3" fill="#ffffff" />
+                    <rect x="76" y="80" width="36" height="6" rx="3" fill="#A7F3D0" />
+                  </svg>
+                  <div>
+                    <h3 className="text-xl font-black">Select a chat to start</h3>
+                    <p className={`text-sm mt-1 ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+                      Encrypted chats, AI writing &amp; translation, voice rooms, seminars, and wallet transfers in one place.
+                    </p>
                   </div>
-                  <select
-                    value={autoTranslateLang}
-                    onChange={(e) => setAutoTranslateLang(e.target.value as 'off' | NexusLanguageCode)}
-                    className="min-h-[36px] px-2 py-1 rounded-xl bg-sky-50 border border-sky-300 text-[#0F4C8C] text-xs font-extrabold"
-                    title="Auto-Translate all incoming messages"
-                    aria-label="Auto-Translate incoming messages"
-                  >
-                    <option value="off">🌐 Auto: Off</option>
-                    {TRANSLATE_LANGUAGES.map((l) => (
-                      <option key={l.code} value={l.code}>
-                        🌐 Auto: {l.label}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={summarizingChat}
-                    onClick={() => void handleSummarizeChat()}
-                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                    title="Summarize this chat with AI"
-                  >
-                    {summarizingChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">Summarize</span>
-                  </button>
-                  <select
-                    value={disappearingHours}
-                    onChange={(e) => setDisappearingHours(Number(e.target.value))}
-                    className="min-h-[36px] px-2 py-1 rounded-xl bg-purple-50 border border-purple-300 text-[#6D28D9] text-xs font-extrabold"
-                    title="Disappearing messages timer"
-                  >
-                    <option value={0}>Disappear: Off</option>
-                    <option value={24}>24h</option>
-                    <option value={168}>7d</option>
-                    <option value={2160}>90d</option>
-                  </select>
-                  <button
-                    onClick={() => efadoNexusApi.connect.updateChatPreference(user, activeRoomId, { ...currentPref, pinned: !currentPref.pinned })}
-                    className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs ${currentPref.pinned ? NEXUS_BTN_GREEN : NEXUS_BTN_DARK}`}
-                    title="Pin chat"
-                  >
-                    <Pin className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => efadoNexusApi.connect.updateChatPreference(user, activeRoomId, { ...currentPref, muted: !currentPref.muted })}
-                    className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs ${currentPref.muted ? NEXUS_BTN_PRIMARY : NEXUS_BTN_DARK}`}
-                    title="Mute notifications"
-                  >
-                    <BellOff className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => efadoNexusApi.connect.updateChatPreference(user, activeRoomId, { ...currentPref, archived: !currentPref.archived })}
-                    className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs ${currentPref.archived ? NEXUS_BTN_PRIMARY : NEXUS_BTN_DARK}`}
-                    title="Archive chat"
-                  >
-                    <Archive className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => setShowGroupInfoModal(true)}
-                    className={`min-h-[36px] px-2.5 py-1 rounded-xl ${NEXUS_BTN_PRIMARY} text-xs flex items-center gap-1`}
-                    title="Group / Chat Info"
-                  >
-                    <Info className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleStartCall('VOICE')}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl ${NEXUS_BTN_GREEN} text-xs flex items-center gap-1`}
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>Call</span>
-                  </button>
-                  <button
-                    onClick={() => handleStartCall('VIDEO')}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl ${NEXUS_BTN_PRIMARY} text-xs flex items-center gap-1`}
-                  >
-                    <Video className="w-3.5 h-3.5" />
-                    <span>Video</span>
-                  </button>
-                </div>
-              </div>
-
-              {chatSummary && (
-                <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-black inline-flex items-center gap-1.5 text-indigo-800">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      AI Chat Summary
-                    </span>
-                    <button type="button" onClick={() => setChatSummary(null)} className="p-0.5 hover:bg-indigo-100 rounded cursor-pointer">
-                      <X className="w-3.5 h-3.5" />
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button type="button" onClick={() => setHasSelectedChat(true)} className={`px-4 py-2 rounded-xl text-xs font-bold ${NEXUS_BTN_GREEN} cursor-pointer`}>
+                      Open Active Chat
                     </button>
-                  </div>
-                  <p className="whitespace-pre-wrap leading-relaxed font-medium">{chatSummary}</p>
-                </div>
-              )}
-
-              {/* Chat Lock Screen or Messages */}
-              {isRoomLocked ? (
-                <div className="flex-1 flex flex-col items-center justify-center p-6 space-y-3 bg-slate-50">
-                  <Lock className="w-8 h-8 text-[#0F4C8C]" />
-                  <p className={`text-sm ${NEXUS_HEADING_CLASS}`}>This chat is locked</p>
-                  <div className="flex gap-2">
-                    <input
-                      type="password"
-                      value={pinEntry}
-                      onChange={(e) => setPinEntry(e.target.value)}
-                      placeholder="Enter chat PIN"
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
-                    />
-                    <button
-                      onClick={() => {
-                        if (pinEntry === currentPref.lockedPin) {
-                          setUnlockedRooms((p) => ({ ...p, [activeRoomId]: true }));
-                          setPinEntry('');
-                        } else {
-                          setFeedback('Incorrect chat PIN.');
-                        }
-                      }}
-                      className={`px-4 rounded-xl ${NEXUS_BTN_PRIMARY} text-xs`}
-                    >
-                      Unlock
+                    <button type="button" onClick={() => setActiveTab('COMMUNITIES')} className={`px-4 py-2 rounded-xl text-xs font-bold ${NEXUS_BTN_PRIMARY} cursor-pointer`}>
+                      New Group / Channel
+                    </button>
+                    <button type="button" onClick={() => navigate('/hub/education')} className="px-4 py-2 rounded-xl text-xs font-bold bg-[#D4A017] text-[#0A1D4E] cursor-pointer">
+                      Join Seminar
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className={`flex-1 p-4 space-y-3 overflow-y-auto max-h-[420px] ${activeWallpaper.bg}`}>
-                  {msgHasMore && (
-                    <div className="text-center">
+                <>
+                  {/* Sticky Blurred Glass Room Top Bar */}
+                  <div
+                    className={`sticky top-0 z-10 px-4 py-3 border-b backdrop-blur-md flex flex-wrap items-center justify-between gap-2 ${
+                      darkMode ? 'bg-[#0B1628]/85 border-white/10' : 'bg-white/85 border-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <button
-                        disabled={loadingOlder}
-                        onClick={async () => {
-                          setLoadingOlder(true);
-                          try {
-                            const page = await efadoNexusApi.connect.fetchMessagesPage(activeRoomId, msgLastDoc, 50);
-                            setOlderMessages((prev) => [...page.items, ...prev]);
-                            setMsgLastDoc(page.lastDoc);
-                            setMsgHasMore(page.hasMore);
-                          } catch {}
-                          setLoadingOlder(false);
-                        }}
-                        className={`px-3 py-1 rounded-xl ${NEXUS_BTN_DARK} text-xs`}
+                        type="button"
+                        onClick={() => setHasSelectedChat(false)}
+                        className="xl:hidden p-1.5 rounded-lg hover:bg-black/10 cursor-pointer"
+                        aria-label="Back to chat list"
                       >
-                        {loadingOlder ? 'Loading...' : 'Load older messages'}
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowProfileQrModal(true)}
+                        className="relative shrink-0 cursor-pointer"
+                        title="View Profile & QR Code"
+                      >
+                        <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${getAvatarGradient(currentRoom.id)} text-white flex items-center justify-center text-xs font-bold ring-2 ring-emerald-500`}>
+                          {getInitials(currentRoom.name)}
+                        </div>
+                        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white" />
+                      </button>
+                      <div className="min-w-0">
+                        <h3 className="text-sm sm:text-base font-black truncate inline-flex items-center gap-1">
+                          <span className="truncate">{currentRoom.name}</span>
+                          {isVerifiedRoom && <BadgeCheck className="w-4 h-4 text-sky-500 shrink-0" />}
+                        </h3>
+                        <p className="text-[11px] font-semibold text-emerald-600 truncate">
+                          {roomMetaDoc?.recordingUser && Date.now() - Number(roomMetaDoc?.recordingAtMs || 0) < 15000
+                            ? `${roomMetaDoc.recordingUser} is recording a voice note...`
+                            : roomMetaDoc?.typingUser && Date.now() - Number(roomMetaDoc?.typingAtMs || 0) < 6000
+                              ? `${roomMetaDoc.typingUser} is typing...`
+                              : `Online · Encrypted${secretChats[activeRoomId] ? ' · Secret Shield ON' : ''}${offlineQueue.length > 0 ? ` · ${offlineQueue.length} queued` : ''}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search..."
+                          className={`min-h-[34px] w-24 sm:w-32 pl-8 pr-2 py-1 rounded-xl border text-xs ${
+                            darkMode ? 'bg-white/10 border-white/15 text-white placeholder:text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-900'
+                          }`}
+                        />
+                      </div>
+                      <select
+                        value={autoTranslateLang}
+                        onChange={(e) => setAutoTranslateLang(e.target.value as 'off' | NexusLanguageCode)}
+                        className="min-h-[34px] px-2 py-1 rounded-xl bg-sky-50 border border-sky-300 text-[#0F4C8C] text-[11px] font-extrabold"
+                        title="Auto-Translate all incoming messages"
+                        aria-label="Auto-Translate incoming messages"
+                      >
+                        <option value="off">Auto: Off</option>
+                        {TRANSLATE_LANGUAGES.map((l) => (
+                          <option key={l.code} value={l.code}>
+                            Auto: {l.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={summarizingChat}
+                        onClick={() => void handleSummarizeChat()}
+                        className="min-h-[34px] px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                        title="Summarize chat with AI"
+                      >
+                        {summarizingChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                        <span className="hidden sm:inline">Summary</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowVoiceRoomModal(true)}
+                        className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#0A1D4E] text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        title="Open Live Audio Voice Room"
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        <span className="hidden md:inline">Room</span>
+                      </button>
+                      <button
+                        onClick={() => handleStartCall('VOICE')}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-xl ${NEXUS_BTN_GREEN} text-[11px] flex items-center gap-1 cursor-pointer`}
+                        title="Voice Call"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleStartCall('VIDEO')}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-xl ${NEXUS_BTN_PRIMARY} text-[11px] flex items-center gap-1 cursor-pointer`}
+                        title="Video Call"
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowDetailsPanel((v) => !v)}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] flex items-center gap-1 cursor-pointer ${
+                          showDetailsPanel ? 'bg-[#0A4D2E] text-white' : 'bg-slate-200 text-slate-900'
+                        }`}
+                        title="Toggle Chat Details Panel (Wallpapers, Media, Files, Links, Lock)"
+                      >
+                        <PanelRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Pinned Seminar Class Card at top of Seminar / Exam chats */}
+                  {isSeminarRoom && (
+                    <div className="mx-3 mt-2.5 p-3 rounded-2xl bg-gradient-to-r from-[#0A4D2E] via-[#12623a] to-[#0A1D4E] text-white shadow-md flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-black text-amber-300 inline-flex items-center gap-1.5">
+                          <GraduationCap className="w-4 h-4" />
+                          <span>Pinned Class · {currentRoom.name}</span>
+                        </p>
+                        <p className="text-[11px] text-emerald-100 mt-0.5">
+                          Check Time Lock schedule, class materials, attendance, or pay for the next class.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => navigate('/hub/education')}
+                          className="px-3 py-1.5 rounded-lg bg-amber-400 text-[#0A1D4E] font-black cursor-pointer"
+                        >
+                          Join Class
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowQuizModal(true)}
+                          className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold cursor-pointer"
+                        >
+                          Quiz / Assign
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowPayNextSeminarModal(true)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold cursor-pointer"
+                        >
+                          Pay ₦5,000
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {chatSummary && (
+                    <div className="mx-3 mt-2.5 p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black inline-flex items-center gap-1.5 text-indigo-800">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          AI Chat Summary
+                        </span>
+                        <button type="button" onClick={() => setChatSummary(null)} className="p-0.5 hover:bg-indigo-100 rounded cursor-pointer">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <p className="whitespace-pre-wrap leading-relaxed font-medium">{chatSummary}</p>
+                    </div>
+                  )}
+
+                  {/* Chat Lock Screen or Messages */}
+                  {isRoomLocked ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-6 space-y-3 bg-slate-50 text-slate-900">
+                      <Lock className="w-8 h-8 text-[#0F4C8C]" />
+                      <p className={`text-sm ${NEXUS_HEADING_CLASS}`}>This chat is locked</p>
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          value={pinEntry}
+                          onChange={(e) => setPinEntry(e.target.value)}
+                          placeholder="Enter chat PIN"
+                          className="min-h-[40px] px-3 rounded-xl border border-slate-300 text-sm"
+                        />
+                        <button
+                          onClick={() => {
+                            if (pinEntry === currentPref.lockedPin) {
+                              setUnlockedRooms((p) => ({ ...p, [activeRoomId]: true }));
+                              setPinEntry('');
+                            } else {
+                              setFeedback('Incorrect chat PIN.');
+                            }
+                          }}
+                          className={`px-4 rounded-xl ${NEXUS_BTN_PRIMARY} text-xs cursor-pointer`}
+                        >
+                          Unlock
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className="flex-1 p-4 space-y-3 overflow-y-auto relative"
+                      style={
+                        customWallpaperUrl
+                          ? { backgroundImage: `url("${customWallpaperUrl}")`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                          : activeWallpaper.style
+                      }
+                    >
+                      {/* Subtle low-opacity EFADO watermark */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none select-none sticky top-1/2 -translate-y-1/2 text-center opacity-[0.045] text-5xl sm:text-6xl font-black tracking-[0.25em] text-[#0A4D2E] -mb-14"
+                      >
+                        EFADO
+                      </div>
+
+                      {secretChats[activeRoomId] && (
+                        <div className="sticky top-0 z-10 flex items-center justify-center">
+                          <span className="px-3 py-1 rounded-full bg-slate-900/75 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1 backdrop-blur">
+                            <Shield className="w-3 h-3" />
+                            Secret Chat Active · {user.displayName || 'Member'}
+                          </span>
+                        </div>
+                      )}
+
+                      {msgHasMore && (
+                        <div className="text-center">
+                          <button
+                            disabled={loadingOlder}
+                            onClick={async () => {
+                              setLoadingOlder(true);
+                              try {
+                                const page = await efadoNexusApi.connect.fetchMessagesPage(activeRoomId, msgLastDoc, 50);
+                                setOlderMessages((prev) => [...page.items, ...prev]);
+                                setMsgLastDoc(page.lastDoc);
+                                setMsgHasMore(page.hasMore);
+                              } catch {}
+                              setLoadingOlder(false);
+                            }}
+                            className={`px-3 py-1 rounded-xl ${NEXUS_BTN_DARK} text-xs cursor-pointer`}
+                          >
+                            {loadingOlder ? 'Loading...' : 'Load older messages'}
+                          </button>
+                        </div>
+                      )}
+
+                      {visibleMessages.length === 0 ? (
+                        <div className="text-center py-12 text-sm font-semibold px-4">
+                          <span className="px-4 py-2 rounded-full bg-black/15 backdrop-blur text-current">
+                            No messages here yet. Say hello to start the conversation!
+                          </span>
+                        </div>
+                      ) : (
+                        visibleMessages.map((m) => {
+                          const isMine = m.senderId === user.uid || m.userId === user.uid;
+                          const isStarred = Array.isArray(m.starredBy) && m.starredBy.includes(user.uid);
+                          const viewOnceUsed = m.viewOnce && Array.isArray(m.viewOnceOpenedBy) && m.viewOnceOpenedBy.includes(user.uid);
+                          const canEdit = isMine && !m.deletedForEveryone && (!m.createdAtMs || Date.now() - m.createdAtMs <= 15 * 60 * 1000);
+                          const isAirtime = m.msgType === 'money' && m.moneyReceipt?.kind === 'AIRTIME';
+                          const selectedQuizOpt = quizAnswers[m.id];
+                          const asgnSub = assignmentSubs[m.id];
+                          return (
+                            <div key={m.id} className={`flex flex-col efado-msg-pop ${isMine ? 'items-end' : 'items-start'}`}>
+                              <div
+                                className={`max-w-[85%] sm:max-w-[76%] px-3.5 py-2.5 shadow-md space-y-1.5 relative ${
+                                  isMine
+                                    ? `${activeChatTheme.mineBubbleClass} rounded-[18px] rounded-br-[4px]`
+                                    : activeWallpaper.isDark || darkMode
+                                      ? 'bg-[#102038]/95 text-white border border-white/10 rounded-[18px] rounded-bl-[4px]'
+                                      : 'bg-white text-slate-900 border border-slate-100 rounded-[18px] rounded-bl-[4px]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <span className={`text-[11px] font-bold ${isMine ? 'text-white/85' : activeWallpaper.isDark || darkMode ? 'text-emerald-300' : 'text-[#0F4C8C]'}`}>
+                                    {m.senderName || m.ownerName || 'Member'}
+                                    {m.forwardedFrom ? ' · Forwarded' : ''}
+                                  </span>
+                                  <span className="text-[10px] opacity-80 flex items-center gap-1">
+                                    {isStarred && '⭐'}
+                                    {m.disappearing && '⏱'}
+                                    {m.edited && 'Edited'}
+                                  </span>
+                                </div>
+
+                                {m.replyTo && (
+                                  <div className={`p-2 rounded-xl text-xs border-l-4 ${isMine ? 'bg-black/20 border-amber-300 text-white' : 'bg-slate-100 border-[#0F4C8C] text-slate-700'}`}>
+                                    <p className="font-bold">{m.replyTo.senderName}</p>
+                                    <p className="truncate">{m.replyTo.snippet}</p>
+                                  </div>
+                                )}
+
+                                <p className="text-sm whitespace-pre-wrap leading-relaxed">{m.content}</p>
+
+                                {translatingIds[m.id] && (
+                                  <p className={`text-[11px] flex items-center gap-1 opacity-85 ${isMine ? 'text-emerald-100' : 'text-sky-600'}`}>
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <span>Translating...</span>
+                                  </p>
+                                )}
+
+                                {msgTranslateErrors[m.id] && (
+                                  <p className={`text-[11px] font-bold ${isMine ? 'text-amber-200' : 'text-rose-600'}`}>
+                                    {msgTranslateErrors[m.id]}
+                                  </p>
+                                )}
+
+                                {msgTranslations[m.id] && (
+                                  <div className={`text-xs p-2.5 rounded-xl border ${isMine ? 'bg-black/25 border-white/25 text-white' : 'bg-sky-50 border-sky-200 text-[#0F4C8C]'}`}>
+                                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                                      <span className="text-[10px] font-black uppercase tracking-wider opacity-85">
+                                        {msgTranslations[m.id].label} Translation
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setMsgTranslations((p) => {
+                                            const next = { ...p };
+                                            delete next[m.id];
+                                            return next;
+                                          })
+                                        }
+                                        className="text-[10px] underline opacity-75 cursor-pointer"
+                                      >
+                                        Hide
+                                      </button>
+                                    </div>
+                                    <p className="whitespace-pre-wrap font-semibold">{msgTranslations[m.id].text}</p>
+                                  </div>
+                                )}
+
+                                {m.msgType === 'seminar_notice' && (
+                                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-sky-50 border border-emerald-300 text-[#0A1D4E] space-y-2 mt-1">
+                                    <div className="flex items-center justify-between gap-2 text-[11px] font-black text-[#0A4D2E]">
+                                      <span className="inline-flex items-center gap-1">
+                                        <GraduationCap className="w-3.5 h-3.5" />
+                                        {m.topic || 'EFADO Live Seminar'}
+                                      </span>
+                                      {(m.seminarCode || m.pinCode) && (
+                                        <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200">
+                                          {m.seminarCode || m.pinCode}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate('/hub/education')}
+                                      className="w-full py-2 px-3 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-[#FDE047] text-xs font-black cursor-pointer flex items-center justify-center gap-1.5"
+                                    >
+                                      <Video className="w-3.5 h-3.5" />
+                                      <span>Join Seminar Class / View Schedule</span>
+                                    </button>
+                                  </div>
+                                )}
+
+                                {/* GOLD MONEY BUBBLE & AIRTIME BUBBLE */}
+                                {m.msgType === 'money' && m.moneyReceipt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReceiptModalMsg(m)}
+                                    className="w-full text-left p-3 rounded-2xl bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#B45309] text-[#0A1D4E] shadow-md space-y-1 cursor-pointer"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase">
+                                        <Coins className="w-4 h-4" />
+                                        {isAirtime ? 'Airtime Sent' : isMine ? 'Money Sent' : 'Money Received'}
+                                      </span>
+                                      {isAirtime && m.moneyReceipt.network && (
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${NETWORK_BADGE_COLORS[String(m.moneyReceipt.network).toUpperCase()] || 'bg-black text-white'}`}>
+                                          {String(m.moneyReceipt.network).toUpperCase()}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xl font-black tabular-nums">
+                                      ₦{Number(m.moneyReceipt.amount || 0).toLocaleString()}
+                                    </p>
+                                    <p className="text-[11px] font-bold opacity-85">
+                                      Ref: {m.moneyReceipt.ref} · Tap to view receipt
+                                    </p>
+                                  </button>
+                                )}
+
+                                {/* ENHANCED MARKET CARD */}
+                                {m.msgType === 'market' && m.marketProduct && (
+                                  <div className="p-2.5 rounded-2xl bg-white text-slate-900 border border-amber-300 shadow-sm space-y-2">
+                                    {m.marketProduct.imageUrl && (
+                                      <img src={m.marketProduct.imageUrl} alt={m.marketProduct.title} className="w-full h-32 rounded-xl object-cover" />
+                                    )}
+                                    <div>
+                                      <p className="text-xs font-black">{m.marketProduct.title}</p>
+                                      <p className="text-sm font-black text-[#B45309] tabular-nums">
+                                        ₦{Number(m.marketProduct.price || 0).toLocaleString()}
+                                      </p>
+                                      <p className="text-[10px] text-slate-600 font-semibold">
+                                        Stock left: {m.marketProduct.stock || 'Available'} · Verified Seller
+                                      </p>
+                                    </div>
+                                    <a
+                                      href={`/advert/${m.marketProduct.slug || m.marketProduct.id}`}
+                                      className={`block text-center px-3 py-1.5 rounded-lg ${NEXUS_BTN_GREEN} text-xs font-bold`}
+                                    >
+                                      Buy Now
+                                    </a>
+                                  </div>
+                                )}
+
+                                {/* INLINE QUIZ BUBBLE */}
+                                {m.msgType === 'quiz' && m.quizData && Array.isArray(m.quizData.options) && (
+                                  <div className="p-3 rounded-2xl bg-white text-slate-900 border border-emerald-300 space-y-2">
+                                    <p className="text-[10px] font-black uppercase text-[#0A4D2E]">{m.quizData.topic || 'Live Quiz'}</p>
+                                    <p className="text-xs font-bold">{m.quizData.question}</p>
+                                    <div className="space-y-1">
+                                      {m.quizData.options.map((opt: string, oi: number) => {
+                                        const isPicked = selectedQuizOpt === oi;
+                                        const isCorrect = Number(m.quizData.correctIndex) === oi;
+                                        return (
+                                          <button
+                                            key={oi}
+                                            type="button"
+                                            onClick={() => {
+                                              setQuizAnswers((p) => ({ ...p, [m.id]: oi }));
+                                              if (isCorrect) triggerCelebration('confetti');
+                                            }}
+                                            className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold text-left flex items-center justify-between cursor-pointer ${
+                                              selectedQuizOpt === undefined
+                                                ? 'bg-slate-100 hover:bg-emerald-50'
+                                                : isCorrect
+                                                  ? 'bg-emerald-600 text-white'
+                                                  : isPicked
+                                                    ? 'bg-rose-600 text-white'
+                                                    : 'bg-slate-100 opacity-70'
+                                            }`}
+                                          >
+                                            <span>{String.fromCharCode(65 + oi)}. {opt}</span>
+                                            {selectedQuizOpt !== undefined && isCorrect && <CheckCircle2 className="w-3.5 h-3.5" />}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    {selectedQuizOpt !== undefined && (
+                                      <p className="text-[11px] font-black text-[#0A4D2E]">
+                                        {selectedQuizOpt === Number(m.quizData.correctIndex) ? 'Score: 1/1 · Correct!' : 'Score: 0/1 · Review the highlighted answer.'}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* INLINE ASSIGNMENT BUBBLE */}
+                                {m.msgType === 'assignment' && m.assignmentData && (
+                                  <div className="p-3 rounded-2xl bg-sky-50 text-[#0A1D4E] border border-sky-300 space-y-2">
+                                    <p className="text-[10px] font-black uppercase text-[#0F4C8C]">Assignment</p>
+                                    <p className="text-xs font-bold">{m.assignmentData.title}</p>
+                                    {m.assignmentData.instructions && <p className="text-[11px] text-slate-700">{m.assignmentData.instructions}</p>}
+                                    {m.assignmentData.dueDate && <p className="text-[10px] font-bold text-amber-700">Due: {m.assignmentData.dueDate}</p>}
+                                    {asgnSub ? (
+                                      <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg">
+                                        Submitted: {asgnSub.fileName} · {asgnSub.status}
+                                      </p>
+                                    ) : (
+                                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F4C8C] text-white text-xs font-bold cursor-pointer">
+                                        <Paperclip className="w-3.5 h-3.5" />
+                                        <span>Submit File / Photo</span>
+                                        <input
+                                          type="file"
+                                          className="hidden"
+                                          onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            if (!f) return;
+                                            setAssignmentSubs((p) => ({
+                                              ...p,
+                                              [m.id]: { fileName: f.name, submittedAt: new Date().toLocaleTimeString(), status: 'Pending Tutor Mark' },
+                                            }));
+                                            setFeedback(`Assignment "${f.name}" submitted.`);
+                                          }}
+                                        />
+                                      </label>
+                                    )}
+                                  </div>
+                                )}
+
+                                {m.poll && Array.isArray(m.poll.options) && (
+                                  <div className="space-y-1 pt-1">
+                                    {m.poll.options.map((o: any, oi: number) => (
+                                      <button
+                                        key={oi}
+                                        onClick={() => efadoNexusApi.connect.voteChatPoll(user, m.id, m.poll, oi)}
+                                        className="w-full px-2.5 py-1.5 rounded-lg bg-white text-[#111111] text-xs font-extrabold flex justify-between cursor-pointer"
+                                      >
+                                        <span>{o.label}</span>
+                                        <span>{(o.votes || []).length} votes</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {m.msgType === 'voice' && m.mediaUrl && (
+                                  <NexusVoicePlayer
+                                    messageId={m.id}
+                                    audioUrl={m.mediaUrl}
+                                    durationHint={Number(m.voiceDuration || 0)}
+                                    initialTranscript={m.transcript || null}
+                                    isMine={isMine}
+                                    defaultLang={autoTranslateLang !== 'off' ? autoTranslateLang : 'english'}
+                                    onSaveTranscript={(id, txt, lang) => {
+                                      void efadoNexusApi.connect.saveMessageTranscript(id, txt, lang);
+                                    }}
+                                    onError={(msg) => setFeedback(msg)}
+                                  />
+                                )}
+
+                                {m.msgType === 'circle_video' && m.mediaUrl && (
+                                  <div className="w-48 h-48 rounded-full overflow-hidden ring-4 ring-amber-400 shadow-lg bg-black mx-auto">
+                                    <video src={m.mediaUrl} controls className="w-full h-full object-cover rounded-full" />
+                                  </div>
+                                )}
+
+                                {m.msgType === 'image' && m.mediaUrl && (
+                                  m.viewOnce ? (
+                                    viewOnceUsed ? (
+                                      <p className="text-xs italic opacity-80">View Once photo already opened</p>
+                                    ) : (
+                                      <button
+                                        onClick={() => efadoNexusApi.connect.openViewOnce(user, m.id)}
+                                        className="px-3 py-1.5 rounded-xl bg-white text-[#111111] text-xs font-extrabold cursor-pointer"
+                                      >
+                                        Tap to View Once Photo
+                                      </button>
+                                    )
+                                  ) : (
+                                    <img src={m.mediaUrl} alt="Shared" className="max-h-56 rounded-xl object-cover" />
+                                  )
+                                )}
+
+                                {m.msgType === 'video' && m.mediaUrl && (
+                                  <video src={m.mediaUrl} controls className="max-h-56 rounded-xl" />
+                                )}
+
+                                {m.msgType === 'file' && m.mediaUrl && (
+                                  <a
+                                    href={m.mediaUrl}
+                                    download={m.fileName || 'efado-file'}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold ${
+                                      isMine ? 'bg-black/25 text-white' : 'bg-slate-100 text-[#111111]'
+                                    }`}
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                    <span>Download {m.fileName || 'File'}</span>
+                                  </a>
+                                )}
+
+                                {(m.msgType === 'cbt_pin' || String(m.content || '').includes('Your EFADO CBT PIN is:')) && (
+                                  <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-50 to-emerald-50 border-2 border-[#6D28D9]/30 text-[#0A1D4E] space-y-2 mt-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#6D28D9] uppercase tracking-wider">
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                        {m.sectorLabel || m.sector || 'CBT'} Access PIN
+                                      </span>
+                                      {m.pinCode && (
+                                        <span className="font-mono text-xs font-black px-2 py-0.5 rounded-lg bg-white border border-purple-200">
+                                          {m.pinCode}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const matchedPin =
+                                          String(m.pinCode || '').trim() ||
+                                          String(m.content || '').match(/is:\s*([A-Z0-9-]{6,})/i)?.[1] ||
+                                          '';
+                                        if (matchedPin) {
+                                          navigator.clipboard?.writeText(matchedPin).catch(() => {});
+                                          savePendingTapActivatePin({
+                                            pin: matchedPin,
+                                            sector: m.sector || 'JAMB',
+                                          });
+                                        }
+                                        setFeedback(
+                                          matchedPin
+                                            ? `PIN ${matchedPin} copied! Opening Education Hub to activate...`
+                                            : 'Opening Education Hub to activate...'
+                                        );
+                                        navigate('/hub/education');
+                                      }}
+                                      className="w-full py-2.5 px-3 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-black shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
+                                    >
+                                      <KeyRound className="w-3.5 h-3.5 text-[#FDE047]" />
+                                      <span>Tap to Activate</span>
+                                    </button>
+                                  </div>
+                                )}
+
+                                {/* Quick Message Actions */}
+                                {!m.deletedForEveryone && (
+                                  <div className="flex flex-wrap items-center gap-1 pt-1 text-[10px]">
+                                    {activeChatTheme.emojiPreset.slice(0, 5).map((emo) => (
+                                      <button
+                                        key={emo}
+                                        type="button"
+                                        onClick={() => efadoNexusApi.connect.reactMessage(user, m.id, emo, m.reactions || {})}
+                                        className="hover:scale-125 transition-transform cursor-pointer"
+                                      >
+                                        {emo}
+                                      </button>
+                                    ))}
+                                    <button
+                                      type="button"
+                                      onClick={() => setReplyTo({ id: m.id, senderName: m.senderName || 'Member', snippet: String(m.content || '').slice(0, 60) })}
+                                      className="px-1.5 py-0.5 rounded bg-black/15 font-bold cursor-pointer"
+                                      title="Reply"
+                                    >
+                                      <Reply className="w-3 h-3 inline" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => efadoNexusApi.connect.toggleStarMessage(user, m.id, isStarred)}
+                                      className="px-1.5 py-0.5 rounded bg-black/15 font-bold cursor-pointer"
+                                      title="Star"
+                                    >
+                                      <Star className="w-3 h-3 inline" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        efadoNexusApi.connect.sendMessage(user, {
+                                          roomId: activeRoomId,
+                                          content: m.content,
+                                          forwardedFrom: m.senderName || 'Member',
+                                        })
+                                      }
+                                      className="px-1.5 py-0.5 rounded bg-black/15 font-bold cursor-pointer"
+                                      title="Forward"
+                                    >
+                                      <Forward className="w-3 h-3 inline" />
+                                    </button>
+                                    <select
+                                      value=""
+                                      onChange={(e) => {
+                                        const lang = e.target.value as NexusLanguageCode;
+                                        if (!lang) return;
+                                        void translateMessageNow(m.id, String(m.content || ''), lang);
+                                      }}
+                                      className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-bold text-[10px]"
+                                      aria-label="Translate message"
+                                    >
+                                      <option value="">Translate</option>
+                                      {TRANSLATE_LANGUAGES.map((l) => (
+                                        <option key={l.code} value={l.code}>
+                                          {l.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {m.msgType !== 'voice' && String(m.content || '').trim().length > 0 && (
+                                      <button
+                                        type="button"
+                                        disabled={loadingTtsId === m.id}
+                                        onClick={() =>
+                                          void handleToggleTtsListen(
+                                            m.id,
+                                            msgTranslations[m.id]?.text || String(m.content || ''),
+                                            msgTranslations[m.id]?.lang
+                                          )
+                                        }
+                                        className={`px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-0.5 cursor-pointer ${
+                                          playingTtsId === m.id
+                                            ? 'bg-amber-400 text-[#0A1D4E]'
+                                            : 'bg-black/15'
+                                        }`}
+                                        title="Listen (AI Voice)"
+                                      >
+                                        {loadingTtsId === m.id ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : playingTtsId === m.id ? (
+                                          <Square className="w-3 h-3" />
+                                        ) : (
+                                          <Volume2 className="w-3 h-3" />
+                                        )}
+                                        <span>{playingTtsId === m.id ? 'Stop' : 'Listen'}</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleBrowserVoiceRead(msgTranslations[m.id]?.text || String(m.content || ''))}
+                                      className="px-1.5 py-0.5 rounded bg-black/15 font-bold cursor-pointer"
+                                      title="Accessibility Voice Read"
+                                    >
+                                      Read
+                                    </button>
+                                    {canEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingMsg({ id: m.id, content: m.content, createdAtMs: m.createdAtMs });
+                                          setMessageText(m.content);
+                                        }}
+                                        className="px-1.5 py-0.5 rounded bg-black/15 font-bold cursor-pointer"
+                                        title="Edit (within 15m)"
+                                      >
+                                        <Edit3 className="w-3 h-3 inline" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => efadoNexusApi.connect.deleteMessage(user, m.id, isMine ? 'FOR_EVERYONE' : 'FOR_ME')}
+                                      className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white font-bold cursor-pointer"
+                                      title="Delete"
+                                    >
+                                      <Trash2 className="w-3 h-3 inline" />
+                                    </button>
+                                  </div>
+                                )}
+
+                                {/* Time + Double Blue Ticks INSIDE Bubble */}
+                                <div className={`flex items-center justify-end gap-1 text-[10px] pt-0.5 ${isMine ? 'text-white/80' : 'text-slate-400'}`}>
+                                  <span>{formatRelativeTime(m.timestamp || m.createdAt)}</span>
+                                  {isMine && <CheckCheck className="w-3.5 h-3.5 text-sky-300" />}
+                                </div>
+                              </div>
+
+                              {/* Floating Reactions Under Bubble */}
+                              {m.reactions && Object.keys(m.reactions).length > 0 && (
+                                <div className={`flex flex-wrap gap-1 -mt-1.5 px-2 z-10 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                  {Object.entries(m.reactions).map(([emo, list]: any) =>
+                                    Array.isArray(list) && list.length > 0 ? (
+                                      <span key={emo} className="px-1.5 py-0.5 rounded-full bg-white text-[#111111] shadow border border-slate-200 text-[10px] font-bold">
+                                        {emo} {list.length}
+                                      </span>
+                                    ) : null
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                      <div ref={bottomRef} />
+                    </div>
+                  )}
+
+                  {/* Smart AI Reply Chips + Reply Banner + Poll/Sticker Drawers */}
+                  {smartReplies.length > 0 && (
+                    <div className="px-3.5 py-2 bg-indigo-50 border-t border-indigo-200 flex flex-wrap gap-1.5 items-center">
+                      <span className="text-[11px] font-extrabold text-[#3730A3]">EFADO AI Reply:</span>
+                      {smartReplies.map((sr, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setMessageText(sr);
+                            setSmartReplies([]);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_PRIMARY} text-xs cursor-pointer`}
+                        >
+                          {sr}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {replyTo && (
+                    <div className="px-3.5 py-2 bg-sky-50 border-t border-sky-200 text-slate-900 flex items-center justify-between text-xs">
+                      <span>Replying to <strong>{replyTo.senderName}</strong>: &quot;{replyTo.snippet}&quot;</span>
+                      <button onClick={() => setReplyTo(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+                    </div>
+                  )}
+
+                  {showStickerBar && (
+                    <div className="px-3.5 py-2 bg-amber-50 border-t border-amber-200 flex flex-wrap gap-1.5">
+                      {CHAT_STICKERS.map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => {
+                            efadoNexusApi.connect.sendMessage(user, { roomId: activeRoomId, content: st, msgType: 'sticker' });
+                            setShowStickerBar(false);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_DARK} text-xs cursor-pointer`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {showPollCreator && (
+                    <div className="p-3 bg-purple-50 border-t border-purple-200 space-y-2 text-slate-900">
+                      <input value={pollQ} onChange={(e) => setPollQ(e.target.value)} placeholder="Chat poll question..." className="w-full px-3 py-1.5 rounded-lg bg-white border text-xs" />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input value={pollA} onChange={(e) => setPollA(e.target.value)} placeholder="Option A" className="px-3 py-1.5 rounded-lg bg-white border text-xs" />
+                        <input value={pollB} onChange={(e) => setPollB(e.target.value)} placeholder="Option B" className="px-3 py-1.5 rounded-lg bg-white border text-xs" />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!pollQ.trim() || !pollA.trim() || !pollB.trim()) return;
+                          await efadoNexusApi.connect.sendMessage(user, {
+                            roomId: activeRoomId,
+                            content: pollQ.trim(),
+                            msgType: 'poll',
+                            poll: { question: pollQ.trim(), options: [{ label: pollA.trim(), votes: [] }, { label: pollB.trim(), votes: [] }] },
+                          });
+                          setPollQ(''); setPollA(''); setPollB(''); setShowPollCreator(false);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg bg-[#6D28D9] text-white ${NEXUS_BTN_SHADOW} text-xs cursor-pointer`}
+                      >
+                        Send Poll
                       </button>
                     </div>
                   )}
 
-                  {visibleMessages.length === 0 ? (
-                    <div className="text-center py-12 text-sm text-slate-600 font-medium">
-                      No messages here yet. Send a friendly hello below!
-                    </div>
-                  ) : (
-                    visibleMessages.map((m) => {
-                      const isMine = m.senderId === user.uid || m.userId === user.uid;
-                      const isStarred = Array.isArray(m.starredBy) && m.starredBy.includes(user.uid);
-                      const viewOnceUsed = m.viewOnce && Array.isArray(m.viewOnceOpenedBy) && m.viewOnceOpenedBy.includes(user.uid);
-                      const canEdit = isMine && !m.deletedForEveryone && (!m.createdAtMs || Date.now() - m.createdAtMs <= 15 * 60 * 1000);
-                      return (
-                        <div key={m.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
-                          <div
-                            className={`max-w-[85%] p-3.5 rounded-2xl border space-y-1.5 ${
-                              isMine
-                                ? 'bg-[#1E7A46] text-white border-[#1E7A46]'
-                                : 'bg-white text-slate-900 border-slate-200 shadow-sm'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-3">
-                              <span className={`text-xs font-extrabold ${isMine ? 'text-emerald-100' : 'text-[#0F4C8C]'}`}>
-                                {m.senderName || m.ownerName || 'Member'}
-                                {m.forwardedFrom ? ` · Forwarded` : ''}
-                              </span>
-                              <span className="text-[10px] opacity-85 flex items-center gap-1">
-                                {isStarred && '⭐'}
-                                {m.disappearing && '⏱'}
-                                {m.edited && 'Edited'}
-                              </span>
-                            </div>
-
-                            {m.replyTo && (
-                              <div className={`p-2 rounded-xl text-xs border-l-4 ${isMine ? 'bg-emerald-800/60 border-white text-emerald-50' : 'bg-slate-100 border-[#0F4C8C] text-slate-700'}`}>
-                                <p className="font-bold">{m.replyTo.senderName}</p>
-                                <p className="truncate">{m.replyTo.snippet}</p>
-                              </div>
-                            )}
-
-                            <p className="text-sm whitespace-pre-wrap">{m.content}</p>
-
-                            {translatingIds[m.id] && (
-                              <p className={`text-[11px] flex items-center gap-1 opacity-85 ${isMine ? 'text-emerald-100' : 'text-[#0F4C8C]'}`}>
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                                <span>Translating...</span>
-                              </p>
-                            )}
-
-                            {msgTranslateErrors[m.id] && (
-                              <p className={`text-[11px] font-bold ${isMine ? 'text-amber-200' : 'text-rose-600'}`}>
-                                {msgTranslateErrors[m.id]}
-                              </p>
-                            )}
-
-                            {msgTranslations[m.id] && (
-                              <div className={`text-xs p-2.5 rounded-xl border ${isMine ? 'bg-emerald-900/70 border-emerald-400/40 text-white' : 'bg-sky-50 border-sky-200 text-[#0F4C8C]'}`}>
-                                <div className="flex items-center justify-between gap-2 mb-0.5">
-                                  <span className="text-[10px] font-black uppercase tracking-wider opacity-80">
-                                    🌐 {msgTranslations[m.id].label} Translation
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setMsgTranslations((p) => {
-                                        const next = { ...p };
-                                        delete next[m.id];
-                                        return next;
-                                      })
-                                    }
-                                    className="text-[10px] underline opacity-75 cursor-pointer"
-                                  >
-                                    Hide
-                                  </button>
-                                </div>
-                                <p className="whitespace-pre-wrap font-semibold">{msgTranslations[m.id].text}</p>
-                              </div>
-                            )}
-
-                            {m.msgType === 'seminar_notice' && (
-                              <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-sky-50 border border-emerald-300 text-[#0A1D4E] space-y-2 mt-1">
-                                <div className="flex items-center justify-between gap-2 text-[11px] font-black text-[#0A4D2E]">
-                                  <span className="inline-flex items-center gap-1">
-                                    <GraduationCap className="w-3.5 h-3.5" />
-                                    {m.topic || 'EFADO Live Seminar'}
-                                  </span>
-                                  {(m.seminarCode || m.pinCode) && (
-                                    <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-emerald-200">
-                                      {m.seminarCode || m.pinCode}
-                                    </span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => navigate('/hub/education')}
-                                  className="w-full py-2 px-3 rounded-xl bg-[#0A4D2E] hover:bg-[#083D24] text-[#FDE047] text-xs font-black cursor-pointer flex items-center justify-center gap-1.5"
-                                >
-                                  <Video className="w-3.5 h-3.5" />
-                                  <span>Join Seminar Class / View Schedule</span>
-                                </button>
-                              </div>
-                            )}
-
-                            {m.msgType === 'money' && m.moneyReceipt && (
-                              <div className="p-2.5 rounded-xl bg-white text-[#111111] border border-emerald-300 text-xs space-y-0.5">
-                                <p className="font-extrabold text-[#1E7A46]">✅ EFADO Wallet Receipt ({m.moneyReceipt.kind})</p>
-                                <p>Amount: ₦{Number(m.moneyReceipt.amount || 0).toLocaleString()}</p>
-                                <p>Ref: {m.moneyReceipt.ref}</p>
-                              </div>
-                            )}
-
-                            {m.msgType === 'market' && m.marketProduct && (
-                              <div className="p-2.5 rounded-xl bg-white text-[#111111] border border-amber-300 text-xs space-y-1.5">
-                                <p className="font-extrabold">{m.marketProduct.title}</p>
-                                <p className="font-extrabold text-[#B45309]">₦{Number(m.marketProduct.price || 0).toLocaleString()}</p>
-                                <a
-                                  href={`/advert/${m.marketProduct.slug || m.marketProduct.id}`}
-                                  className={`inline-block px-3 py-1 rounded-lg ${NEXUS_BTN_GREEN} text-xs`}
-                                >
-                                  Buy Now
-                                </a>
-                              </div>
-                            )}
-
-                            {m.poll && Array.isArray(m.poll.options) && (
-                              <div className="space-y-1 pt-1">
-                                {m.poll.options.map((o: any, oi: number) => (
-                                  <button
-                                    key={oi}
-                                    onClick={() => efadoNexusApi.connect.voteChatPoll(user, m.id, m.poll, oi)}
-                                    className="w-full px-2.5 py-1.5 rounded-lg bg-white text-[#111111] text-xs font-extrabold flex justify-between"
-                                  >
-                                    <span>{o.label}</span>
-                                    <span>{(o.votes || []).length} votes</span>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-
-                            {m.msgType === 'voice' && m.mediaUrl && (
-                              <NexusVoicePlayer
-                                messageId={m.id}
-                                audioUrl={m.mediaUrl}
-                                durationHint={Number(m.voiceDuration || 0)}
-                                initialTranscript={m.transcript || null}
-                                isMine={isMine}
-                                defaultLang={autoTranslateLang !== 'off' ? autoTranslateLang : 'english'}
-                                onSaveTranscript={(id, txt, lang) => {
-                                  void efadoNexusApi.connect.saveMessageTranscript(id, txt, lang);
-                                }}
-                                onError={(msg) => setFeedback(msg)}
-                              />
-                            )}
-
-                            {m.msgType === 'image' && m.mediaUrl && (
-                              m.viewOnce ? (
-                                viewOnceUsed ? (
-                                  <p className="text-xs italic opacity-80">👁 View Once photo already opened</p>
-                                ) : (
-                                  <button
-                                    onClick={() => efadoNexusApi.connect.openViewOnce(user, m.id)}
-                                    className="px-3 py-1.5 rounded-xl bg-white text-[#111111] text-xs font-extrabold"
-                                  >
-                                    👁 Tap to View Once Photo
-                                  </button>
-                                )
-                              ) : (
-                                <img src={m.mediaUrl} alt="Shared" className="max-h-56 rounded-xl object-cover" />
-                              )
-                            )}
-
-                            {m.msgType === 'video' && m.mediaUrl && (
-                              <video src={m.mediaUrl} controls className="max-h-56 rounded-xl" />
-                            )}
-
-                            {m.msgType === 'file' && m.mediaUrl && (
-                              <a
-                                href={m.mediaUrl}
-                                download={m.fileName || 'efado-file'}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold ${
-                                  isMine ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-[#111111]'
-                                }`}
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                <span>Download {m.fileName || 'File'}</span>
-                              </a>
-                            )}
-
-                            {(m.msgType === 'cbt_pin' || String(m.content || '').includes('Your EFADO CBT PIN is:')) && (
-                              <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-50 to-emerald-50 border-2 border-[#6D28D9]/30 text-[#0A1D4E] space-y-2 mt-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#6D28D9] uppercase tracking-wider">
-                                    <KeyRound className="w-3.5 h-3.5" />
-                                    {m.sectorLabel || m.sector || 'CBT'} Access PIN
-                                  </span>
-                                  {m.pinCode && (
-                                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded-lg bg-white border border-purple-200">
-                                      {m.pinCode}
-                                    </span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const matchedPin =
-                                      String(m.pinCode || '').trim() ||
-                                      String(m.content || '').match(/is:\s*([A-Z0-9-]{6,})/i)?.[1] ||
-                                      '';
-                                    if (matchedPin) {
-                                      navigator.clipboard?.writeText(matchedPin).catch(() => {});
-                                      savePendingTapActivatePin({
-                                        pin: matchedPin,
-                                        sector: m.sector || 'JAMB',
-                                      });
-                                    }
-                                    setFeedback(
-                                      matchedPin
-                                        ? `PIN ${matchedPin} copied! Opening Education Hub to activate...`
-                                        : 'Opening Education Hub to activate...'
-                                    );
-                                    navigate('/hub/education');
-                                  }}
-                                  className="w-full py-2.5 px-3 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-black shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
-                                >
-                                  <KeyRound className="w-3.5 h-3.5 text-[#FDE047]" />
-                                  <span>Tap to Activate</span>
-                                </button>
-                              </div>
-                            )}
-
-                            {/* Reactions Summary */}
-                            {m.reactions && Object.keys(m.reactions).length > 0 && (
-                              <div className="flex flex-wrap gap-1 pt-0.5">
-                                {Object.entries(m.reactions).map(([emo, list]: any) =>
-                                  Array.isArray(list) && list.length > 0 ? (
-                                    <span key={emo} className="px-1.5 py-0.5 rounded-full bg-white text-[#111111] text-[10px] font-bold">
-                                      {emo} {list.length}
-                                    </span>
-                                  ) : null
-                                )}
-                              </div>
-                            )}
-
-                            {/* Quick Message Actions */}
-                            {!m.deletedForEveryone && (
-                              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
-                                {MSG_REACTIONS.map((emo) => (
-                                  <button
-                                    key={emo}
-                                    type="button"
-                                    onClick={() => efadoNexusApi.connect.reactMessage(user, m.id, emo, m.reactions || {})}
-                                    className="hover:scale-125 transition-transform"
-                                  >
-                                    {emo}
-                                  </button>
-                                ))}
-                                <button
-                                  type="button"
-                                  onClick={() => setReplyTo({ id: m.id, senderName: m.senderName || 'Member', snippet: String(m.content || '').slice(0, 60) })}
-                                  className="px-1.5 py-0.5 rounded bg-black/15 font-bold"
-                                  title="Reply"
-                                >
-                                  <Reply className="w-3 h-3 inline" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => efadoNexusApi.connect.toggleStarMessage(user, m.id, isStarred)}
-                                  className="px-1.5 py-0.5 rounded bg-black/15 font-bold"
-                                  title="Star"
-                                >
-                                  <Star className="w-3 h-3 inline" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    efadoNexusApi.connect.sendMessage(user, {
-                                      roomId: activeRoomId,
-                                      content: m.content,
-                                      forwardedFrom: m.senderName || 'Member',
-                                    })
-                                  }
-                                  className="px-1.5 py-0.5 rounded bg-black/15 font-bold"
-                                  title="Forward"
-                                >
-                                  <Forward className="w-3 h-3 inline" />
-                                </button>
-                                <select
-                                  value=""
-                                  onChange={(e) => {
-                                    const lang = e.target.value as NexusLanguageCode;
-                                    if (!lang) return;
-                                    void translateMessageNow(m.id, String(m.content || ''), lang);
-                                  }}
-                                  className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-bold text-[10px]"
-                                  aria-label="Translate message"
-                                >
-                                  <option value="">🌐 Translate</option>
-                                  {TRANSLATE_LANGUAGES.map((l) => (
-                                    <option key={l.code} value={l.code}>
-                                      {l.label}
-                                    </option>
-                                  ))}
-                                </select>
-                                {m.msgType !== 'voice' && String(m.content || '').trim().length > 0 && (
-                                  <button
-                                    type="button"
-                                    disabled={loadingTtsId === m.id}
-                                    onClick={() =>
-                                      void handleToggleTtsListen(
-                                        m.id,
-                                        msgTranslations[m.id]?.text || String(m.content || ''),
-                                        msgTranslations[m.id]?.lang
-                                      )
-                                    }
-                                    className={`px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-0.5 cursor-pointer ${
-                                      playingTtsId === m.id
-                                        ? 'bg-amber-400 text-[#0A1D4E]'
-                                        : 'bg-black/15'
-                                    }`}
-                                    title="Listen (Text-to-Voice)"
-                                  >
-                                    {loadingTtsId === m.id ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : playingTtsId === m.id ? (
-                                      <Square className="w-3 h-3" />
-                                    ) : (
-                                      <Volume2 className="w-3 h-3" />
-                                    )}
-                                    <span>{playingTtsId === m.id ? 'Stop' : 'Listen'}</span>
-                                  </button>
-                                )}
-                                {canEdit && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingMsg({ id: m.id, content: m.content, createdAtMs: m.createdAtMs });
-                                      setMessageText(m.content);
-                                    }}
-                                    className="px-1.5 py-0.5 rounded bg-black/15 font-bold"
-                                    title="Edit (within 15m)"
-                                  >
-                                    <Edit3 className="w-3 h-3 inline" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => efadoNexusApi.connect.deleteMessage(user, m.id, isMine ? 'FOR_EVERYONE' : 'FOR_ME')}
-                                  className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white font-bold"
-                                  title="Delete"
-                                >
-                                  <Trash2 className="w-3 h-3 inline" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                          <span className="text-[11px] text-slate-500 mt-1 px-1 flex items-center gap-1">
-                            {formatRelativeTime(m.timestamp || m.createdAt)}
-                            {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#0F4C8C]" />}
-                          </span>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={bottomRef} />
-                </div>
-              )}
-
-              {/* Smart AI Reply Chips + Reply Banner + Poll/Sticker Drawers */}
-              {smartReplies.length > 0 && (
-                <div className="px-3.5 py-2 bg-indigo-50 border-t border-indigo-200 flex flex-wrap gap-1.5 items-center">
-                  <span className="text-[11px] font-extrabold text-[#3730A3]">EFADO AI Reply:</span>
-                  {smartReplies.map((sr, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        setMessageText(sr);
-                        setSmartReplies([]);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_PRIMARY} text-xs`}
-                    >
-                      {sr}
+                  {/* Rich Action & AI Writing Toolbar */}
+                  <div className={`px-3 pt-2 pb-1 border-t flex flex-wrap items-center gap-1.5 ${darkMode ? 'bg-[#0B1628] border-white/10' : 'bg-white border-slate-100'}`}>
+                    <button type="button" onClick={() => setShowStickerBar((s) => !s)} className={`px-2 py-1 rounded-lg ${NEXUS_BTN_DARK} text-[11px] flex items-center gap-1 cursor-pointer`}>
+                      <Smile className="w-3.5 h-3.5" /> Stickers
                     </button>
-                  ))}
-                </div>
-              )}
-
-              {replyTo && (
-                <div className="px-3.5 py-2 bg-sky-50 border-t border-sky-200 flex items-center justify-between text-xs">
-                  <span>Replying to <strong>{replyTo.senderName}</strong>: "{replyTo.snippet}"</span>
-                  <button onClick={() => setReplyTo(null)}><X className="w-4 h-4" /></button>
-                </div>
-              )}
-
-              {showStickerBar && (
-                <div className="px-3.5 py-2 bg-amber-50 border-t border-amber-200 flex flex-wrap gap-1.5">
-                  {CHAT_STICKERS.map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => {
-                        efadoNexusApi.connect.sendMessage(user, { roomId: activeRoomId, content: st, msgType: 'sticker' });
-                        setShowStickerBar(false);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_DARK} text-xs`}
-                    >
-                      {st}
+                    <button type="button" onClick={() => setShowPollCreator((s) => !s)} className={`px-2 py-1 rounded-lg bg-[#6D28D9] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer`}>
+                      <Vote className="w-3.5 h-3.5" /> Poll
                     </button>
-                  ))}
-                </div>
-              )}
-
-              {showPollCreator && (
-                <div className="p-3 bg-purple-50 border-t border-purple-200 space-y-2">
-                  <input value={pollQ} onChange={(e) => setPollQ(e.target.value)} placeholder="Chat poll question..." className="w-full px-3 py-1.5 rounded-lg bg-white border text-xs" />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input value={pollA} onChange={(e) => setPollA(e.target.value)} placeholder="Option A" className="px-3 py-1.5 rounded-lg bg-white border text-xs" />
-                    <input value={pollB} onChange={(e) => setPollB(e.target.value)} placeholder="Option B" className="px-3 py-1.5 rounded-lg bg-white border text-xs" />
+                    <button type="button" onClick={() => setShowQuizModal(true)} className="px-2 py-1 rounded-lg bg-[#0A4D2E] text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+                      <GraduationCap className="w-3.5 h-3.5" /> Quiz
+                    </button>
+                    <button type="button" onClick={() => setShowMoneyModal(true)} className="px-2 py-1 rounded-lg bg-[#D4A017] text-[#0A1D4E] text-[11px] font-black flex items-center gap-1 cursor-pointer">
+                      <Wallet className="w-3.5 h-3.5" /> ₦ Money
+                    </button>
+                    <button type="button" onClick={() => setShowMarketModal(true)} className="px-2 py-1 rounded-lg bg-[#B45309] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+                      <ShoppingBag className="w-3.5 h-3.5" /> Market
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCircleVideoModal(true)}
+                      className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Record 60-sec HD Circle Video"
+                    >
+                      <Video className="w-3.5 h-3.5" /> Circle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowScheduleModal(true)}
+                      className="px-2 py-1 rounded-lg bg-slate-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Schedule message"
+                    >
+                      <CalendarClock className="w-3.5 h-3.5" /> {scheduledMsgs.length > 0 ? `Schedule (${scheduledMsgs.length})` : 'Schedule'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowVoiceCloneModal(true)}
+                      className="px-2 py-1 rounded-lg bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Type text to send as AI Voice Note"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" /> Voice AI
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loadingSmartReplies}
+                      onClick={async () => {
+                        setLoadingSmartReplies(true);
+                        const lastIncoming = [...combinedMessages].reverse().find((x) => x.senderId !== user.uid)?.content || currentRoom.name;
+                        const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
+                        const chips = await efadoNexusApi.mindPro.getSmartReplies(String(lastIncoming), user.displayName || 'Member', lang);
+                        setSmartReplies(chips);
+                        setLoadingSmartReplies(false);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[#3730A3] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> {loadingSmartReplies ? '...' : 'AI Reply'}
+                    </button>
+                    {/* AI Grammar & Tone Changers */}
+                    {(['grammar', 'formal', 'friendly', 'pidgin'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={rewritingMode !== null}
+                        onClick={() => void handleAiRewrite(mode)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                          darkMode ? 'bg-white/10 text-emerald-200 hover:bg-white/20' : 'bg-emerald-50 text-[#0A4D2E] hover:bg-emerald-100'
+                        }`}
+                      >
+                        <Wand2 className="w-3 h-3" />
+                        <span>{rewritingMode === mode ? '...' : mode === 'grammar' ? 'Fix' : mode[0].toUpperCase() + mode.slice(1)}</span>
+                      </button>
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!pollQ.trim() || !pollA.trim() || !pollB.trim()) return;
-                      await efadoNexusApi.connect.sendMessage(user, {
-                        roomId: activeRoomId,
-                        content: pollQ.trim(),
-                        msgType: 'poll',
-                        poll: { question: pollQ.trim(), options: [{ label: pollA.trim(), votes: [] }, { label: pollB.trim(), votes: [] }] },
-                      });
-                      setPollQ(''); setPollA(''); setPollB(''); setShowPollCreator(false);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg bg-[#6D28D9] text-white ${NEXUS_BTN_SHADOW} text-xs`}
+
+                  <form
+                    onSubmit={handleSendText}
+                    className={`p-3 flex flex-wrap items-center gap-2 ${darkMode ? 'bg-[#0B1628]' : 'bg-white'}`}
                   >
-                    Send Poll
-                  </button>
-                </div>
+                    <label className={`min-h-[42px] px-3 py-2 rounded-xl ${NEXUS_BTN_DARK} flex items-center gap-1.5 text-xs cursor-pointer`}>
+                      <Paperclip className="w-4 h-4" />
+                      <input type="file" className="hidden" onChange={handleFileShare} />
+                    </label>
+
+                    <NexusVoiceRecorder
+                      disabled={sendingVoice}
+                      onSendVoiceNote={handleSendVoiceNote}
+                      onRecordingStateChange={(rec) => {
+                        efadoNexusApi.connect.setRecordingState(user, activeRoomId, rec).catch(() => {});
+                      }}
+                      onError={(msg) => setFeedback(msg)}
+                    />
+                    {sendingVoice && (
+                      <span className="text-[11px] font-bold text-emerald-600 inline-flex items-center gap-1">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      </span>
+                    )}
+
+                    <input
+                      type="text"
+                      value={messageText}
+                      onChange={(e) => {
+                        setMessageText(e.target.value);
+                        efadoNexusApi.connect.setTypingState(user, activeRoomId, e.target.value.length > 0).catch(() => {});
+                      }}
+                      placeholder={editingMsg ? 'Edit your message...' : 'Write a message... (try AI Fix / Formal / Pidgin above)'}
+                      className={`flex-1 min-w-[160px] min-h-[42px] px-4 py-2 rounded-2xl border text-sm ${
+                        darkMode
+                          ? 'bg-white/10 border-white/15 text-white placeholder:text-slate-400'
+                          : 'bg-slate-50 border-slate-300 text-slate-900'
+                      }`}
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={isSending}
+                      className={`min-h-[42px] px-5 py-2 rounded-2xl ${NEXUS_BTN_GREEN} disabled:opacity-50 text-sm flex items-center gap-1.5 cursor-pointer`}
+                    >
+                      {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      <span>{editingMsg ? 'Save' : 'Send'}</span>
+                    </button>
+                  </form>
+                </>
               )}
-
-              {/* Rich Action Strip + Composer */}
-              <div className="px-3.5 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 bg-white">
-                <button type="button" onClick={() => setShowStickerBar((s) => !s)} className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_DARK} text-[11px] flex items-center gap-1`}>
-                  <Smile className="w-3.5 h-3.5" /> Stickers
-                </button>
-                <button type="button" onClick={() => setShowPollCreator((s) => !s)} className={`px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white ${NEXUS_BTN_SHADOW} text-[11px] flex items-center gap-1`}>
-                  <Vote className="w-3.5 h-3.5" /> Poll
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    efadoNexusApi.connect.sendMessage(user, {
-                      roomId: activeRoomId,
-                      content: '📍 Shared Location: Lagos / Abuja, Nigeria (Verified EFADO Pin)',
-                      msgType: 'location',
-                    })
-                  }
-                  className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_PRIMARY} text-[11px] flex items-center gap-1`}
-                >
-                  <MapPin className="w-3.5 h-3.5" /> Location
-                </button>
-                <button type="button" onClick={() => setShowMoneyModal(true)} className={`px-2.5 py-1 rounded-lg ${NEXUS_BTN_GREEN} text-[11px] flex items-center gap-1`}>
-                  <Wallet className="w-3.5 h-3.5" /> ₦ Money / Airtime
-                </button>
-                <button type="button" onClick={() => setShowMarketModal(true)} className={`px-2.5 py-1 rounded-lg bg-[#B45309] text-white ${NEXUS_BTN_SHADOW} text-[11px] flex items-center gap-1`}>
-                  <ShoppingBag className="w-3.5 h-3.5" /> Market Item
-                </button>
-                <button
-                  type="button"
-                  disabled={loadingSmartReplies}
-                  onClick={async () => {
-                    setLoadingSmartReplies(true);
-                    const lastIncoming = [...combinedMessages].reverse().find((x) => x.senderId !== user.uid)?.content || currentRoom.name;
-                    const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
-                    const chips = await efadoNexusApi.mindPro.getSmartReplies(String(lastIncoming), user.displayName || 'Member', lang);
-                    setSmartReplies(chips);
-                    setLoadingSmartReplies(false);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg bg-[#3730A3] text-white ${NEXUS_BTN_SHADOW} text-[11px] flex items-center gap-1`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" /> {loadingSmartReplies ? '...' : 'AI Reply'}
-                </button>
-                <label className="text-[11px] font-extrabold text-[#6D28D9] flex items-center gap-1 ml-auto cursor-pointer">
-                  <input type="checkbox" checked={viewOnceNext} onChange={(e) => setViewOnceNext(e.target.checked)} />
-                  <span>View Once Photo</span>
-                </label>
-              </div>
-
-              <form
-                onSubmit={handleSendText}
-                className="p-3.5 flex flex-wrap items-center gap-2 bg-white rounded-b-3xl"
-              >
-                <label className={`min-h-[44px] px-3 py-2 rounded-xl ${NEXUS_BTN_DARK} flex items-center gap-1.5 text-xs cursor-pointer`}>
-                  <Paperclip className="w-4 h-4" />
-                  <span className="hidden sm:inline">File</span>
-                  <input type="file" className="hidden" onChange={handleFileShare} />
-                </label>
-
-                <NexusVoiceRecorder
-                  disabled={sendingVoice}
-                  onSendVoiceNote={handleSendVoiceNote}
-                  onRecordingStateChange={(rec) => {
-                    efadoNexusApi.connect.setRecordingState(user, activeRoomId, rec).catch(() => {});
-                  }}
-                  onError={(msg) => setFeedback(msg)}
-                />
-                {sendingVoice && (
-                  <span className="text-[11px] font-bold text-[#1E7A46] inline-flex items-center gap-1">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    Sending...
-                  </span>
-                )}
-
-                <input
-                  type="text"
-                  value={messageText}
-                  onChange={(e) => {
-                    setMessageText(e.target.value);
-                    efadoNexusApi.connect.setTypingState(user, activeRoomId, e.target.value.length > 0).catch(() => {});
-                  }}
-                  placeholder={editingMsg ? 'Edit your message...' : 'Write a message...'}
-                  className="flex-1 min-w-[160px] min-h-[44px] px-4 py-2 rounded-xl bg-slate-50 border border-slate-300 text-sm text-slate-900"
-                />
-
-                <button
-                  type="submit"
-                  disabled={isSending}
-                  className={`min-h-[44px] px-5 py-2 rounded-xl ${NEXUS_BTN_GREEN} disabled:opacity-50 text-sm flex items-center gap-1.5`}
-                >
-                  <Send className="w-4 h-4" />
-                  <span>{editingMsg ? 'Save Edit' : 'Send'}</span>
-                </button>
-              </form>
             </section>
+
+            {/* RIGHT COLUMN: COLLAPSIBLE CHAT DETAILS PANEL */}
+            <NexusChatDetailsPanel
+              open={showDetailsPanel && hasSelectedChat}
+              onClose={() => setShowDetailsPanel(false)}
+              room={currentRoom}
+              messages={combinedMessages}
+              mediaItems={roomMedia}
+              pref={currentPref}
+              activeThemeId={activeThemeId}
+              activeWallpaperId={activeWallpaperId}
+              customWallpaperUrl={customWallpaperUrl}
+              secretChatEnabled={Boolean(secretChats[activeRoomId])}
+              disappearingHours={disappearingHours}
+              darkMode={darkMode}
+              isVerifiedRoom={isVerifiedRoom}
+              onUpdatePref={(patch) => efadoNexusApi.connect.updateChatPreference(user, activeRoomId, { ...currentPref, ...patch })}
+              onChangeTheme={(themeId) => setRoomThemes((p) => ({ ...p, [activeRoomId]: themeId }))}
+              onChangeWallpaper={(wallpaperId) => {
+                setCustomWallpaperUrl('');
+                setRoomWallpapers((p) => ({ ...p, [activeRoomId]: wallpaperId }));
+                void efadoNexusApi.connect.updateChatPreference(user, activeRoomId, { ...currentPref, wallpaper: wallpaperId });
+              }}
+              onUploadCustomWallpaper={(dataUrl) => {
+                setCustomWallpaperUrl(dataUrl);
+                setFeedback('Custom wallpaper applied!');
+              }}
+              onToggleSecretChat={(enabled) => setSecretChats((p) => ({ ...p, [activeRoomId]: enabled }))}
+              onChangeDisappearing={setDisappearingHours}
+              onOpenProfileModal={() => setShowProfileQrModal(true)}
+              onFeedback={setFeedback}
+            />
           </div>
         )}
           </>
@@ -2630,6 +3529,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                     msgType: 'money',
                     moneyReceipt: receipt,
                   });
+                  triggerCelebration('coins');
                   setShowMoneyModal(false);
                   setFeedback(`Sent ${moneyKind} successfully! Receipt posted in chat.`);
                 } catch (err: any) {
@@ -2666,7 +3566,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                       roomId: activeRoomId,
                       content: `Shared Product: ${item.title} — ₦${Number(item.price || 0).toLocaleString()}`,
                       msgType: 'market',
-                      marketProduct: { id: item.id, slug: item.slug, title: item.title, price: item.price },
+                      marketProduct: { id: item.id, slug: item.slug, title: item.title, price: item.price, imageUrl: item.imageUrl || item.images?.[0] || '', stock: item.stock || item.quantity || 'In Stock' },
                     });
                     setShowMarketModal(false);
                   }}
@@ -2731,6 +3631,168 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           setShowOneDayPopup(false);
         }}
       />
+
+      {/* Add-On Step 4 Innovation Modals */}
+      <VoiceRoomModal
+        open={showVoiceRoomModal}
+        roomName={currentRoom.name}
+        userName={user.displayName || 'You'}
+        onClose={() => setShowVoiceRoomModal(false)}
+        onFeedback={setFeedback}
+      />
+
+      <CircleVideoRecorderModal
+        open={showCircleVideoModal}
+        onClose={() => setShowCircleVideoModal(false)}
+        onSendVideo={handleSendCircleVideo}
+        onFeedback={setFeedback}
+      />
+
+      <ScheduledMessagesModal
+        open={showScheduleModal}
+        roomId={activeRoomId}
+        roomName={currentRoom.name}
+        draftText={messageText}
+        items={scheduledMsgs}
+        onClose={() => setShowScheduleModal(false)}
+        onAdd={(item) => {
+          setScheduledMsgs((prev) => [...prev, item]);
+          setMessageText('');
+          setFeedback(`Message scheduled for ${new Date(item.sendAtMs).toLocaleString()}.`);
+        }}
+        onDelete={(id) => setScheduledMsgs((prev) => prev.filter((x) => x.id !== id))}
+      />
+
+      <VoiceCloneNoteModal
+        open={showVoiceCloneModal}
+        defaultText={messageText}
+        defaultLang={autoTranslateLang !== 'off' ? autoTranslateLang : 'english'}
+        onClose={() => setShowVoiceCloneModal(false)}
+        onSendAudioDataUrl={handleSendVoiceClone}
+        onFeedback={setFeedback}
+      />
+
+      <BusinessAutoReplyModal
+        open={showAutoReplyModal}
+        settings={autoReplySettings}
+        onClose={() => setShowAutoReplyModal(false)}
+        onSave={(next) => {
+          setAutoReplySettings(next);
+          setFeedback(next.enabled ? 'Business auto-reply scheduler enabled.' : 'Business auto-reply paused.');
+        }}
+      />
+
+      <QuizAssignmentModal
+        open={showQuizModal}
+        onClose={() => setShowQuizModal(false)}
+        onSendQuiz={async (quiz) => {
+          await efadoNexusApi.connect.sendMessage(user, {
+            roomId: activeRoomId,
+            content: `Quiz: ${quiz.question}`,
+            msgType: 'quiz',
+            quizData: quiz,
+          });
+          setFeedback('Quiz posted to chat!');
+        }}
+        onSendAssignment={async (asgn) => {
+          await efadoNexusApi.connect.sendMessage(user, {
+            roomId: activeRoomId,
+            content: `Assignment: ${asgn.title}`,
+            msgType: 'assignment',
+            assignmentData: asgn,
+          });
+          setFeedback('Assignment posted to chat!');
+        }}
+      />
+
+      <MemberProfileQrModal
+        open={showProfileQrModal}
+        name={currentRoom.name}
+        subtitle={currentRoom.kind}
+        roomId={currentRoom.id}
+        verified={isVerifiedRoom}
+        onClose={() => setShowProfileQrModal(false)}
+        onFeedback={setFeedback}
+      />
+
+      <StatusViewerModal
+        status={viewingStatus}
+        onClose={() => setViewingStatus(null)}
+        onReact={(emoji) => {
+          setFeedback(`Reacted ${emoji} to ${viewingStatus?.ownerName || 'status'}.`);
+        }}
+        onReplyInChat={async (replyText) => {
+          await efadoNexusApi.connect.sendMessage(user, {
+            roomId: activeRoomId,
+            content: `Replied to ${viewingStatus?.ownerName || 'story'}'s status: ${replyText}`,
+            msgType: 'text',
+          });
+          setActiveTab('CHATS');
+          setFeedback('Status reply sent to chat.');
+        }}
+      />
+
+      {/* Gold Money Receipt Modal */}
+      {receiptModalMsg && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
+              <Coins className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black text-[#0A1D4E]">EFADO Wallet Receipt</h3>
+            <p className="text-3xl font-black text-[#0A4D2E] tabular-nums">
+              ₦{Number(receiptModalMsg.moneyReceipt?.amount || 0).toLocaleString()}
+            </p>
+            <div className="text-xs text-slate-600 space-y-1 bg-slate-50 p-3 rounded-xl text-left">
+              <p><strong>Type:</strong> {receiptModalMsg.moneyReceipt?.kind}</p>
+              {receiptModalMsg.moneyReceipt?.network && <p><strong>Network:</strong> {receiptModalMsg.moneyReceipt.network}</p>}
+              <p><strong>Reference:</strong> {receiptModalMsg.moneyReceipt?.ref}</p>
+              <p><strong>Sender:</strong> {receiptModalMsg.senderName || 'Member'}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReceiptModalMsg(null)}
+              className="w-full py-2.5 rounded-xl bg-[#0A4D2E] text-white text-xs font-bold cursor-pointer"
+            >
+              Close Receipt
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pay ₦5,000 for Next Seminar Class Modal */}
+      {showPayNextSeminarModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 text-[#0A4D2E] flex items-center justify-center">
+              <GraduationCap className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black text-[#0A1D4E]">Pay ₦5,000 for Next Class</h3>
+            <p className="text-xs text-slate-600">
+              Continue directly to the official Seminar Payment flow to receive your verified EFADO Class Code and automatic Time Lock schedule.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPayNextSeminarModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPayNextSeminarModal(false);
+                  navigate('/hub/education');
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[#0A4D2E] text-[#FDE047] text-xs font-black cursor-pointer"
+              >
+                Proceed to Pay
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
