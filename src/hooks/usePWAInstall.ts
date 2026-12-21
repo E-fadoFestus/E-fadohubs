@@ -9,8 +9,7 @@ import {
   isRunningStandalonePwa,
   isAppleIosDevice,
   detectActiveHubPwaId,
-  getActiveManifestHubId,
-  applyHubManifestMeta,
+  getInitialManifestHubId,
   getInstalledHubIds,
   markHubInstalled,
   clearHubInstalled,
@@ -49,7 +48,7 @@ export function usePWAInstall() {
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       const promptEv = e as BeforeInstallPromptEventLike;
-      const manifestHub = getActiveManifestHubId();
+      const manifestHub = getInitialManifestHubId();
       clearHubInstalled(manifestHub);
       setStoredInstallPrompt(promptEv, manifestHub);
       setDeferredPrompt(promptEv);
@@ -57,7 +56,8 @@ export function usePWAInstall() {
     };
 
     const handleAppInstalled = () => {
-      const currentHub = getActiveManifestHubId() || detectActiveHubPwaId();
+      const currentHub =
+        getStoredInstallPromptHubId() || getInitialManifestHubId() || detectActiveHubPwaId();
       markHubInstalled(currentHub);
       setIsInstalled(true);
       setStoredInstallPrompt(null, null);
@@ -79,16 +79,16 @@ export function usePWAInstall() {
   const triggerInstall = useCallback(
     async (hubId?: InstallableHubId): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
       const targetHub = hubId || detectActiveHubPwaId();
-      applyHubManifestMeta(targetHub);
+      const pageManifestHub = getInitialManifestHubId();
 
       let promptToUse: BeforeInstallPromptEventLike | null = null;
       const storedPrompt = deferredPrompt || getStoredInstallPrompt();
       const storedHub = getStoredInstallPromptHubId();
 
-      if (storedPrompt && (!storedHub || storedHub === targetHub)) {
+      if (storedPrompt && storedHub === targetHub) {
         promptToUse = storedPrompt;
-      } else {
-        promptToUse = await waitForPromptForHub(targetHub, 850);
+      } else if (pageManifestHub === targetHub) {
+        promptToUse = await waitForPromptForHub(targetHub, 4000);
       }
 
       if (!promptToUse) {

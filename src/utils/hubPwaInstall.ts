@@ -91,6 +91,7 @@ export interface BeforeInstallPromptEventLike extends Event {
 
 const GLOBAL_PROMPT_KEY = '__efadoDeferredInstallPrompt';
 const GLOBAL_PROMPT_HUB_KEY = '__efadoDeferredPromptHubId';
+const GLOBAL_INITIAL_MANIFEST_HUB_KEY = '__efadoInitialManifestHubId';
 const PROMPT_UPDATED_EVENT = 'efado:pwa-prompt-updated';
 const INSTALLED_HUBS_STORAGE_KEY = 'efado_installed_pwa_hubs_v2';
 const INSTALLED_UPDATED_EVENT = 'efado:pwa-installed-updated';
@@ -112,7 +113,6 @@ export function openHubInstallModal(hubId: InstallableHubId): void {
       window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
     }
   } catch {}
-  applyHubManifestMeta(hubId);
   openInstallModalHubId = hubId;
   window.dispatchEvent(new CustomEvent(MODAL_UPDATED_EVENT));
 }
@@ -129,7 +129,6 @@ export function closeHubInstallModal(): void {
       window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
     }
   } catch {}
-  applyHubManifestMeta(detectActiveHubPwaId());
   window.dispatchEvent(new CustomEvent(MODAL_UPDATED_EVENT));
 }
 
@@ -194,6 +193,13 @@ export function getActiveManifestHubId(): InstallableHubId {
   return resolveManifestHubIdFromHref(manifestLink?.getAttribute('href'));
 }
 
+export function getInitialManifestHubId(): InstallableHubId {
+  if (typeof window === 'undefined') return 'super-app';
+  const initial = (window as any)[GLOBAL_INITIAL_MANIFEST_HUB_KEY] as InstallableHubId | undefined;
+  if (initial && HUB_PWA_CONFIGS[initial]) return initial;
+  return getActiveManifestHubId();
+}
+
 export function getStoredInstallPrompt(): BeforeInstallPromptEventLike | null {
   if (typeof window === 'undefined') return null;
   return (window as any)[GLOBAL_PROMPT_KEY] || null;
@@ -211,7 +217,7 @@ export function setStoredInstallPrompt(
   if (typeof window === 'undefined') return;
   (window as any)[GLOBAL_PROMPT_KEY] = promptEvent;
   (window as any)[GLOBAL_PROMPT_HUB_KEY] = promptEvent
-    ? hubId || getActiveManifestHubId()
+    ? hubId || getInitialManifestHubId()
     : null;
   window.dispatchEvent(new CustomEvent(PROMPT_UPDATED_EVENT));
 }
@@ -224,7 +230,7 @@ export function subscribeInstallPrompt(cb: () => void): () => void {
 
 export async function waitForPromptForHub(
   targetHubId: InstallableHubId,
-  timeoutMs = 800
+  timeoutMs = 4000
 ): Promise<BeforeInstallPromptEventLike | null> {
   const current = getStoredInstallPrompt();
   const currentHub = getStoredInstallPromptHubId();

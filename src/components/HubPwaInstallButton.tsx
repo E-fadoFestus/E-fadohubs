@@ -15,8 +15,8 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   HUB_PWA_CONFIGS,
-  applyHubManifestMeta,
   detectActiveHubPwaId,
+  getInitialManifestHubId,
   getOpenInstallModalHubId,
   openHubInstallModal,
   closeHubInstallModal,
@@ -137,9 +137,13 @@ export const HubPwaInstallModalPortal: React.FC = () => {
   const alreadyInstalled = isHubInstalled(hubId) || installPhase === 'installed';
   const activeHubId = detectActiveHubPwaId();
 
+  const pageManifestHub = getInitialManifestHubId();
+  const isPromptReadyForHub = canInstallNativePrompt && promptHubId === hubId;
+
   const handleClosePopup = () => {
     try {
       window.sessionStorage.removeItem('efado_auto_open_install_once');
+      window.sessionStorage.removeItem('efado_manifest_reloaded_for');
     } catch {}
     setInstallPhase('idle');
     setStatusMessage(null);
@@ -157,10 +161,6 @@ export const HubPwaInstallModalPortal: React.FC = () => {
   };
 
   const handleInstallNow = async () => {
-    applyHubManifestMeta(hubId);
-    setInstallPhase('installing');
-    setStatusMessage('Preparing install prompt...');
-
     if (isIOS) {
       setInstallPhase('idle');
       setStatusMessage(
@@ -169,8 +169,32 @@ export const HubPwaInstallModalPortal: React.FC = () => {
       return;
     }
 
-    const promptMatchesTarget =
-      canInstallNativePrompt && (!promptHubId || promptHubId === hubId || activeHubId === hubId);
+    const isTopWindow = typeof window !== 'undefined' && window.self === window.top;
+
+    // If this page loaded a DIFFERENT manifest (e.g. Home super-app loaded first, user clicked
+    // Install Nexus Hub or Install EFADO CBT), redirect cleanly once so <head> loads this exact
+    // hub's manifest and Chrome fires a dedicated beforeinstallprompt matching its icon/start_url.
+    if (!isPromptReadyForHub && pageManifestHub !== hubId && isTopWindow) {
+      try {
+        const reloadedFor = window.sessionStorage.getItem('efado_manifest_reloaded_for');
+        if (reloadedFor !== hubId) {
+          setInstallPhase('installing');
+          setStatusMessage(`Loading ${config.name} installer...`);
+          window.sessionStorage.setItem('efado_manifest_reloaded_for', hubId);
+          window.sessionStorage.setItem('efado_auto_open_install_once', hubId);
+          const sep = config.startUrl.includes('?') ? '&' : '?';
+          window.location.assign(`${config.startUrl}${sep}installHub=${encodeURIComponent(hubId)}`);
+          return;
+        }
+      } catch {}
+    }
+
+    setInstallPhase('installing');
+    setStatusMessage(
+      isPromptReadyForHub
+        ? 'Opening Desktop shortcut prompt...'
+        : 'Preparing Desktop install prompt...'
+    );
 
     const outcome = await triggerInstall(hubId);
     if (outcome === 'accepted') {
@@ -180,24 +204,21 @@ export const HubPwaInstallModalPortal: React.FC = () => {
       } catch {}
       markInstalled(hubId);
       setInstallPhase('installed');
-      setStatusMessage(`${config.name} installed! Look for it on your Home Screen.`);
+      setStatusMessage(`${config.name} installed! Look for its icon on your Desktop / Home Screen.`);
       return;
     }
 
     if (outcome === 'dismissed') {
       setInstallPhase('idle');
-      setStatusMessage('Install paused. You can tap INSTALL NOW anytime or tap CLOSE.');
+      setStatusMessage('Install paused. You can click INSTALL NOW anytime or click CLOSE.');
       return;
     }
 
-    // If Chrome bound its beforeinstallprompt to a different manifest during this SPA session
-    // (e.g. loaded Home super-app first and user clicked Install Nexus Hub), reload once directly
-    // on the target hub's startUrl + installHub so <head> loads that exact hub manifest cleanly.
-    const isTopWindow = typeof window !== 'undefined' && window.self === window.top;
+    // One more safety fallback if Chrome didn't attach the prompt yet inside top window
     if (isTopWindow) {
       try {
         const reloadedFor = window.sessionStorage.getItem('efado_manifest_reloaded_for');
-        if (reloadedFor !== hubId && (!promptMatchesTarget || activeHubId !== hubId)) {
+        if (reloadedFor !== hubId && pageManifestHub !== hubId) {
           window.sessionStorage.setItem('efado_manifest_reloaded_for', hubId);
           window.sessionStorage.setItem('efado_auto_open_install_once', hubId);
           const sep = config.startUrl.includes('?') ? '&' : '?';
@@ -208,15 +229,9 @@ export const HubPwaInstallModalPortal: React.FC = () => {
     }
 
     setInstallPhase('idle');
-    if (!promptMatchesTarget && activeHubId !== hubId) {
-      setStatusMessage(
-        `To install ${config.name} as its own icon: open Chrome menu (⋮) or address bar install icon and tap "Install ${config.shortName}" / "Add to Home screen".`
-      );
-    } else {
-      setStatusMessage(
-        `Tap your browser menu (⋮ or the install icon in the address bar) and choose "Install ${config.shortName}" or "Add to Home screen".`
-      );
-    }
+    setStatusMessage(
+      `If the browser prompt did not open automatically, click the install icon in your address bar (or Chrome menu ⋮) and choose "Install ${config.shortName}" / "Add to Home screen".`
+    );
   };
 
   return createPortal(
@@ -318,6 +333,13 @@ export const HubPwaInstallModalPortal: React.FC = () => {
             </>
           )}
         </div>
+
+        {!statusMessage && isPromptReadyForHub && !alreadyInstalled && installPhase === 'idle' && (
+          <div className="p-3 rounded-2xl text-xs font-bold flex items-start gap-2 border bg-emerald-50 border-emerald-300 text-emerald-950">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <span>Ready to install! Click INSTALL NOW for the Desktop shortcut prompt.</span>
+          </div>
+        )}
 
         {statusMessage && (
           <div

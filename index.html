@@ -64,22 +64,30 @@
             title = 'EFADO Game Hub';
             shortTitle = 'Game Hub';
             icon = '/efado_game_hub_180.png';
+          } else if (ih === 'super-app' || app === 'efado-super-app') {
+            m = '/manifest.json';
+            title = 'EFADO Super App | All-in-One Ecosystem';
+            shortTitle = 'EFADO Super App';
+            icon = '/efado_super_app_192.png';
           }
           var linkEl = document.getElementById('efado-manifest-link');
-          if (linkEl && m !== '/manifest.json') linkEl.setAttribute('href', m);
+          if (linkEl && linkEl.getAttribute('href') !== m) linkEl.setAttribute('href', m);
           if (shortTitle !== 'EFADO Super App') {
             document.title = title;
             var metaTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
             if (metaTitle) metaTitle.setAttribute('content', shortTitle);
             var appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
             if (appleIcon) appleIcon.setAttribute('href', icon);
-            if (m === '/manifests/nexus-hub.json' || m === '/manifests/game-arena.json') {
-              var favIcon = document.querySelector('link[rel="icon"]');
-              var shortIcon = m === '/manifests/nexus-hub.json' ? '/efado_nexus_hub_192.png' : '/efado_game_hub_192.png';
-              if (favIcon) favIcon.setAttribute('href', shortIcon);
-              var scIcon = document.querySelector('link[rel="shortcut icon"]');
-              if (scIcon) scIcon.setAttribute('href', shortIcon);
-            }
+            var favIcon = document.querySelector('link[rel="icon"]');
+            var scIcon = document.querySelector('link[rel="shortcut icon"]');
+            var shortIcon =
+              m === '/manifests/nexus-hub.json'
+                ? '/efado_nexus_hub_192.png'
+                : m === '/manifests/game-arena.json'
+                  ? '/efado_game_hub_192.png'
+                  : '/efado_jamb_cbt_192.png';
+            if (favIcon) favIcon.setAttribute('href', shortIcon);
+            if (scIcon) scIcon.setAttribute('href', shortIcon);
           }
           if (sp.get('openInstall')) {
             sp.delete('openInstall');
@@ -101,10 +109,11 @@
           } catch (e) {}
           return 'super-app';
         }
+        window.__efadoInitialManifestHubId = resolveCurrentManifestHub();
         window.addEventListener('beforeinstallprompt', function(e) {
           e.preventDefault();
           window.__efadoDeferredInstallPrompt = e;
-          window.__efadoDeferredPromptHubId = resolveCurrentManifestHub();
+          window.__efadoDeferredPromptHubId = window.__efadoInitialManifestHubId || resolveCurrentManifestHub();
           window.dispatchEvent(new CustomEvent('efado:pwa-prompt-updated'));
         });
         window.addEventListener('appinstalled', function() {

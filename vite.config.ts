@@ -64,6 +64,7 @@ export default defineConfig(({mode}) => {
           'efado_super_app_maskable_512.png',
           'efado_jamb_cbt_192.png',
           'efado_jamb_cbt_512.png',
+          'efado_jamb_cbt_maskable_512.png',
           'efado_nexus_hub_180.png',
           'efado_nexus_hub_192.png',
           'efado_nexus_hub_512.png',
