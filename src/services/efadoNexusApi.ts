@@ -2559,6 +2559,26 @@ export async function startEfadoWebRtcSession(
         if (localStream) callbacks.onLocalStream?.(localStream);
       }
     },
+    replaceVideoTrack: async (nextTrack: MediaStreamTrack | null, previewStream?: MediaStream | null) => {
+      const target = nextTrack || localStream?.getVideoTracks()[0] || null;
+      if (target && pc) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) {
+          await sender.replaceTrack(target).catch(() => {});
+        }
+      }
+      if (previewStream) callbacks.onLocalStream?.(previewStream);
+      else if (localStream) callbacks.onLocalStream?.(localStream);
+    },
+    replaceAudioTrack: async (nextTrack: MediaStreamTrack | null) => {
+      const target = nextTrack || localStream?.getAudioTracks()[0] || null;
+      if (target && pc) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+        if (sender) {
+          await sender.replaceTrack(target).catch(() => {});
+        }
+      }
+    },
     stop: async (): Promise<Blob | null> => {
       stopped = true;
       clearTimeout(reconnectTimer);

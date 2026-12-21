@@ -15,6 +15,7 @@ import {
   QrCode,
   Radio,
   Send,
+  Sparkles,
   Square,
   Trash2,
   Users,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { efadoNexusApi, type NexusLanguageCode } from '../../services/efadoNexusApi';
 import { getAvatarGradient, getInitials } from './nexusChatTheme';
+import { buildCssFilterString, type BeautySettings } from './efadoBeautyEngine';
 
 export interface ScheduledMessageItem {
   id: string;
@@ -197,10 +199,13 @@ export const VoiceRoomModal: React.FC<{
  * =========================== */
 export const CircleVideoRecorderModal: React.FC<{
   open: boolean;
+  beautySettings?: BeautySettings;
+  onOpenBeautySettings?: () => void;
+  onPolishRecorded?: (blob: Blob, durationSec: number) => void;
   onClose: () => void;
   onSendVideo: (blob: Blob, durationSec: number) => Promise<void>;
   onFeedback: (msg: string) => void;
-}> = ({ open, onClose, onSendVideo, onFeedback }) => {
+}> = ({ open, beautySettings, onOpenBeautySettings, onPolishRecorded, onClose, onSendVideo, onFeedback }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -298,16 +303,43 @@ export const CircleVideoRecorderModal: React.FC<{
 
         <div className="relative w-56 h-56 mx-auto rounded-full overflow-hidden ring-4 ring-emerald-500 shadow-xl bg-slate-900 flex items-center justify-center">
           {previewUrl ? (
-            <video src={previewUrl} controls className="w-full h-full object-cover rounded-full" />
+            <video
+              src={previewUrl}
+              controls
+              className="w-full h-full object-cover rounded-full"
+              style={beautySettings?.enabled ? { filter: buildCssFilterString(beautySettings) } : undefined}
+            />
           ) : (
-            <video ref={videoRef} muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              className="w-full h-full object-cover scale-x-[-1]"
+              style={beautySettings?.enabled ? { filter: buildCssFilterString(beautySettings) } : undefined}
+            />
+          )}
+          {beautySettings?.enabled && (
+            <span className="absolute top-3 px-2 py-0.5 rounded-full bg-black/65 text-amber-300 text-[9px] font-bold inline-flex items-center gap-1">
+              <Sparkles className="w-2.5 h-2.5" /> AI Beauty ON
+            </span>
           )}
           <span className="absolute bottom-2 px-2.5 py-0.5 rounded-full bg-black/70 text-white text-xs font-bold tabular-nums">
             {elapsed}s / 60s
           </span>
         </div>
 
-        <div className="flex items-center justify-center gap-2">
+        {onOpenBeautySettings && (
+          <button
+            type="button"
+            onClick={onOpenBeautySettings}
+            className="mx-auto px-3 py-1.5 rounded-full bg-emerald-50 text-[#0A4D2E] border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-emerald-100"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            <span>{beautySettings?.enabled ? `Beauty Settings (${beautySettings.level})` : 'Open Beauty Settings'}</span>
+          </button>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {!recordedBlob && !recording && (
             <button
               type="button"
@@ -342,6 +374,21 @@ export const CircleVideoRecorderModal: React.FC<{
               >
                 Retake
               </button>
+              {onPolishRecorded && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = recordedBlob;
+                    const dur = Math.max(1, elapsed);
+                    onClose();
+                    onPolishRecorded(b, dur);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0A4D2E] to-[#1E7A46] text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Polish with EFADO AI</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={sending}

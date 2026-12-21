@@ -90,6 +90,14 @@ import {
   type ScheduledMessageItem,
 } from './NexusChatModals';
 import {
+  loadBeautySettings,
+  saveBeautySettings,
+  startRealtimeBeautyStream,
+  type BeautyLevel,
+  type BeautySettings,
+} from './efadoBeautyEngine';
+import { BeautySettingsModal, MediaPolishModal } from './EfadoBeautyStudioModal';
+import {
   OFFLINE_CONNECT_PLANS,
   type OfflineActivationLicense,
   type OfflinePlanId,
@@ -607,6 +615,45 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [receiptModalMsg, setReceiptModalMsg] = useState<any | null>(null);
   const [showPayNextSeminarModal, setShowPayNextSeminarModal] = useState(false);
   const dailyMoment = useMemo(() => getDailyEfadoMoment(), []);
+
+  // EFADO AI Beauty Video & Photo Polish (100% on-device privacy)
+  const [beautySettings, setBeautySettings] = useState<BeautySettings>(() => loadBeautySettings());
+  const beautySettingsRef = useRef<BeautySettings>(beautySettings);
+  const beautySessionRef = useRef<{ stop: () => void; getStats: () => { avgMs: number; throttled: boolean; fps: number } } | null>(null);
+  const [showBeautySettingsModal, setShowBeautySettingsModal] = useState(false);
+  const [liveBeautyActive, setLiveBeautyActive] = useState(false);
+  const [beautyStats, setBeautyStats] = useState<{ avgMs: number; throttled: boolean; fps: number }>({ avgMs: 0, throttled: false, fps: 0 });
+  const [polishTarget, setPolishTarget] = useState<{
+    open: boolean;
+    source: 'chat' | 'circle' | 'status';
+    mediaKind: 'photo' | 'video';
+    rawBlob: Blob | null;
+    rawPreviewUrl: string;
+    fileName: string;
+    durationSec?: number;
+  }>({ open: false, source: 'chat', mediaKind: 'photo', rawBlob: null, rawPreviewUrl: '', fileName: '' });
+
+  useEffect(() => {
+    beautySettingsRef.current = beautySettings;
+    saveBeautySettings(beautySettings);
+  }, [beautySettings]);
+
+  useEffect(() => {
+    if (!liveBeautyActive) return;
+    const id = window.setInterval(() => {
+      if (beautySessionRef.current) {
+        setBeautyStats(beautySessionRef.current.getStats());
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [liveBeautyActive]);
+
+  useEffect(() => {
+    return () => {
+      beautySessionRef.current?.stop();
+      beautySessionRef.current = null;
+    };
+  }, []);
 
   // Voice Note Sending State
   const [sendingVoice, setSendingVoice] = useState(false);
@@ -1327,30 +1374,99 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     });
   };
 
+  const openPolishStudio = (
+    source: 'chat' | 'circle' | 'status',
+    mediaKind: 'photo' | 'video',
+    blob: Blob,
+    fileName: string,
+    durationSec?: number
+  ) => {
+    setPolishTarget((prev) => {
+      if (prev.rawPreviewUrl) URL.revokeObjectURL(prev.rawPreviewUrl);
+      return {
+        open: true,
+        source,
+        mediaKind,
+        rawBlob: blob,
+        rawPreviewUrl: URL.createObjectURL(blob),
+        fileName,
+        durationSec,
+      };
+    });
+  };
+
   const handleFileShare = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     setFeedback(null);
+    if (file.type.startsWith('image/')) {
+      openPolishStudio('chat', 'photo', file, file.name);
+      return;
+    }
+    if (file.type.startsWith('video/')) {
+      openPolishStudio('chat', 'video', file, file.name);
+      return;
+    }
     try {
       const url = await efadoNexusApi.upload.uploadMedia(user, file, 'chat');
-      const mType = file.type.startsWith('image/')
-        ? 'image'
-        : file.type.startsWith('video/')
-          ? 'video'
-          : 'file';
       await efadoNexusApi.connect.sendMessage(user, {
         roomId: activeRoomId,
-        content: mType === 'image' ? 'Shared a photo' : mType === 'video' ? 'Shared a video' : `Shared file: ${file.name}`,
-        msgType: mType,
+        content: `Shared file: ${file.name}`,
+        msgType: 'file',
         mediaUrl: url,
         fileName: file.name,
         disappearingHours: disappearingHours || undefined,
-        viewOnce: mType === 'image' && viewOnceNext,
       });
-      setViewOnceNext(false);
     } catch (err: any) {
       setFeedback(err?.message || 'Not sent, please try again.');
     }
+  };
+
+  const handleSendPolishedMedia = async (finalBlob: Blob, polished: boolean, level: BeautyLevel) => {
+    const ext = polishTarget.mediaKind === 'photo' ? 'jpg' : 'webm';
+    const mime = polishTarget.mediaKind === 'photo' ? 'image/jpeg' : (finalBlob.type || 'video/webm');
+    const finalName = polished
+      ? `efado-polished-${level}-${Date.now()}.${ext}`
+      : polishTarget.fileName || `media-${Date.now()}.${ext}`;
+    const file = new File([finalBlob], finalName, { type: mime });
+
+    if (polishTarget.source === 'status') {
+      const url = await efadoNexusApi.upload.uploadMedia(user, file, 'status');
+      setStatusMediaUrl(url);
+      setFeedback(polished ? `Status media polished (${level}) and ready to post!` : 'Original status media ready.');
+      return;
+    }
+
+    const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, file, 'chat');
+    if (polishTarget.source === 'circle') {
+      const dur = polishTarget.durationSec || 5;
+      await efadoNexusApi.connect.sendMessage(user, {
+        roomId: activeRoomId,
+        content: polished ? `Circle video message (${dur}s) · EFADO AI Beauty ${level}` : `Circle video message (${dur}s)`,
+        msgType: 'circle_video',
+        mediaUrl,
+        fileName: finalName,
+        voiceDuration: dur,
+        disappearingHours: disappearingHours || undefined,
+      });
+      return;
+    }
+
+    const mType = polishTarget.mediaKind === 'photo' ? 'image' : 'video';
+    await efadoNexusApi.connect.sendMessage(user, {
+      roomId: activeRoomId,
+      content: mType === 'image'
+        ? (polished ? `Shared a photo · EFADO AI Polish (${level})` : 'Shared a photo')
+        : (polished ? `Shared a video · EFADO AI Beauty (${level})` : 'Shared a video'),
+      msgType: mType,
+      mediaUrl,
+      fileName: finalName,
+      disappearingHours: disappearingHours || undefined,
+      viewOnce: mType === 'image' && viewOnceNext,
+    });
+    setViewOnceNext(false);
+    if (polished) setFeedback(`Sent with EFADO AI ${level} Polish!`);
   };
 
   const handleSendVoiceNote = async (note: RecordedVoiceNote) => {
@@ -1439,8 +1555,74 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         }
       );
       rtcControllerRef.current = ctrl;
+      if (isVideo && beautySettingsRef.current.enabled) {
+        const raw = ctrl.getLocalStream?.();
+        if (raw && raw.getVideoTracks().length > 0) {
+          try {
+            const bSess = await startRealtimeBeautyStream(raw, () => beautySettingsRef.current, {
+              lowData: lowDataCall,
+              mirror: false,
+            });
+            beautySessionRef.current = bSess;
+            const beautyTrack = bSess.stream.getVideoTracks()[0] || null;
+            const audioTrack = bSess.stream.getAudioTracks()[0] || null;
+            await ctrl.replaceVideoTrack?.(beautyTrack, bSess.stream);
+            if (beautySettingsRef.current.voiceClarity && audioTrack) {
+              await ctrl.replaceAudioTrack?.(audioTrack);
+            }
+            setLiveBeautyActive(true);
+            setBeautyStats(bSess.getStats());
+          } catch {
+            setLiveBeautyActive(false);
+          }
+        }
+      }
     } catch (err: any) {
       setFeedback(err?.message || 'Please allow mic/camera access to start call.');
+    }
+  };
+
+  const handleToggleLiveBeauty = async () => {
+    const ctrl = rtcControllerRef.current;
+    if (!ctrl || !activeCall?.type.includes('VIDEO')) {
+      setBeautySettings((prev) => ({ ...prev, enabled: !prev.enabled }));
+      return;
+    }
+    if (liveBeautyActive) {
+      beautySessionRef.current?.stop();
+      beautySessionRef.current = null;
+      await ctrl.replaceVideoTrack?.(null, null);
+      await ctrl.replaceAudioTrack?.(null);
+      setLiveBeautyActive(false);
+      setBeautySettings((prev) => ({ ...prev, enabled: false }));
+      setFeedback('EFADO AI Beauty turned OFF for this call.');
+      return;
+    }
+    const raw = ctrl.getLocalStream?.();
+    if (!raw || raw.getVideoTracks().length === 0) {
+      setFeedback('Camera stream not ready yet.');
+      return;
+    }
+    try {
+      const nextSettings = { ...beautySettingsRef.current, enabled: true };
+      setBeautySettings(nextSettings);
+      beautySettingsRef.current = nextSettings;
+      const bSess = await startRealtimeBeautyStream(raw, () => beautySettingsRef.current, {
+        lowData: lowDataCall,
+        mirror: false,
+      });
+      beautySessionRef.current = bSess;
+      const beautyTrack = bSess.stream.getVideoTracks()[0] || null;
+      const audioTrack = bSess.stream.getAudioTracks()[0] || null;
+      await ctrl.replaceVideoTrack?.(beautyTrack, bSess.stream);
+      if (nextSettings.voiceClarity && audioTrack) {
+        await ctrl.replaceAudioTrack?.(audioTrack);
+      }
+      setLiveBeautyActive(true);
+      setBeautyStats(bSess.getStats());
+      setFeedback('EFADO AI Beauty ON live — the other person sees your polished video.');
+    } catch {
+      setFeedback('Could not activate Beauty filter on this device.');
     }
   };
 
@@ -1463,6 +1645,9 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
   const handleEndCall = async () => {
     if (!activeCall) return;
+    beautySessionRef.current?.stop();
+    beautySessionRef.current = null;
+    setLiveBeautyActive(false);
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     screenStreamRef.current = null;
     setScreenSharing(false);
@@ -1893,16 +2078,37 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                   {lowDataCall ? 'Low Data ON' : 'HD Mode'}
                 </button>
                 {activeCall.type.includes('VIDEO') && (
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleScreenShare()}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 ${
-                      screenSharing ? 'bg-amber-600 text-white' : NEXUS_BTN_PRIMARY
-                    }`}
-                  >
-                    <Monitor className="w-3.5 h-3.5" />
-                    <span>{screenSharing ? 'Stop Share' : 'Share Screen'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleLiveBeauty()}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer ${
+                        liveBeautyActive ? 'bg-gradient-to-r from-[#0A4D2E] to-[#1E7A46] text-amber-300 shadow' : NEXUS_BTN_DARK
+                      }`}
+                      title="Toggle real-time EFADO AI Beauty Filter"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{liveBeautyActive ? 'Beauty ON' : 'Beauty OFF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBeautySettingsModal(true)}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl ${NEXUS_BTN_DARK} text-xs flex items-center gap-1 cursor-pointer`}
+                      title="Adjust Beauty Sliders & Background"
+                    >
+                      <span>Beauty Settings</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleScreenShare()}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 ${
+                        screenSharing ? 'bg-amber-600 text-white' : NEXUS_BTN_PRIMARY
+                      }`}
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                      <span>{screenSharing ? 'Stop Share' : 'Share Screen'}</span>
+                    </button>
+                  </>
                 )}
                 <button
                   onClick={() => setActiveCall({ ...activeCall, recordingConsent: !activeCall.recordingConsent })}
@@ -1923,8 +2129,23 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             </div>
             {activeCall.type.includes('VIDEO') && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-44 rounded-2xl bg-slate-900 object-cover" />
-                <video ref={remoteVideoRef} autoPlay playsInline className="w-full h-44 rounded-2xl bg-slate-900 object-cover" />
+                <div className="relative rounded-2xl overflow-hidden bg-slate-900">
+                  <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-44 object-cover" />
+                  {liveBeautyActive && (
+                    <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-black/70 text-amber-300 text-[10px] font-black inline-flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" />
+                      <span>
+                        EFADO AI Beauty ON · {beautyStats.avgMs}ms{beautyStats.throttled ? ' · Auto-Smooth' : ''}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div className="relative rounded-2xl overflow-hidden bg-slate-900">
+                  <video ref={remoteVideoRef} autoPlay playsInline className="w-full h-44 object-cover" />
+                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[10px] font-semibold">
+                    {liveBeautyActive ? 'They see your polished video live' : 'Original video'}
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -2104,6 +2325,15 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
                         if (!f) return;
+                        e.target.value = '';
+                        if (statusKind === 'PHOTO' && f.type.startsWith('image/')) {
+                          openPolishStudio('status', 'photo', f, f.name);
+                          return;
+                        }
+                        if (statusKind === 'VIDEO' && f.type.startsWith('video/')) {
+                          openPolishStudio('status', 'video', f, f.name);
+                          return;
+                        }
                         try {
                           const url = await efadoNexusApi.upload.uploadMedia(user, f, 'status');
                           setStatusMediaUrl(url);
@@ -2113,6 +2343,16 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                       }}
                     />
                   </label>
+                )}
+                {(statusKind === 'PHOTO' || statusKind === 'VIDEO') && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBeautySettingsModal(true)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-50 text-[#0A4D2E] border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-500" />
+                    <span>Beauty Settings</span>
+                  </button>
                 )}
                 <button
                   onClick={async () => {
@@ -2539,6 +2779,18 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                         title="Video Call"
                       >
                         <Video className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBeautySettingsModal(true)}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                          beautySettings.enabled
+                            ? 'bg-gradient-to-r from-[#0A4D2E] to-[#1E7A46] text-amber-300'
+                            : 'bg-slate-200 text-slate-900'
+                        }`}
+                        title="EFADO AI Beauty Settings before Video Call"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
@@ -3265,9 +3517,21 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                       type="button"
                       onClick={() => setShowCircleVideoModal(true)}
                       className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      title="Record 60-sec HD Circle Video"
+                      title="Record 60-sec HD Circle Video with AI Beauty"
                     >
                       <Video className="w-3.5 h-3.5" /> Circle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBeautySettingsModal(true)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                        beautySettings.enabled
+                          ? 'bg-gradient-to-r from-[#0A4D2E] to-[#1E7A46] text-amber-300'
+                          : 'bg-slate-200 text-slate-900'
+                      }`}
+                      title="Open EFADO AI Beauty Settings (calls, videos, photos)"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" /> Beauty{beautySettings.enabled ? ` (${beautySettings.level[0].toUpperCase()})` : ''}
                     </button>
                     <button
                       type="button"
@@ -3643,8 +3907,37 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
       <CircleVideoRecorderModal
         open={showCircleVideoModal}
+        beautySettings={beautySettings}
+        onOpenBeautySettings={() => setShowBeautySettingsModal(true)}
+        onPolishRecorded={(blob, durationSec) => {
+          openPolishStudio('circle', 'video', blob, `circle-${Date.now()}.webm`, durationSec);
+        }}
         onClose={() => setShowCircleVideoModal(false)}
         onSendVideo={handleSendCircleVideo}
+        onFeedback={setFeedback}
+      />
+
+      <BeautySettingsModal
+        open={showBeautySettingsModal}
+        settings={beautySettings}
+        onChange={setBeautySettings}
+        onClose={() => setShowBeautySettingsModal(false)}
+      />
+
+      <MediaPolishModal
+        open={polishTarget.open}
+        mediaKind={polishTarget.mediaKind}
+        rawBlob={polishTarget.rawBlob}
+        rawPreviewUrl={polishTarget.rawPreviewUrl}
+        settings={beautySettings}
+        onChangeSettings={setBeautySettings}
+        onClose={() =>
+          setPolishTarget((prev) => {
+            if (prev.rawPreviewUrl) URL.revokeObjectURL(prev.rawPreviewUrl);
+            return { ...prev, open: false, rawBlob: null, rawPreviewUrl: '' };
+          })
+        }
+        onSend={handleSendPolishedMedia}
         onFeedback={setFeedback}
       />
 
