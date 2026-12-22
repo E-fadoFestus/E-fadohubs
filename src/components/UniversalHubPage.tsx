@@ -146,6 +146,20 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
     );
   }
 
+  if (hubConfig.slug === 'arena') {
+    return (
+      <ArenaHubView
+        user={user}
+        wallet={wallet}
+        onResult={onResult}
+        onStakeDeduction={onStakeDeduction}
+        onOpenCashier={onOpenCashier}
+        onLogin={onLogin}
+        onNavigateHome={onNavigateHome}
+      />
+    );
+  }
+
   const renderHubContent = () => {
     switch (hubConfig.slug) {
       case 'arena':
@@ -157,6 +171,7 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
             onStakeDeduction={onStakeDeduction}
             onOpenCashier={onOpenCashier}
             onLogin={onLogin}
+            onNavigateHome={onNavigateHome}
           />
         );
 
