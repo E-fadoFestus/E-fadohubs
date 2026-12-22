@@ -42,6 +42,81 @@ import {
   toWhatsAppDialDigits,
   fileToSafeDataUrl,
 } from '../components/nexus/nexusTypes';
+import { translateWithOfflineDictionary } from '../lib/offlinePhraseDictionary';
+
+export const AI_RESTING_MESSAGE =
+  'AI is resting, free limit reached. Your original is saved in Vault, will translate when quota returns. Tap to retry.';
+
+const TX_LOCAL_CACHE_KEY = 'efado_nexus_tx_cache_v1';
+const TX_LOCAL_CACHE_MAX = 500;
+let memoryTxCache: Record<string, string> | null = null;
+
+function normTxCacheKey(lang: NexusLanguageCode, text: string): string {
+  return `${lang}::${text.replace(/\s+/g, ' ').trim().toLowerCase()}`;
+}
+
+function loadTxCache(): Record<string, string> {
+  if (memoryTxCache) return memoryTxCache;
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(TX_LOCAL_CACHE_KEY) : null;
+    memoryTxCache = raw ? JSON.parse(raw) : {};
+  } catch {
+    memoryTxCache = {};
+  }
+  return memoryTxCache!;
+}
+
+export function getLocalCachedTranslation(lang: NexusLanguageCode, text: string): string | null {
+  const cache = loadTxCache();
+  return cache[normTxCacheKey(lang, text)] || null;
+}
+
+export function setLocalCachedTranslation(lang: NexusLanguageCode, text: string, translated: string): void {
+  const cache = loadTxCache();
+  const key = normTxCacheKey(lang, text);
+  if (key in cache) delete cache[key];
+  cache[key] = translated;
+  const keys = Object.keys(cache);
+  while (keys.length > TX_LOCAL_CACHE_MAX) {
+    const oldest = keys.shift();
+    if (oldest) delete cache[oldest];
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(TX_LOCAL_CACHE_KEY, JSON.stringify(cache));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function isLikelySameLanguageClient(
+  text: string,
+  targetLang: NexusLanguageCode,
+  sourceLang?: NexusLanguageCode
+): boolean {
+  if (sourceLang && sourceLang === targetLang) return true;
+  const clean = String(text || '').trim();
+  if (!clean) return true;
+  if (/^[\d\s.,!?;:'"()\-_@#$%^&*+=<>\/\\[\]{}|~`]+$/.test(clean)) return true;
+  if (/^https?:\/\/\S+$/i.test(clean)) return true;
+  if (/^EFADO-[A-Z0-9-]+$/i.test(clean)) return true;
+  if (targetLang === 'english') {
+    const hasNonAscii = /[ẹọṣịụṅàáâãäåèéêëìíîïòóôõöùúûüñçÀ-ÿ\u0600-\u06FF]/i.test(clean);
+    if (hasNonAscii) return false;
+    const hasNonEnglishWord =
+      /\b(abeg|wahala|wetin|dey|sabi|oya|no be|pikin|chop|oga|na so|shey|omo|bawo|eku|se o|kedu|nne|sannu|yaya|ina kwana|bonjour|merci|comment|vous|hola|gracias|buenos|obrigado|como esta|bom dia)\b/i.test(
+        clean
+      );
+    if (hasNonEnglishWord) return false;
+    const hasEnglishCue =
+      /\b(the|is|are|was|were|have|has|had|will|would|can|could|please|thank|thanks|hello|hi|good|morning|afternoon|evening|when|where|what|who|how|why|yes|no|okay|ok|see|you|we|they|my|your|our|for|from|with|about|today|tomorrow|now|meeting|class|seminar|send|money|payment|done|ready|wait|coming|home|time|start|starting)\b/i.test(
+        clean
+      );
+    if (hasEnglishCue) return true;
+  }
+  return false;
+}
 
 async function fetchAiWithTimeout(url: string, init: RequestInit, timeoutMs = 15000) {
   const controller = new AbortController();
@@ -52,7 +127,7 @@ async function fetchAiWithTimeout(url: string, init: RequestInit, timeoutMs = 15
     return { res, json };
   } catch (err: any) {
     if (err?.name === 'AbortError' || /abort|timeout/i.test(String(err?.message || ''))) {
-      throw new Error('Please try again in a minute.');
+      throw new Error(AI_RESTING_MESSAGE);
     }
     throw err;
   } finally {
@@ -301,7 +376,7 @@ export const efadoNexusApi = {
     async uploadMedia(
       user: UserProfile,
       file: File,
-      folder: 'chat' | 'vibes' | 'moments' | 'status' | 'assembly',
+      folder: 'chat' | 'vibes' | 'moments' | 'status' | 'assembly' | 'vault',
       onProgress?: (pct: number) => void
     ): Promise<string> {
       const active = requireActiveUser(user);
@@ -872,6 +947,8 @@ export const efadoNexusApi = {
         seminarCode?: string;
         topic?: string;
         forwardedFrom?: string;
+        deliveryState?: 'ready' | 'preparing' | 'failed';
+        vaultEntryId?: string;
       }
     ) {
       const active = requireActiveUser(user);
@@ -914,6 +991,8 @@ export const efadoNexusApi = {
           seminarCode: input.seminarCode || null,
           topic: input.topic || null,
           forwardedFrom: input.forwardedFrom || null,
+          deliveryState: input.deliveryState || 'ready',
+          vaultEntryId: input.vaultEntryId || null,
           reactions: {},
           starredBy: [],
           readBy: [active.uid],
@@ -1051,6 +1130,14 @@ export const efadoNexusApi = {
         transcript: transcript.trim().slice(0, 3000),
         transcriptLanguage: language,
       }).catch(() => {});
+    },
+
+    async updateDeliveredMessage(
+      msgId: string,
+      patch: { content?: string; mediaUrl?: string | null; fileName?: string | null; deliveryState?: 'ready' | 'preparing' | 'failed'; transcript?: string | null }
+    ) {
+      if (!msgId) return;
+      await updateDoc(doc(db, 'gist_chat_messages', msgId), patch);
     },
 
     async createCommunity(user: UserProfile, name: string, description: string, groupIds: string[]) {
@@ -1740,38 +1827,22 @@ export const efadoNexusApi = {
       userName: string,
       targetLanguage: NexusLanguageCode = 'english'
     ): Promise<string[]> {
-      try {
-        const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/smart-replies'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            lastMessage: lastMessageText,
-            userName: userName || 'Member',
-            targetLanguage,
-          }),
-        });
-        if (res.ok && json?.success && Array.isArray(json?.suggestions) && json.suggestions.length > 0) {
-          return json.suggestions.slice(0, 3);
-        }
-        if (res.status === 429 || res.status === 504) {
-          return ['Got it, thank you!', 'Okay, I will check and reply shortly.', 'Sounds great, let us proceed!'];
-        }
-      } catch {}
-      try {
-        const { json: json2 } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/mind-pro/ai'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'smart_replies',
-            prompt: lastMessageText,
-            userName: userName || 'Member',
-          }),
-        });
-        if (Array.isArray(json2?.suggestions) && json2.suggestions.length > 0) {
-          return json2.suggestions.slice(0, 3);
-        }
-      } catch {}
-      return ['Got it, thank you!', 'Okay, I will check and reply shortly.', 'Sounds great, let us proceed!'];
+      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/smart-replies'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lastMessage: lastMessageText,
+          userName: userName || 'Member',
+          targetLanguage,
+        }),
+      });
+      if (res.status === 429 || res.status === 504) {
+        throw new Error(json?.message || AI_RESTING_MESSAGE);
+      }
+      if (!res.ok || !json?.success || !Array.isArray(json?.suggestions) || json.suggestions.length === 0) {
+        throw new Error(json?.message || AI_RESTING_MESSAGE);
+      }
+      return json.suggestions.slice(0, 3);
     },
 
     async verifyVoiceMark(user: UserProfile, audioDurationSec: number, phrase: string, audioUrl?: string) {
@@ -1927,19 +1998,54 @@ export const efadoNexusApi = {
   },
 
   extra: {
-    async translateText(text: string, targetLanguage: NexusLanguageCode): Promise<string> {
-      const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/translate'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, targetLanguage }),
-      });
-      if (res.status === 429 || res.status === 504) {
-        throw new Error('Please try again in a minute.');
+    async translateText(
+      text: string,
+      targetLanguage: NexusLanguageCode,
+      options?: { sourceLanguage?: NexusLanguageCode; forceRetry?: boolean }
+    ): Promise<string> {
+      const clean = String(text || '').trim();
+      if (!clean) return '';
+      // Skip API completely if same language (e.g. both English)
+      if (isLikelySameLanguageClient(clean, targetLanguage, options?.sourceLanguage)) {
+        return clean;
       }
-      if (!res.ok || !json?.success || !json?.translatedText) {
-        throw new Error(json?.message || 'Translation failed. Please try again.');
+      // Reuse persistent local cache (survives page reloads — 0 API calls!)
+      const localHit = getLocalCachedTranslation(targetLanguage, clean);
+      if (localHit) return localHit;
+
+      // Offline fast-path: use built-in dictionary immediately when device is offline
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const dictHit = translateWithOfflineDictionary(clean, targetLanguage);
+        if (dictHit) return dictHit.translatedText;
+        throw new Error('Queued - will deliver');
       }
-      return String(json.translatedText);
+
+      try {
+        const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/translate'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: clean,
+            targetLanguage,
+            sourceLanguage: options?.sourceLanguage,
+            forceRetry: Boolean(options?.forceRetry),
+          }),
+        });
+        if (res.ok && json?.success && json?.translatedText) {
+          const out = String(json.translatedText);
+          if (json.fallback !== 'offline_dictionary') {
+            setLocalCachedTranslation(targetLanguage, clean, out);
+          }
+          return out;
+        }
+        const dictHit = translateWithOfflineDictionary(clean, targetLanguage);
+        if (dictHit) return dictHit.translatedText;
+        throw new Error(json?.message || AI_RESTING_MESSAGE);
+      } catch (err: any) {
+        const dictHit = translateWithOfflineDictionary(clean, targetLanguage);
+        if (dictHit) return dictHit.translatedText;
+        throw new Error(err?.message || AI_RESTING_MESSAGE);
+      }
     },
 
     async transcribeVoice(
@@ -2017,18 +2123,19 @@ export const efadoNexusApi = {
 
     async rewriteText(
       text: string,
-      mode: 'grammar' | 'formal' | 'friendly' | 'pidgin'
+      mode: 'grammar' | 'formal' | 'friendly' | 'pidgin',
+      forceRetry = false
     ): Promise<string> {
       const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/rewrite'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, mode }),
+        body: JSON.stringify({ text, mode, forceRetry }),
       });
       if (res.status === 429 || res.status === 504) {
-        throw new Error('Please try again in a minute.');
+        throw new Error(json?.message || AI_RESTING_MESSAGE);
       }
       if (!res.ok || !json?.success || !json?.rewrittenText) {
-        throw new Error(json?.message || 'Could not rewrite this message right now.');
+        throw new Error(json?.message || AI_RESTING_MESSAGE);
       }
       return String(json.rewrittenText);
     },
@@ -2058,6 +2165,217 @@ export const efadoNexusApi = {
         throw new Error(json?.message || 'Transfer failed.');
       }
       return json.receipt;
+    },
+
+    async processCreatorVault(input: {
+      mode: 'translate' | 'rewrite' | 'voice_translate';
+      text: string;
+      targetLanguage?: NexusLanguageCode;
+      sourceLanguage?: NexusLanguageCode;
+      rewriteMode?: 'grammar' | 'formal' | 'friendly' | 'pidgin';
+      voice?: string;
+      forceRetry?: boolean;
+      ownerId?: string;
+      roomId?: string;
+      messageId?: string;
+      vaultEntryId?: string;
+    }): Promise<
+      | {
+          success: true;
+          mode: 'translate' | 'rewrite' | 'voice_translate';
+          deliveredText?: string;
+          deliveredAudioBase64?: string;
+          deliveredMimeType?: string;
+          targetLanguage?: string;
+          cached?: boolean;
+          skipped?: boolean;
+          fallback?: 'offline_dictionary';
+        }
+      | {
+          success: false;
+          reason: string;
+          resting?: boolean;
+          queued?: boolean;
+          queueId?: string;
+          status?: string;
+          nextRetryAtMs?: number;
+          fallback?: 'offline_dictionary';
+          recipientPlaceholder: string;
+          message: string;
+        }
+    > {
+      if (input.mode === 'translate' && input.targetLanguage) {
+        if (isLikelySameLanguageClient(input.text, input.targetLanguage, input.sourceLanguage)) {
+          return {
+            success: true,
+            mode: 'translate',
+            deliveredText: input.text.trim(),
+            targetLanguage: input.targetLanguage,
+            skipped: true,
+          };
+        }
+        const localHit = getLocalCachedTranslation(input.targetLanguage, input.text);
+        if (localHit) {
+          return {
+            success: true,
+            mode: 'translate',
+            deliveredText: localHit,
+            targetLanguage: input.targetLanguage,
+            cached: true,
+          };
+        }
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const dictHit = translateWithOfflineDictionary(input.text, input.targetLanguage);
+          if (dictHit) {
+            return {
+              success: true,
+              mode: 'translate',
+              deliveredText: dictHit.translatedText,
+              targetLanguage: input.targetLanguage,
+              fallback: 'offline_dictionary',
+            };
+          }
+          return {
+            success: false,
+            queued: true,
+            status: 'waiting_for_ai',
+            reason: 'OFFLINE',
+            resting: true,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'Queued - will deliver',
+          };
+        }
+      }
+      try {
+        const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/creator-vault/process'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...input, originalText: input.text }),
+        });
+        if (res.ok && json?.success) {
+          if (
+            input.mode === 'translate' &&
+            input.targetLanguage &&
+            json.deliveredText &&
+            json.fallback !== 'offline_dictionary'
+          ) {
+            setLocalCachedTranslation(input.targetLanguage, input.text, String(json.deliveredText));
+          }
+          return {
+            success: true,
+            mode: input.mode,
+            deliveredText: json.deliveredText,
+            deliveredAudioBase64: json.deliveredAudioBase64,
+            deliveredMimeType: json.deliveredMimeType,
+            targetLanguage: json.targetLanguage,
+            cached: Boolean(json.cached),
+            skipped: Boolean(json.skipped),
+            fallback: json.fallback === 'offline_dictionary' ? 'offline_dictionary' : undefined,
+          };
+        }
+        // Client-side offline dictionary rescue if server didn't return one
+        if (input.mode === 'translate' && input.targetLanguage) {
+          const dictHit = translateWithOfflineDictionary(input.text, input.targetLanguage);
+          if (dictHit) {
+            return {
+              success: true,
+              mode: 'translate',
+              deliveredText: dictHit.translatedText,
+              targetLanguage: input.targetLanguage,
+              fallback: 'offline_dictionary',
+            };
+          }
+        }
+        return {
+          success: false,
+          queued: Boolean(json?.queued || res.status === 202 || res.status === 429 || res.status === 504),
+          queueId: json?.queueId ? String(json.queueId) : undefined,
+          status: json?.status ? String(json.status) : 'waiting_for_ai',
+          nextRetryAtMs: typeof json?.nextRetryAtMs === 'number' ? json.nextRetryAtMs : undefined,
+          reason: json?.reason || (res.status === 429 ? 'QUOTA_EXCEEDED' : res.status === 504 ? 'TIMEOUT' : 'upstream_error'),
+          resting: Boolean(json?.resting || res.status === 202 || res.status === 429 || res.status === 504),
+          recipientPlaceholder: json?.recipientPlaceholder || 'Sender is preparing message',
+          message: json?.message || 'Queued - will deliver',
+        };
+      } catch (err: any) {
+        if (input.mode === 'translate' && input.targetLanguage) {
+          const dictHit = translateWithOfflineDictionary(input.text, input.targetLanguage);
+          if (dictHit) {
+            return {
+              success: true,
+              mode: 'translate',
+              deliveredText: dictHit.translatedText,
+              targetLanguage: input.targetLanguage,
+              fallback: 'offline_dictionary',
+            };
+          }
+        }
+        return {
+          success: false,
+          queued: true,
+          status: 'waiting_for_ai',
+          reason: 'network_or_timeout',
+          resting: true,
+          recipientPlaceholder: 'Sender is preparing message',
+          message: err?.message || 'Queued - will deliver',
+        };
+      }
+    },
+
+    async enqueueOfflineAi(input: {
+      ownerId: string;
+      roomId: string;
+      messageId?: string;
+      vaultEntryId?: string;
+      originalText: string;
+      sourceLanguage?: NexusLanguageCode;
+      targetLanguage: NexusLanguageCode;
+    }) {
+      try {
+        const res = await fetch(getBackendUrl('/api/nexus/offline-queue/enqueue'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        return await res.json().catch(() => null);
+      } catch {
+        return null;
+      }
+    },
+
+    async getOfflineAiQueue(ownerId: string) {
+      if (!ownerId) return [];
+      try {
+        const res = await fetch(getBackendUrl(`/api/nexus/offline-queue?ownerId=${encodeURIComponent(ownerId)}`));
+        const json = await res.json().catch(() => ({}));
+        return Array.isArray(json?.items) ? json.items : [];
+      } catch {
+        return [];
+      }
+    },
+
+    async flushOfflineAiQueue(ownerId: string, forceAll = false) {
+      try {
+        const res = await fetch(getBackendUrl('/api/nexus/offline-queue/flush'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ownerId, forceAll }),
+        });
+        const json = await res.json().catch(() => ({}));
+        return {
+          resolvedCount: Number(json?.resolvedCount || 0),
+          items: Array.isArray(json?.items) ? json.items : [],
+        };
+      } catch {
+        return { resolvedCount: 0, items: [] };
+      }
+    },
+
+    async getAiQuotaStatus() {
+      const res = await fetch(getBackendUrl('/api/nexus/ai-quota-status'));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) throw new Error('Quota status unavailable.');
+      return json;
     },
   },
 

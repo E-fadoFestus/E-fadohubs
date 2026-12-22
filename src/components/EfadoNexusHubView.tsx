@@ -56,6 +56,7 @@ import {
 } from './nexus/nexusTypes';
 import { EfadoGistWorldPage } from './nexus/EfadoGistWorldPage';
 import { EfadoConnectPage } from './nexus/EfadoConnectPage';
+import { NexusErrorBoundary } from './nexus/NexusErrorBoundary';
 import { EfadoVibesPage } from './nexus/EfadoVibesPage';
 import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
@@ -485,14 +486,16 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
     }
     if (activeSubpage === 'connect') {
       return (
-        <EfadoConnectPage
-          user={user}
-          onBack={backToSuperHub}
-          bargainContext={bargainContext}
-          initialRoomId={initialRoomId}
-          initialRoomName={initialRoomName}
-          initialMessage={initialMessage}
-        />
+        <NexusErrorBoundary>
+          <EfadoConnectPage
+            user={user}
+            onBack={backToSuperHub}
+            bargainContext={bargainContext}
+            initialRoomId={initialRoomId}
+            initialRoomName={initialRoomName}
+            initialMessage={initialMessage}
+          />
+        </NexusErrorBoundary>
       );
     }
     if (activeSubpage === 'vibes') {

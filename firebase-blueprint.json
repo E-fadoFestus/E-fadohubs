@@ -3034,6 +3034,14 @@
     "/seminar_dispatch_logs/{logId}": {
       "schema": "SeminarDispatchLog",
       "description": "Audit log of SMS/WhatsApp/Schedule dispatches for Seminar Manager."
+    },
+    "/users/{userId}/creator_vault/{entryId}": {
+      "schema": "NexusCreatorVaultEntry",
+      "description": "Private sender-only Creator Vault storing original_text, original_voice_url, original_image_url, and original_lyrics. Never readable by recipients."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": "NexusContactPreference",
+      "description": "Private per-contact language memory (preferred_language) for automatic translation when chatting with a contact."
     }
   }
 }

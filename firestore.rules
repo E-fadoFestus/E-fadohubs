@@ -2351,6 +2351,17 @@ service cloud.firestore {
       allow read, write: if isAdmin() || (isAuthenticated() && request.auth.uid == userId);
     }
 
+    // EFADO Nexus Creator Vault — STRICT SENDER-ONLY PRIVATE ORIGINALS
+    // READ/WRITE ONLY by that uid. NO other user, admin, or recipient can read original_text, original_voice_url, original_image_url, or original_lyrics.
+    match /users/{userId}/creator_vault/{entryId} {
+      allow read, write: if isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // EFADO Nexus Per-Contact Language Memory (private to sender uid only)
+    match /users/{userId}/contacts/{contactId} {
+      allow read, write: if isAuthenticated() && request.auth.uid == userId;
+    }
+
     match /invites/{inviteId} {
       allow list: if isAdmin() || (isAuthenticated() && resource.data.inviterId == request.auth.uid);
       allow get: if isAdmin() || (isAuthenticated() && resource.data.inviterId == request.auth.uid);

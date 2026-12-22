@@ -4,21 +4,27 @@ import {
   Archive,
   ArrowLeft,
   BellOff,
+  Camera,
   Check,
   CheckCheck,
   Clock,
   Copy,
   Edit3,
+  Eye,
   FileText,
   Forward,
+  Gauge,
+  Image as ImageIcon,
   Info,
   KeyRound,
   Languages,
+  Link2,
   Lock,
   MapPin,
   Megaphone,
   Mic,
   MicOff,
+  Music2,
   Paperclip,
   Phone,
   PhoneOff,
@@ -97,6 +103,23 @@ import {
   type BeautySettings,
 } from './efadoBeautyEngine';
 import { BeautySettingsModal, MediaPolishModal } from './EfadoBeautyStudioModal';
+import { polishVoiceBlob } from './nexusVoicePolish';
+import {
+  NEXUS_PRIVACY_NOTE,
+  QUEUED_SENDER_LABEL,
+  RECIPIENT_PREPARING_PLACEHOLDER,
+  deleteAllCreatorVaultData,
+  deleteAllUserAccountData,
+  getContactPreferredLanguage,
+  saveContactPreferredLanguage,
+  saveCreatorVaultEntry,
+  updateCreatorVaultEntry,
+} from '../../services/creatorVaultService';
+import { CreatorVaultPage } from './CreatorVaultPage';
+import { TestAsRecipientModal } from './TestAsRecipientModal';
+import { LyricsToSongModal } from './LyricsToSongModal';
+import { TermsPrivacyModal } from './TermsPrivacyModal';
+import type { SongStyle } from './nexusLyricsToSong';
 import {
   OFFLINE_CONNECT_PLANS,
   type OfflineActivationLicense,
@@ -113,7 +136,13 @@ import { OfflineConnectWorkspace } from '../connect/OfflineConnectWorkspace';
 import { auth, db, collection, doc, limit, onSnapshot, query, setDoc, where } from '../../firebase';
 import { getBackendUrl } from '../../config/backend';
 import { UserProfile } from '../../types';
-import { efadoNexusApi, startEfadoWebRtcSession, type NexusLanguageCode } from '../../services/efadoNexusApi';
+import {
+  AI_RESTING_MESSAGE,
+  efadoNexusApi,
+  isLikelySameLanguageClient,
+  startEfadoWebRtcSession,
+  type NexusLanguageCode,
+} from '../../services/efadoNexusApi';
 import {
   NEXUS_BTN_DARK,
   NEXUS_BTN_GREEN,
@@ -451,6 +480,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [moneyPhone, setMoneyPhone] = useState('');
   const [moneyNetwork, setMoneyNetwork] = useState('MTN');
   const [moneyNote, setMoneyNote] = useState('');
+  const [moneyRecipientId, setMoneyRecipientId] = useState('');
   const [sendingMoney, setSendingMoney] = useState(false);
   const [showMarketModal, setShowMarketModal] = useState(false);
   const [marketListings, setMarketListings] = useState<any[]>([]);
@@ -486,7 +516,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [lowDataCall, setLowDataCall] = useState(true);
   const [screenSharing, setScreenSharing] = useState(false);
   const screenStreamRef = useRef<MediaStream | null>(null);
-  const [offlineQueue, setOfflineQueue] = useState<Array<{ id: string; roomId: string; content: string; msgType: 'text' | 'broadcast'; disappearingHours?: number; replyTo?: any; createdAtMs: number }>>(() => {
+  const [offlineQueue, setOfflineQueue] = useState<Array<{ id: string; roomId: string; content: string; msgType: 'text' | 'broadcast'; disappearingHours?: number; replyTo?: any; targetLanguage?: NexusLanguageCode; sourceLanguage?: NexusLanguageCode; vaultEntryId?: string; createdAtMs: number }>>(() => {
     try {
       const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
       return raw ? JSON.parse(raw) : [];
@@ -614,6 +644,41 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [showProfileQrModal, setShowProfileQrModal] = useState(false);
   const [receiptModalMsg, setReceiptModalMsg] = useState<any | null>(null);
   const [showPayNextSeminarModal, setShowPayNextSeminarModal] = useState(false);
+  const [recipientLang, setRecipientLang] = useState<'off' | NexusLanguageCode>('off');
+  const [senderLang, setSenderLang] = useState<NexusLanguageCode>(() => {
+    try {
+      const saved = localStorage.getItem('efado_connect_sender_lang') as NexusLanguageCode | null;
+      return saved || 'english';
+    } catch {
+      return 'english';
+    }
+  });
+  const [aiRestingNotice, setAiRestingNotice] = useState<{
+    message: string;
+    retryFn?: () => Promise<void>;
+  } | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showCreatorVaultModal, setShowCreatorVaultModal] = useState(false);
+  const [showTestRecipientModal, setShowTestRecipientModal] = useState(false);
+  const [showLyricsToSongModal, setShowLyricsToSongModal] = useState(false);
+  const [showTermsPrivacyModal, setShowTermsPrivacyModal] = useState(false);
+  const [confirmDeleteVault, setConfirmDeleteVault] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [accountActionBusy, setAccountActionBusy] = useState(false);
+  const [quotaStatus, setQuotaStatus] = useState<{
+    percentRemaining: number;
+    apiCallsToday: number;
+    estimatedDailyFreeLimit: number;
+    cacheHitsToday: number;
+    skippedSameLangToday: number;
+    queuedCount: number;
+    resting: boolean;
+    restingSecondsLeft: number;
+    resetWindow?: string;
+    quotaDashboardUrl?: string;
+  } | null>(null);
+  const [showQuotaPopover, setShowQuotaPopover] = useState(false);
+  const pendingRoughOriginalRef = useRef<{ text: string; mode: string } | null>(null);
   const dailyMoment = useMemo(() => getDailyEfadoMoment(), []);
 
   // EFADO AI Beauty Video & Photo Polish (100% on-device privacy)
@@ -922,7 +987,74 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     } catch {}
   }, [offlineQueue]);
 
-  // Flush queued offline messages automatically when internet returns
+  const refreshQuotaStatus = async () => {
+    try {
+      const q = await efadoNexusApi.extra.getAiQuotaStatus();
+      setQuotaStatus({
+        percentRemaining: typeof q.percentRemaining === 'number' ? q.percentRemaining : q.resting ? 0 : 100,
+        apiCallsToday: Number(q.apiCallsToday || 0),
+        estimatedDailyFreeLimit: Number(q.estimatedDailyFreeLimit || 1500),
+        cacheHitsToday: Number(q.cacheHitsToday || 0),
+        skippedSameLangToday: Number(q.skippedSameLangToday || 0),
+        queuedCount: Number(q.queuedCount || 0),
+        resting: Boolean(q.resting),
+        restingSecondsLeft: Number(q.restingSecondsLeft || 0),
+        resetWindow: q.resetWindow,
+        quotaDashboardUrl: q.quotaDashboardUrl,
+      });
+    } catch {
+      // keep previous quota display when offline
+    }
+  };
+
+  // Load saved per-contact language memory whenever active chat changes
+  useEffect(() => {
+    if (!activeRoomId || !user?.uid) return;
+    let active = true;
+    void getContactPreferredLanguage(user.uid, activeRoomId).then((savedLang) => {
+      if (!active) return;
+      if (savedLang && (savedLang === 'off' || TRANSLATE_LANGUAGES.some((l) => l.code === savedLang))) {
+        setRecipientLang(savedLang as 'off' | NexusLanguageCode);
+      } else {
+        setRecipientLang('off');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeRoomId, user?.uid]);
+
+  // Poll Daily AI Quota Meter & auto-deliver resolved backend offline queue items
+  useEffect(() => {
+    void refreshQuotaStatus();
+    if (!isOnlineNet) return;
+    const poll = async () => {
+      await refreshQuotaStatus();
+      if (!user?.uid || user.uid === 'guest-preview') return;
+      const items = await efadoNexusApi.extra.getOfflineAiQueue(user.uid);
+      for (const item of items) {
+        if (item?.status === 'ready' && item.deliveredText) {
+          if (item.messageId) {
+            await efadoNexusApi.connect.updateDeliveredMessage(item.messageId, {
+              content: item.deliveredText,
+              deliveryState: 'ready',
+            }).catch(() => {});
+          }
+          if (item.vaultEntryId) {
+            await updateCreatorVaultEntry(user.uid, item.vaultEntryId, {
+              status: 'ready',
+              translated_text: item.deliveredText,
+              errorMessage: null,
+            }).catch(() => {});
+          }
+        }
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [isOnlineNet, user?.uid]);
+
+  // Flush queued offline messages automatically when internet returns (respects Creator Vault + Smart Fallback)
   useEffect(() => {
     if (!isOnlineNet || offlineQueue.length === 0) return;
     let cancelled = false;
@@ -932,13 +1064,65 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       for (const qItem of pending) {
         if (cancelled) break;
         try {
-          await efadoNexusApi.connect.sendMessage(user, {
+          let contentToSend = qItem.content;
+          let deliveryState: 'ready' | 'preparing' = 'ready';
+          let vaultEntryId = qItem.vaultEntryId;
+          const srcLang = qItem.sourceLanguage || senderLang;
+          if (qItem.targetLanguage && qItem.targetLanguage !== srcLang && !isLikelySameLanguageClient(qItem.content, qItem.targetLanguage, srcLang)) {
+            const vaultRes = await efadoNexusApi.extra.processCreatorVault({
+              mode: 'translate',
+              text: qItem.content,
+              sourceLanguage: srcLang,
+              targetLanguage: qItem.targetLanguage,
+              ownerId: user.uid,
+              roomId: qItem.roomId,
+              vaultEntryId,
+            });
+            if (vaultRes.success && vaultRes.deliveredText) {
+              contentToSend = vaultRes.deliveredText;
+              if (vaultEntryId) {
+                await updateCreatorVaultEntry(user.uid, vaultEntryId, {
+                  status: 'ready',
+                  translated_text: vaultRes.deliveredText,
+                  errorMessage: null,
+                });
+              }
+            } else {
+              // GOLDEN RULE: never leak sender's original when waiting for AI
+              contentToSend = RECIPIENT_PREPARING_PLACEHOLDER;
+              deliveryState = 'preparing';
+              if (vaultEntryId) {
+                await updateCreatorVaultEntry(user.uid, vaultEntryId, {
+                  status: 'waiting_for_ai',
+                  nextRetryAtMs: (vaultRes as any)?.nextRetryAtMs || Date.now() + 5 * 60 * 1000,
+                  errorMessage: QUEUED_SENDER_LABEL,
+                });
+              }
+            }
+          }
+          const sentMsgId = await efadoNexusApi.connect.sendMessage(user, {
             roomId: qItem.roomId,
-            content: qItem.content,
+            content: contentToSend,
             msgType: qItem.msgType,
             disappearingHours: qItem.disappearingHours,
             replyTo: qItem.replyTo,
+            deliveryState,
+            vaultEntryId,
           });
+          if (vaultEntryId && sentMsgId) {
+            await updateCreatorVaultEntry(user.uid, vaultEntryId, { messageId: sentMsgId });
+          }
+          if (deliveryState === 'preparing' && qItem.targetLanguage && sentMsgId) {
+            void efadoNexusApi.extra.enqueueOfflineAi({
+              ownerId: user.uid,
+              roomId: qItem.roomId,
+              messageId: sentMsgId,
+              vaultEntryId,
+              originalText: qItem.content,
+              sourceLanguage: srcLang,
+              targetLanguage: qItem.targetLanguage,
+            });
+          }
           sentIds.push(qItem.id);
         } catch {
           break;
@@ -946,13 +1130,14 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       }
       if (sentIds.length > 0 && !cancelled) {
         setOfflineQueue((prev) => prev.filter((item) => !sentIds.includes(item.id)));
-        setFeedback(`Network restored! Sent ${sentIds.length} queued message(s).`);
+        setFeedback(`Network restored! Delivered ${sentIds.length} queued message(s).`);
+        void refreshQuotaStatus();
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isOnlineNet, offlineQueue, user]);
+  }, [isOnlineNet, offlineQueue, user, senderLang]);
 
   useEffect(() => {
     return () => {
@@ -1008,11 +1193,47 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       const sentIds: string[] = [];
       for (const item of due) {
         try {
-          await efadoNexusApi.connect.sendMessage(user, {
+          let contentToSend = item.content;
+          let deliveryState: 'ready' | 'preparing' = 'ready';
+          let vaultEntryId = item.vaultEntryId;
+          if (item.targetLanguage) {
+            const vEntry = await saveCreatorVaultEntry(user.uid, {
+              id: item.vaultEntryId,
+              roomId: item.roomId,
+              roomName: item.roomName,
+              kind: 'scheduled',
+              status: 'preparing',
+              original_text: item.content,
+              targetLanguage: item.targetLanguage,
+            });
+            vaultEntryId = vEntry.id;
+            const res = await efadoNexusApi.extra.processCreatorVault({
+              mode: 'translate',
+              text: item.content,
+              targetLanguage: item.targetLanguage,
+            });
+            if (res.success && res.deliveredText) {
+              contentToSend = res.deliveredText;
+              await updateCreatorVaultEntry(user.uid, vEntry.id, { status: 'ready', translated_text: res.deliveredText });
+            } else {
+              contentToSend = RECIPIENT_PREPARING_PLACEHOLDER;
+              deliveryState = 'preparing';
+              await updateCreatorVaultEntry(user.uid, vEntry.id, {
+                status: 'failed',
+                errorMessage: 'Translation failed — Retry?',
+              });
+            }
+          }
+          const msgId = await efadoNexusApi.connect.sendMessage(user, {
             roomId: item.roomId,
-            content: item.content,
+            content: contentToSend,
             msgType: 'text',
+            deliveryState,
+            vaultEntryId,
           });
+          if (vaultEntryId && msgId) {
+            await updateCreatorVaultEntry(user.uid, vaultEntryId, { messageId: msgId });
+          }
           sentIds.push(item.id);
         } catch {
           // retry next tick
@@ -1095,7 +1316,22 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     const pinItems = eduPinMessages.filter(
       (m: any) => m.roomId === activeRoomId || activeRoomId === connectedEduChat?.personalRoomId
     );
-    for (const m of [...olderMessages, ...messages, ...pinItems]) {
+    const localPending = offlineQueue
+      .filter((q) => q.roomId === activeRoomId)
+      .map((q) => ({
+        id: q.id,
+        roomId: q.roomId,
+        senderId: user.uid,
+        userId: user.uid,
+        senderName: user.displayName || 'You',
+        content: RECIPIENT_PREPARING_PLACEHOLDER,
+        msgType: q.msgType,
+        deliveryState: 'preparing',
+        createdAtMs: q.createdAtMs,
+        createdAtIso: new Date(q.createdAtMs).toISOString(),
+        isLocalOfflineQueue: true,
+      }));
+    for (const m of [...olderMessages, ...messages, ...pinItems, ...localPending]) {
       if (Array.isArray(m.deletedFor) && m.deletedFor.includes(user.uid)) continue;
       if (!seen.has(m.id)) {
         seen.add(m.id);
@@ -1112,7 +1348,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       return ta - tb;
     });
     return out;
-  }, [olderMessages, messages, eduPinMessages, activeRoomId, connectedEduChat?.personalRoomId, user.uid]);
+  }, [olderMessages, messages, eduPinMessages, offlineQueue, activeRoomId, connectedEduChat?.personalRoomId, user.uid, user.displayName]);
 
   const visibleMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1133,9 +1369,17 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     [combinedMessages]
   );
 
-  const translateMessageNow = async (msgId: string, text: string, lang: NexusLanguageCode) => {
+  const translateMessageNow = async (msgId: string, text: string, lang: NexusLanguageCode, forceRetry = false) => {
     const clean = String(text || '').trim();
     if (!clean) return;
+    // Skip API completely if text already looks like target language
+    if (isLikelySameLanguageClient(clean, lang)) {
+      setMsgTranslations((p) => ({
+        ...p,
+        [msgId]: { text: clean, lang, label: TRANSLATE_LABEL_MAP[lang] },
+      }));
+      return;
+    }
     setTranslatingIds((p) => ({ ...p, [msgId]: true }));
     setMsgTranslateErrors((p) => {
       const next = { ...p };
@@ -1143,40 +1387,46 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       return next;
     });
     try {
-      const translated = await efadoNexusApi.extra.translateText(clean, lang);
+      const translated = await efadoNexusApi.extra.translateText(clean, lang, { forceRetry });
       setMsgTranslations((p) => ({
         ...p,
         [msgId]: { text: translated, lang, label: TRANSLATE_LABEL_MAP[lang] },
       }));
+      setAiRestingNotice(null);
     } catch (err: any) {
-      const errMsg = err?.message || 'Translation failed. Please try again.';
+      const errMsg = err?.message || AI_RESTING_MESSAGE;
       setMsgTranslateErrors((p) => ({ ...p, [msgId]: errMsg }));
-      setFeedback(errMsg);
+      setAiRestingNotice({
+        message: errMsg,
+        retryFn: () => translateMessageNow(msgId, clean, lang, true),
+      });
     } finally {
       setTranslatingIds((p) => ({ ...p, [msgId]: false }));
     }
   };
 
-  // Auto-Translate incoming messages sequentially (stops on 429/timeout to avoid burst limits)
+  // Free-Mode Auto-Translate: sequential 1-by-1 with 1.5s spacing, max 3 newest, stops immediately when AI is resting
   useEffect(() => {
     if (autoTranslateLang === 'off') return;
     const incoming = visibleMessages
       .filter((m) => {
-        if (!m || m.deletedForEveryone) return false;
+        if (!m || m.deletedForEveryone || m.deliveryState === 'preparing' || m.deliveryState === 'failed') return false;
         const text = String(m.content || '').trim();
-        if (!text || m.msgType === 'sticker' || m.msgType === 'voice') return false;
+        if (!text || text === RECIPIENT_PREPARING_PLACEHOLDER || m.msgType === 'sticker' || m.msgType === 'voice') return false;
         const isMine = m.senderId === user.uid || m.userId === user.uid;
         if (isMine) return false;
+        if (isLikelySameLanguageClient(text, autoTranslateLang)) return false;
         const key = `${m.id}::${autoTranslateLang}`;
         return !autoTranslatedKeysRef.current.has(key) && msgTranslations[m.id]?.lang !== autoTranslateLang;
       })
-      .slice(-5);
+      .slice(-3);
 
     if (incoming.length === 0) return;
     let cancelled = false;
     (async () => {
-      for (const m of incoming) {
+      for (let i = 0; i < incoming.length; i++) {
         if (cancelled) break;
+        const m = incoming[i];
         const key = `${m.id}::${autoTranslateLang}`;
         autoTranslatedKeysRef.current.add(key);
         const clean = String(m.content || '').trim();
@@ -1194,13 +1444,20 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               [m.id]: { text: translated, lang: autoTranslateLang, label: TRANSLATE_LABEL_MAP[autoTranslateLang] },
             }));
           }
+          // Space calls gently on free quota
+          if (!cancelled && i < incoming.length - 1) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
         } catch (err: any) {
-          const errMsg = err?.message || 'Please try again in a minute.';
+          const errMsg = err?.message || AI_RESTING_MESSAGE;
           if (!cancelled) {
             setMsgTranslateErrors((p) => ({ ...p, [m.id]: errMsg }));
-            setFeedback(errMsg);
+            setAiRestingNotice({
+              message: errMsg,
+              retryFn: () => translateMessageNow(m.id, clean, autoTranslateLang, true),
+            });
           }
-          if (/try again in a minute|not configured/i.test(errMsg)) break;
+          if (/resting|limit|try again in a minute|not configured/i.test(errMsg)) break;
         } finally {
           if (!cancelled) {
             setTranslatingIds((p) => ({ ...p, [m.id]: false }));
@@ -1286,8 +1543,19 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     const msgContent = messageText;
     const msgType = activeRoomId === 'broadcast-list' ? 'broadcast' : 'text';
 
-    // Offline outbox: store locally and auto-send as soon as network returns
+    // Offline outbox: store locally + private Vault and auto-deliver when network returns
     if (!navigator.onLine) {
+      const roughOrig = pendingRoughOriginalRef.current;
+      const targetLang = recipientLang !== 'off' && recipientLang !== senderLang ? recipientLang : undefined;
+      const vEntry = await saveCreatorVaultEntry(user.uid, {
+        roomId: activeRoomId,
+        roomName: currentRoom.name,
+        kind: targetLang ? 'translate' : roughOrig ? 'rewrite' : 'translate',
+        status: 'queued',
+        original_text: roughOrig ? roughOrig.text : msgContent,
+        targetLanguage: targetLang || null,
+        errorMessage: QUEUED_SENDER_LABEL,
+      });
       setOfflineQueue((prev) => [
         ...prev,
         {
@@ -1297,26 +1565,116 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           msgType,
           disappearingHours: disappearingHours || undefined,
           replyTo: replyTo || undefined,
+          targetLanguage: targetLang,
+          sourceLanguage: senderLang,
+          vaultEntryId: vEntry.id,
           createdAtMs: Date.now(),
         },
       ]);
+      pendingRoughOriginalRef.current = null;
       setMessageText('');
       setReplyTo(null);
       setSmartReplies([]);
-      setFeedback('Offline: message saved and will send automatically when network returns.');
+      setFeedback(`${QUEUED_SENDER_LABEL} — will send automatically when network returns.`);
       return;
     }
 
     setIsSending(true);
     setFeedback(null);
     try {
-      await efadoNexusApi.connect.sendMessage(user, {
+      const roughOrig = pendingRoughOriginalRef.current;
+      // LIMIT: Skip AI translation completely if recipient language equals sender language (e.g. both English)
+      const needsTranslate =
+        recipientLang !== 'off' &&
+        recipientLang !== senderLang &&
+        !isLikelySameLanguageClient(msgContent, recipientLang, senderLang);
+      const needsVault = needsTranslate || Boolean(roughOrig);
+      let deliveredContent = msgContent;
+      let deliveryState: 'ready' | 'preparing' = 'ready';
+      let vaultEntryId: string | undefined;
+      let queuedForAi = false;
+
+      if (needsVault) {
+        const originalText = roughOrig ? roughOrig.text : msgContent;
+        const vEntry = await saveCreatorVaultEntry(user.uid, {
+          roomId: activeRoomId,
+          roomName: currentRoom.name,
+          kind: needsTranslate ? 'translate' : 'rewrite',
+          status: needsTranslate ? 'preparing' : 'ready',
+          original_text: originalText,
+          translated_text: !needsTranslate ? msgContent : null,
+          targetLanguage: needsTranslate ? recipientLang : null,
+          rewriteMode: roughOrig?.mode || null,
+        });
+        vaultEntryId = vEntry.id;
+
+        if (needsTranslate) {
+          const vaultRes = await efadoNexusApi.extra.processCreatorVault({
+            mode: 'translate',
+            text: msgContent,
+            sourceLanguage: senderLang,
+            targetLanguage: recipientLang,
+            ownerId: user.uid,
+            roomId: activeRoomId,
+            vaultEntryId: vEntry.id,
+          });
+          if (vaultRes.success && vaultRes.deliveredText) {
+            deliveredContent = vaultRes.deliveredText;
+            await updateCreatorVaultEntry(user.uid, vEntry.id, {
+              status: 'ready',
+              translated_text: vaultRes.deliveredText,
+              errorMessage: null,
+            });
+            setAiRestingNotice(null);
+            if (vaultRes.fallback === 'offline_dictionary') {
+              setFeedback('Delivered using built-in offline phrase dictionary (AI free limit resting).');
+            }
+          } else {
+            // GOLDEN RULE: NEVER deliver sender's original text on failure; auto-queue at 5m/30m/reset
+            deliveredContent = RECIPIENT_PREPARING_PLACEHOLDER;
+            deliveryState = 'preparing';
+            queuedForAi = true;
+            await updateCreatorVaultEntry(user.uid, vEntry.id, {
+              status: 'waiting_for_ai',
+              nextRetryAtMs: (vaultRes as any)?.nextRetryAtMs || Date.now() + 5 * 60 * 1000,
+              errorMessage: QUEUED_SENDER_LABEL,
+            });
+            setAiRestingNotice({
+              message: `${QUEUED_SENDER_LABEL} — auto-retrying in 5 min, 30 min, and on daily quota reset. Original stays private in Vault.`,
+              retryFn: async () => {
+                setShowCreatorVaultModal(true);
+              },
+            });
+          }
+          void refreshQuotaStatus();
+        }
+      }
+
+      const sentMsgId = await efadoNexusApi.connect.sendMessage(user, {
         roomId: activeRoomId,
-        content: msgContent,
+        content: deliveredContent,
         msgType,
         disappearingHours: disappearingHours || undefined,
         replyTo: replyTo || undefined,
+        deliveryState,
+        vaultEntryId,
       });
+
+      if (vaultEntryId && sentMsgId) {
+        await updateCreatorVaultEntry(user.uid, vaultEntryId, { messageId: sentMsgId });
+      }
+      if (queuedForAi && sentMsgId && recipientLang !== 'off') {
+        void efadoNexusApi.extra.enqueueOfflineAi({
+          ownerId: user.uid,
+          roomId: activeRoomId,
+          messageId: sentMsgId,
+          vaultEntryId,
+          originalText: msgContent,
+          sourceLanguage: senderLang,
+          targetLanguage: recipientLang,
+        });
+      }
+      pendingRoughOriginalRef.current = null;
       const celeb = detectCelebration(msgContent);
       if (celeb) triggerCelebration(celeb);
       setMessageText('');
@@ -1335,13 +1693,22 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       setFeedback('Type a draft message first, then tap an AI writing tool.');
       return;
     }
+    const draftOriginal = messageText.trim();
     setRewritingMode(mode);
     setFeedback(null);
     try {
-      const updated = await efadoNexusApi.extra.rewriteText(messageText.trim(), mode);
+      const updated = await efadoNexusApi.extra.rewriteText(draftOriginal, mode);
+      if (!pendingRoughOriginalRef.current) {
+        pendingRoughOriginalRef.current = { text: draftOriginal, mode };
+      }
       setMessageText(updated);
+      setFeedback('Converted! Your rough draft stays private in your Creator Vault when you send.');
     } catch (err: any) {
-      setFeedback(err?.message || 'Please try again in a minute.');
+      const restMsg = err?.message || AI_RESTING_MESSAGE;
+      setAiRestingNotice({
+        message: restMsg,
+        retryFn: () => handleAiRewrite(mode),
+      });
     } finally {
       setRewritingMode(null);
     }
@@ -1380,15 +1747,65 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     const blob = await resp.blob();
     const audioFile = new File([blob], `ai-voice-${Date.now()}.wav`, { type: blob.type || 'audio/wav' });
     const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, audioFile, 'chat');
-    await efadoNexusApi.connect.sendMessage(user, {
+    // Creator Vault: keep sender's original text private in Vault ONLY; never leak transcript to recipient
+    const vEntry = await saveCreatorVaultEntry(user.uid, {
       roomId: activeRoomId,
-      content: `AI Voice Note: ${text}`,
+      roomName: currentRoom.name,
+      kind: 'voice_translate',
+      status: 'ready',
+      original_text: text,
+      translated_voice_url: mediaUrl,
+      targetLanguage: autoTranslateLang !== 'off' ? autoTranslateLang : 'english',
+    });
+    const sentMsgId = await efadoNexusApi.connect.sendMessage(user, {
+      roomId: activeRoomId,
+      content: 'Voice message',
       msgType: 'voice',
       mediaUrl,
       fileName: audioFile.name,
-      transcript: text,
       disappearingHours: disappearingHours || undefined,
+      deliveryState: 'ready',
+      vaultEntryId: vEntry.id,
     });
+    if (sentMsgId) {
+      await updateCreatorVaultEntry(user.uid, vEntry.id, { messageId: sentMsgId });
+    }
+  };
+
+  // Lyrics -> Song (Generic AI Voice, ZERO ElevenLabs required): saves original_lyrics privately in Vault, recipient hears ONLY song
+  const handleSendSongFromLyrics = async (
+    wavBlob: Blob,
+    originalLyrics: string,
+    style: SongStyle,
+    durationSec: number
+  ) => {
+    const file = new File([wavBlob], `efado-song-${style}-${Date.now()}.wav`, { type: 'audio/wav' });
+    const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, file, 'chat');
+    const vEntry = await saveCreatorVaultEntry(user.uid, {
+      roomId: activeRoomId,
+      roomName: currentRoom.name,
+      kind: 'lyrics',
+      status: 'ready',
+      original_lyrics: originalLyrics,
+      translated_voice_url: mediaUrl,
+      targetLanguage: autoTranslateLang !== 'off' ? autoTranslateLang : 'english',
+    });
+    const sentMsgId = await efadoNexusApi.connect.sendMessage(user, {
+      roomId: activeRoomId,
+      content: 'Song message',
+      msgType: 'voice',
+      mediaUrl,
+      fileName: file.name,
+      voiceDuration: durationSec,
+      disappearingHours: disappearingHours || undefined,
+      deliveryState: 'ready',
+      vaultEntryId: vEntry.id,
+    });
+    if (sentMsgId) {
+      await updateCreatorVaultEntry(user.uid, vEntry.id, { messageId: sentMsgId });
+    }
+    setMessageText('');
+    setFeedback('Song sent! Your written lyrics stay private in your Creator Vault.');
   };
 
   const openPolishStudio = (
@@ -1456,71 +1873,120 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     }
 
     const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, file, 'chat');
+    let mediaVaultId: string | undefined;
+    if (polished && polishTarget.rawBlob) {
+      try {
+        const rawExt = polishTarget.mediaKind === 'photo' ? 'jpg' : 'webm';
+        const rawFile = new File(
+          [polishTarget.rawBlob],
+          polishTarget.fileName || `raw-${Date.now()}.${rawExt}`,
+          { type: polishTarget.rawBlob.type || mime }
+        );
+        const rawVaultUrl = await efadoNexusApi.upload.uploadMedia(user, rawFile, 'vault');
+        const vEntry = await saveCreatorVaultEntry(user.uid, {
+          roomId: activeRoomId,
+          roomName: currentRoom.name,
+          kind: 'image_polish',
+          status: 'ready',
+          original_image_url: rawVaultUrl,
+          polished_image_url: mediaUrl,
+          original_file_name: rawFile.name,
+        });
+        mediaVaultId = vEntry.id;
+      } catch (vaultErr) {
+        console.warn('[CreatorVault media backup]', vaultErr);
+      }
+    }
+
     if (polishTarget.source === 'circle') {
       const dur = polishTarget.durationSec || 5;
-      await efadoNexusApi.connect.sendMessage(user, {
+      const msgId = await efadoNexusApi.connect.sendMessage(user, {
         roomId: activeRoomId,
-        content: polished ? `Circle video message (${dur}s) · EFADO AI Beauty ${level}` : `Circle video message (${dur}s)`,
+        content: `Circle video message (${dur}s)`,
         msgType: 'circle_video',
         mediaUrl,
         fileName: finalName,
         voiceDuration: dur,
         disappearingHours: disappearingHours || undefined,
+        vaultEntryId: mediaVaultId,
       });
+      if (mediaVaultId && msgId) await updateCreatorVaultEntry(user.uid, mediaVaultId, { messageId: msgId });
       return;
     }
 
     const mType = polishTarget.mediaKind === 'photo' ? 'image' : 'video';
-    await efadoNexusApi.connect.sendMessage(user, {
+    const msgId = await efadoNexusApi.connect.sendMessage(user, {
       roomId: activeRoomId,
-      content: mType === 'image'
-        ? (polished ? `Shared a photo · EFADO AI Polish (${level})` : 'Shared a photo')
-        : (polished ? `Shared a video · EFADO AI Beauty (${level})` : 'Shared a video'),
+      content: mType === 'image' ? 'Shared a photo' : 'Shared a video',
       msgType: mType,
       mediaUrl,
       fileName: finalName,
       disappearingHours: disappearingHours || undefined,
       viewOnce: mType === 'image' && viewOnceNext,
+      vaultEntryId: mediaVaultId,
     });
+    if (mediaVaultId && msgId) await updateCreatorVaultEntry(user.uid, mediaVaultId, { messageId: msgId });
     setViewOnceNext(false);
-    if (polished) setFeedback(`Sent with EFADO AI ${level} Polish!`);
+    if (polished) setFeedback('Sent polished media! Original stays private in your Creator Vault.');
   };
 
   const handleSendVoiceNote = async (note: RecordedVoiceNote) => {
     setSendingVoice(true);
     setFeedback(null);
     try {
-      const audioFile = new File([note.blob], note.fileName, { type: note.mimeType || 'audio/webm' });
-      const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, audioFile, 'chat');
+      const rawFile = new File([note.blob], note.fileName, { type: note.mimeType || 'audio/webm' });
+      let blobToSend: Blob = note.blob;
+      let sendFileName = note.fileName;
+      let sendMime = note.mimeType || 'audio/webm';
+      let didPolish = false;
+      try {
+        const polishedRes = await polishVoiceBlob(note.blob, note.fileName);
+        blobToSend = polishedRes.blob;
+        sendFileName = polishedRes.fileName;
+        sendMime = polishedRes.mimeType;
+        didPolish = true;
+      } catch (dspErr) {
+        console.warn('[VoicePolish DSP fallback]', dspErr);
+      }
+
+      const polishedFile = new File([blobToSend], sendFileName, { type: sendMime });
+      const mediaUrl = await efadoNexusApi.upload.uploadMedia(user, polishedFile, 'chat');
+
+      // Archive original unpolished voice note ONLY inside sender's private Creator Vault
+      let vaultEntryId: string | undefined;
+      if (didPolish) {
+        try {
+          const rawVaultUrl = await efadoNexusApi.upload.uploadMedia(user, rawFile, 'vault');
+          const vEntry = await saveCreatorVaultEntry(user.uid, {
+            roomId: activeRoomId,
+            roomName: currentRoom.name,
+            kind: 'voice_polish',
+            status: 'ready',
+            original_voice_url: rawVaultUrl,
+            polished_voice_url: mediaUrl,
+            original_file_name: note.fileName,
+          });
+          vaultEntryId = vEntry.id;
+        } catch (vaultErr) {
+          console.warn('[CreatorVault voice backup]', vaultErr);
+        }
+      }
+
       const msgId = await efadoNexusApi.connect.sendMessage(user, {
         roomId: activeRoomId,
         content: `Voice note (${note.durationSec}s)`,
         msgType: 'voice',
         mediaUrl,
-        fileName: note.fileName,
+        fileName: sendFileName,
         voiceDuration: note.durationSec,
         disappearingHours: disappearingHours || undefined,
+        vaultEntryId,
       });
-
-      // Transcribe in background so sending voice note is instant and never blocked
-      if (msgId) {
-        const reader = new FileReader();
-        reader.onload = async () => {
-          try {
-            const b64 = String(reader.result || '');
-            const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
-            const transcript = await efadoNexusApi.extra.transcribeVoice({
-              audioBase64: b64,
-              mimeType: note.mimeType,
-              targetLanguage: lang,
-              forceTranslate: lang !== 'english',
-            });
-            await efadoNexusApi.connect.saveMessageTranscript(msgId, transcript, lang);
-          } catch {
-            // User can still tap "Convert to Text" on the voice note bubble anytime
-          }
-        };
-        reader.readAsDataURL(note.blob);
+      if (vaultEntryId && msgId) {
+        await updateCreatorVaultEntry(user.uid, vaultEntryId, { messageId: msgId });
+      }
+      if (didPolish) {
+        setFeedback('Voice note polished & sent! Original recording stays private in your Creator Vault.');
       }
     } catch (err: any) {
       setFeedback(err?.message || 'Could not send voice note. Please try again.');
@@ -1790,6 +2256,56 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               <Accessibility className="w-4 h-4" />
             </button>
 
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowQuotaPopover((v) => !v)}
+                className={`min-h-[40px] px-2.5 py-2 rounded-xl text-[11px] font-black border whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+                  quotaStatus && (quotaStatus.resting || quotaStatus.percentRemaining < 20)
+                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                    : darkMode
+                      ? 'bg-emerald-950/70 text-emerald-200 border-emerald-700/60'
+                      : 'bg-emerald-50 text-[#0A4D2E] border-emerald-200'
+                }`}
+                title="View free daily Gemini Flash quota usage"
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                <span>
+                  AI Free Limit Today: {quotaStatus ? `${quotaStatus.percentRemaining}% left` : '...'}
+                </span>
+              </button>
+              {showQuotaPopover && quotaStatus && (
+                <div className="absolute right-0 mt-1.5 w-64 rounded-2xl bg-white text-slate-900 border border-slate-200 shadow-2xl p-3.5 z-40 text-[11px] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-[#0A1D4E]">Free Quota Meter</span>
+                    <button type="button" onClick={() => setShowQuotaPopover(false)} className="p-0.5 text-slate-500 cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${quotaStatus.resting || quotaStatus.percentRemaining < 20 ? 'bg-amber-500' : 'bg-[#1E7A46]'}`}
+                      style={{ width: `${Math.max(4, quotaStatus.percentRemaining)}%` }}
+                    />
+                  </div>
+                  <div className="space-y-1 text-slate-700 font-semibold">
+                    <p>API calls today: <span className="font-black">{quotaStatus.apiCallsToday} / {quotaStatus.estimatedDailyFreeLimit}</span></p>
+                    <p>Cache hits saved: <span className="font-black text-emerald-700">{quotaStatus.cacheHitsToday}</span></p>
+                    <p>Same-language skipped: <span className="font-black text-emerald-700">{quotaStatus.skippedSameLangToday}</span></p>
+                    <p>Queued waiting AI: <span className="font-black text-amber-700">{quotaStatus.queuedCount + offlineQueue.length}</span></p>
+                    <p className="text-[10px] text-slate-500">Resets: {quotaStatus.resetWindow || 'Midnight PT'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refreshQuotaStatus()}
+                    className="w-full py-1.5 rounded-xl bg-[#0A4D2E] text-white font-bold cursor-pointer"
+                  >
+                    Refresh Meter
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -1824,6 +2340,83 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             >
               <Bot className="w-3.5 h-3.5" /> Business Auto-Reply
             </button>
+            <button
+              type="button"
+              onClick={() => setShowTermsPrivacyModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 text-[#0A1D4E] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" /> Terms &amp; Privacy
+            </button>
+            {confirmDeleteVault ? (
+              <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-300 px-2 py-1 rounded-lg">
+                <span className="font-bold text-amber-900">Delete all Vault originals?</span>
+                <button
+                  type="button"
+                  disabled={accountActionBusy}
+                  onClick={async () => {
+                    setAccountActionBusy(true);
+                    try {
+                      const res = await deleteAllCreatorVaultData(user.uid);
+                      setConfirmDeleteVault(false);
+                      setFeedback(`Deleted ${res.deletedCount} Creator Vault item(s) permanently.`);
+                    } finally {
+                      setAccountActionBusy(false);
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-600 text-white font-black cursor-pointer"
+                >
+                  Confirm
+                </button>
+                <button type="button" onClick={() => setConfirmDeleteVault(false)} className="px-1.5 py-0.5 rounded bg-slate-200 font-bold cursor-pointer">
+                  Cancel
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteVault(true)}
+                className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete My Vault
+              </button>
+            )}
+            {confirmDeleteAccount ? (
+              <span className="inline-flex items-center gap-1 bg-rose-50 border border-rose-300 px-2 py-1 rounded-lg">
+                <span className="font-bold text-rose-900">Erase account data?</span>
+                <button
+                  type="button"
+                  disabled={accountActionBusy}
+                  onClick={async () => {
+                    setAccountActionBusy(true);
+                    try {
+                      const res = await deleteAllUserAccountData(user.uid);
+                      setConfirmDeleteAccount(false);
+                      setFeedback(
+                        res.authDeleted
+                          ? 'Account and all private data permanently deleted.'
+                          : `Deleted ${res.deletedVaultCount} vault and ${res.deletedContactsCount} contact records and signed out.`
+                      );
+                    } finally {
+                      setAccountActionBusy(false);
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-700 text-white font-black cursor-pointer"
+                >
+                  Yes, Delete
+                </button>
+                <button type="button" onClick={() => setConfirmDeleteAccount(false)} className="px-1.5 py-0.5 rounded bg-slate-200 font-bold cursor-pointer">
+                  Cancel
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAccount(true)}
+                className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete Account
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowAccessibilityMenu(false)}
@@ -2995,7 +3588,25 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                   </div>
                                 )}
 
-                                <p className="text-sm whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                                {m.deliveryState === 'preparing' || m.deliveryState === 'failed' ? (
+                                  <div className="space-y-1.5">
+                                    <p className="text-xs italic opacity-90 flex items-center gap-1">
+                                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{isMine ? QUEUED_SENDER_LABEL : RECIPIENT_PREPARING_PLACEHOLDER}</span>
+                                    </p>
+                                    {isMine && !m.isLocalOfflineQueue && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowCreatorVaultModal(true)}
+                                        className="px-2.5 py-1 rounded-lg bg-amber-300 text-[#0A1D4E] text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Lock className="w-3 h-3" /> Open Creator Vault
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <p className="text-sm whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                                )}
 
                                 {translatingIds[m.id] && (
                                   <p className={`text-[11px] flex items-center gap-1 opacity-85 ${isMine ? 'text-emerald-100' : 'text-sky-600'}`}>
@@ -3080,7 +3691,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                       ₦{Number(m.moneyReceipt.amount || 0).toLocaleString()}
                                     </p>
                                     <p className="text-[11px] font-bold opacity-85">
-                                      Ref: {m.moneyReceipt.ref} · Tap to view receipt
+                                      Ref: {m.moneyReceipt.ref || m.moneyReceipt.reference} · Tap to view receipt
                                     </p>
                                   </button>
                                 )}
@@ -3101,7 +3712,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                       </p>
                                     </div>
                                     <a
-                                      href={`/advert/${m.marketProduct.slug || m.marketProduct.id}`}
+                                      href={m.marketProduct.slug || m.marketProduct.id ? `/advert/${m.marketProduct.slug || m.marketProduct.id}` : '/hub/marketplace'}
                                       className={`block text-center px-3 py-1.5 rounded-lg ${NEXUS_BTN_GREEN} text-xs font-bold`}
                                     >
                                       Buy Now
@@ -3323,7 +3934,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                 )}
 
                                 {/* Quick Message Actions */}
-                                {!m.deletedForEveryone && (
+                                {!m.deletedForEveryone && m.deliveryState !== 'preparing' && m.deliveryState !== 'failed' && (
                                   <div className="flex flex-wrap items-center gap-1 pt-1 text-[10px]">
                                     {activeChatTheme.emojiPreset.slice(0, 5).map((emo) => (
                                       <button
@@ -3469,6 +4080,54 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                     </div>
                   )}
 
+                  {/* Per-contact Language Memory indicator */}
+                  {recipientLang !== 'off' && recipientLang !== senderLang && (
+                    <div className="px-3 py-1 bg-sky-50 border-t border-sky-200 flex items-center justify-between gap-2 text-[11px] text-[#0F4C8C] font-bold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Languages className="w-3.5 h-3.5" />
+                        <span>
+                          Translating to {currentRoom.name}&apos;s Dialect ({TRANSLATE_LABEL_MAP[recipientLang]})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecipientLang('off');
+                          void saveContactPreferredLanguage(user.uid, activeRoomId, currentRoom.name, 'off');
+                        }}
+                        className="text-[10px] underline cursor-pointer"
+                      >
+                        Off
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Non-blocking Free-Mode AI Resting Notice (never blocks chatting) */}
+                  {aiRestingNotice && (
+                    <div className="px-3 py-1.5 bg-amber-50 border-t border-amber-200 flex items-center justify-between gap-2 text-[11px] text-amber-950">
+                      <span className="font-semibold leading-snug">{aiRestingNotice.message}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {aiRestingNotice.retryFn && (
+                          <button
+                            type="button"
+                            onClick={() => void aiRestingNotice.retryFn?.()}
+                            className="px-2 py-0.5 rounded-md bg-[#0A4D2E] text-amber-300 font-black cursor-pointer"
+                          >
+                            Open Vault
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setAiRestingNotice(null)}
+                          className="p-0.5 text-amber-800 hover:bg-amber-200/70 rounded cursor-pointer"
+                          aria-label="Dismiss AI resting notice"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Smart AI Reply Chips + Reply Banner + Poll/Sticker Drawers */}
                   {smartReplies.length > 0 && (
                     <div className="px-3.5 py-2 bg-indigo-50 border-t border-indigo-200 flex flex-wrap gap-1.5 items-center">
@@ -3567,6 +4226,71 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => {
+                        const url = `${window.location.origin}/hub/nexus-hub/connect?room=${encodeURIComponent(activeRoomId)}`;
+                        navigator.clipboard?.writeText(url).catch(() => {});
+                        setFeedback(`Circle invite link copied for "${currentRoom.name}"!`);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-teal-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Copy Circle / Room invite link"
+                    >
+                      <Link2 className="w-3.5 h-3.5" /> Invite
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreatorVaultModal(true)}
+                      className="px-2 py-1 rounded-lg bg-[#0A1D4E] text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Open your private Creator Vault (sender-only originals)"
+                    >
+                      <Lock className="w-3.5 h-3.5" /> Vault
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowTestRecipientModal(true)}
+                      className="px-2 py-1 rounded-lg bg-teal-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title={`Preview ONLY what ${currentRoom.name} receives (nothing is sent)`}
+                    >
+                      <Eye className="w-3.5 h-3.5" /> Test As {currentRoom.name.split(' ')[0].slice(0, 10)}
+                    </button>
+                    <select
+                      value={senderLang}
+                      onChange={(e) => {
+                        const nextLang = e.target.value as NexusLanguageCode;
+                        setSenderLang(nextLang);
+                        try {
+                          localStorage.setItem('efado_connect_sender_lang', nextLang);
+                        } catch {}
+                      }}
+                      className="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-[#0A4D2E] text-[10px] font-extrabold cursor-pointer"
+                      title="Your language (if same as Send As, AI is skipped to save free quota)"
+                      aria-label="My language"
+                    >
+                      {TRANSLATE_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          Me: {l.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={recipientLang}
+                      onChange={(e) => {
+                        const nextVal = e.target.value as 'off' | NexusLanguageCode;
+                        setRecipientLang(nextVal);
+                        void saveContactPreferredLanguage(user.uid, activeRoomId, currentRoom.name, nextVal);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-300 text-[#0F4C8C] text-[10px] font-extrabold cursor-pointer"
+                      title="Auto-remembered per contact. Translate before sending (recipient sees only translated text; your original stays in your Vault)"
+                      aria-label="Send translated language"
+                    >
+                      <option value="off">Send As: Original</option>
+                      {TRANSLATE_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          Send As: {l.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
                       onClick={() => setShowBeautySettingsModal(true)}
                       className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
                         beautySettings.enabled
@@ -3589,20 +4313,41 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                       type="button"
                       onClick={() => setShowVoiceCloneModal(true)}
                       className="px-2 py-1 rounded-lg bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      title="Type text to send as AI Voice Note"
+                      title="Type text to send as AI Voice Note (original text stays private in your Vault)"
                     >
                       <Volume2 className="w-3.5 h-3.5" /> Voice AI
                     </button>
                     <button
                       type="button"
+                      onClick={() => setShowLyricsToSongModal(true)}
+                      className="px-2 py-1 rounded-lg bg-purple-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="Turn rough lyrics into a song with generic AI voice (original lyrics stay private in Vault)"
+                    >
+                      <Music2 className="w-3.5 h-3.5" /> Song
+                    </button>
+                    <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg inline-flex items-center gap-1">
+                      <Shield className="w-3 h-3 shrink-0" />
+                      {NEXUS_PRIVACY_NOTE}
+                    </span>
+                    <button
+                      type="button"
                       disabled={loadingSmartReplies}
                       onClick={async () => {
                         setLoadingSmartReplies(true);
-                        const lastIncoming = [...combinedMessages].reverse().find((x) => x.senderId !== user.uid)?.content || currentRoom.name;
-                        const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
-                        const chips = await efadoNexusApi.mindPro.getSmartReplies(String(lastIncoming), user.displayName || 'Member', lang);
-                        setSmartReplies(chips);
-                        setLoadingSmartReplies(false);
+                        setFeedback(null);
+                        try {
+                          const lastIncoming = [...combinedMessages].reverse().find((x) => x.senderId !== user.uid && x.deliveryState !== 'preparing')?.content || currentRoom.name;
+                          const lang: NexusLanguageCode = autoTranslateLang !== 'off' ? autoTranslateLang : 'english';
+                          const chips = await efadoNexusApi.mindPro.getSmartReplies(String(lastIncoming), user.displayName || 'Member', lang);
+                          setSmartReplies(chips);
+                        } catch (err: any) {
+                          setSmartReplies([]);
+                          setAiRestingNotice({
+                            message: err?.message || AI_RESTING_MESSAGE,
+                          });
+                        } finally {
+                          setLoadingSmartReplies(false);
+                        }
                       }}
                       className="px-2 py-1 rounded-lg bg-[#3730A3] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                     >
@@ -3625,11 +4370,46 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                     ))}
                   </div>
 
+                  {showEmojiPicker && (
+                    <div className="px-3 py-2 bg-amber-50 border-t border-amber-200 flex flex-wrap gap-1.5 items-center">
+                      {['😀','😂','🥰','😍','🔥','🙌','👏','👍','🙏','💯','🎉','❤️','✨','🚀','🇳🇬','💼','🎓','🎵','😎','🤝'].map((em) => (
+                        <button
+                          key={em}
+                          type="button"
+                          onClick={() => setMessageText((prev) => `${prev}${em}`)}
+                          className="w-8 h-8 rounded-lg hover:bg-amber-200/70 text-lg flex items-center justify-center cursor-pointer"
+                        >
+                          {em}
+                        </button>
+                      ))}
+                      <button type="button" onClick={() => setShowEmojiPicker(false)} className="ml-auto p-1 text-slate-600 cursor-pointer">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+
                   <form
                     onSubmit={handleSendText}
                     className={`p-3 flex flex-wrap items-center gap-2 ${darkMode ? 'bg-[#0B1628]' : 'bg-white'}`}
                   >
-                    <label className={`min-h-[42px] px-3 py-2 rounded-xl ${NEXUS_BTN_DARK} flex items-center gap-1.5 text-xs cursor-pointer`}>
+                    <button
+                      type="button"
+                      onClick={() => setShowEmojiPicker((s) => !s)}
+                      className={`min-h-[42px] px-2.5 py-2 rounded-xl ${showEmojiPicker ? 'bg-amber-400 text-[#0A1D4E]' : NEXUS_BTN_DARK} flex items-center justify-center cursor-pointer`}
+                      title="Emoji"
+                      aria-label="Emoji picker"
+                    >
+                      <Smile className="w-4 h-4" />
+                    </button>
+                    <label className={`min-h-[42px] px-2.5 py-2 rounded-xl ${NEXUS_BTN_DARK} flex items-center justify-center cursor-pointer`} title="Take photo with camera">
+                      <Camera className="w-4 h-4" />
+                      <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFileShare} />
+                    </label>
+                    <label className={`min-h-[42px] px-2.5 py-2 rounded-xl ${NEXUS_BTN_DARK} flex items-center justify-center cursor-pointer`} title="Gallery photo or video">
+                      <ImageIcon className="w-4 h-4" />
+                      <input type="file" accept="image/*,video/*" className="hidden" onChange={handleFileShare} />
+                    </label>
+                    <label className={`min-h-[42px] px-2.5 py-2 rounded-xl ${NEXUS_BTN_DARK} flex items-center gap-1.5 text-xs cursor-pointer`} title="Attach file">
                       <Paperclip className="w-4 h-4" />
                       <input type="file" className="hidden" onChange={handleFileShare} />
                     </label>
@@ -3655,7 +4435,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                         setMessageText(e.target.value);
                         efadoNexusApi.connect.setTypingState(user, activeRoomId, e.target.value.length > 0).catch(() => {});
                       }}
-                      placeholder={editingMsg ? 'Edit your message...' : 'Write a message... (try AI Fix / Formal / Pidgin above)'}
+                      placeholder={editingMsg ? 'Edit your message...' : 'Write a message... (try Send As or Fix / Formal / Pidgin)'}
                       className={`flex-1 min-w-[160px] min-h-[42px] px-4 py-2 rounded-2xl border text-sm ${
                         darkMode
                           ? 'bg-white/10 border-white/15 text-white placeholder:text-slate-400'
@@ -3804,6 +4584,14 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               ))}
             </div>
             <input type="number" value={moneyAmount} onChange={(e) => setMoneyAmount(e.target.value)} placeholder="Amount (₦)" className="w-full min-h-[42px] px-3 rounded-xl border text-sm" />
+            {moneyKind !== 'AIRTIME' && (
+              <input
+                value={moneyRecipientId}
+                onChange={(e) => setMoneyRecipientId(e.target.value)}
+                placeholder={`Recipient User ID (default: ${currentRoom.name})`}
+                className="w-full min-h-[42px] px-3 rounded-xl border text-sm"
+              />
+            )}
             {moneyKind === 'AIRTIME' && (
               <div className="grid grid-cols-2 gap-2">
                 <input value={moneyPhone} onChange={(e) => setMoneyPhone(e.target.value)} placeholder="Recipient phone" className="min-h-[42px] px-3 rounded-xl border text-sm" />
@@ -3821,8 +4609,12 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               onClick={async () => {
                 setSendingMoney(true);
                 try {
+                  const targetUid = moneyRecipientId.trim() || (!/^(connect-general|general|JAMB|WAEC|NECO|POST-UTME|putme-|CLASS-|broadcast-list)/i.test(activeRoomId) ? activeRoomId : '');
+                  if (moneyKind !== 'AIRTIME' && !targetUid) {
+                    throw new Error('Please enter the recipient User ID (do not send wallet cash to a public group room ID).');
+                  }
                   const receipt = await efadoNexusApi.extra.sendMoneyInChat({
-                    receiverId: activeRoomId,
+                    receiverId: targetUid || activeRoomId,
                     receiverName: currentRoom.name,
                     amount: Number(moneyAmount),
                     kind: moneyKind,
@@ -3831,14 +4623,16 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                     note: moneyNote,
                     roomId: activeRoomId,
                   });
+                  const refCode = receipt.reference || receipt.ref || '';
                   await efadoNexusApi.connect.sendMessage(user, {
                     roomId: activeRoomId,
-                    content: `Sent ${moneyKind} ₦${Number(moneyAmount).toLocaleString()} (${receipt.ref})`,
+                    content: `Sent ${moneyKind} ₦${Number(moneyAmount).toLocaleString()} (${refCode})`,
                     msgType: 'money',
-                    moneyReceipt: receipt,
+                    moneyReceipt: { ...receipt, ref: refCode, reference: refCode },
                   });
                   triggerCelebration('coins');
                   setShowMoneyModal(false);
+                  setMoneyRecipientId('');
                   setFeedback(`Sent ${moneyKind} successfully! Receipt posted in chat.`);
                 } catch (err: any) {
                   setFeedback(err?.message || 'Transfer failed.');
@@ -3849,6 +4643,16 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               className={`w-full min-h-[44px] rounded-xl ${NEXUS_BTN_GREEN} text-sm`}
             >
               {sendingMoney ? 'Processing...' : `Confirm & Send ₦${Number(moneyAmount || 0).toLocaleString()}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowMoneyModal(false);
+                navigate('/dashboard');
+              }}
+              className="w-full py-2 text-xs font-bold text-[#0F4C8C] underline cursor-pointer"
+            >
+              Need balance? Open Existing Wallet / Paystack Top-Up
             </button>
           </div>
         </div>
@@ -4096,7 +4900,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             <div className="text-xs text-slate-600 space-y-1 bg-slate-50 p-3 rounded-xl text-left">
               <p><strong>Type:</strong> {receiptModalMsg.moneyReceipt?.kind}</p>
               {receiptModalMsg.moneyReceipt?.network && <p><strong>Network:</strong> {receiptModalMsg.moneyReceipt.network}</p>}
-              <p><strong>Reference:</strong> {receiptModalMsg.moneyReceipt?.ref}</p>
+              <p><strong>Reference:</strong> {receiptModalMsg.moneyReceipt?.ref || receiptModalMsg.moneyReceipt?.reference}</p>
               <p><strong>Sender:</strong> {receiptModalMsg.senderName || 'Member'}</p>
             </div>
             <button
@@ -4143,6 +4947,45 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* Dedicated Sender-Only Private Creator Vault Page */}
+      {showCreatorVaultModal && (
+        <CreatorVaultPage
+          user={user}
+          senderLang={senderLang}
+          onClose={() => setShowCreatorVaultModal(false)}
+          onResent={(msg) => {
+            setFeedback(msg);
+            void refreshQuotaStatus();
+          }}
+        />
+      )}
+
+      {/* Test As Recipient Preview Sandbox (preview only — nothing is sent) */}
+      <TestAsRecipientModal
+        open={showTestRecipientModal}
+        recipientName={currentRoom.name}
+        draftText={messageText}
+        sourceLanguage={senderLang}
+        targetLanguage={recipientLang}
+        onClose={() => setShowTestRecipientModal(false)}
+      />
+
+      {/* Lyrics -> Song Modal (Generic AI Voice, NO ElevenLabs required) */}
+      <LyricsToSongModal
+        open={showLyricsToSongModal}
+        defaultLyrics={messageText}
+        defaultLang={senderLang}
+        onClose={() => setShowLyricsToSongModal(false)}
+        onSendSong={handleSendSongFromLyrics}
+        onFeedback={setFeedback}
+      />
+
+      {/* One-Page Terms & Privacy Modal */}
+      <TermsPrivacyModal
+        open={showTermsPrivacyModal}
+        onClose={() => setShowTermsPrivacyModal(false)}
+      />
     </div>
   );
 };

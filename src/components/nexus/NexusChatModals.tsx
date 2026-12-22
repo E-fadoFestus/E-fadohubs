@@ -35,6 +35,8 @@ export interface ScheduledMessageItem {
   roomName: string;
   content: string;
   sendAtMs: number;
+  vaultEntryId?: string;
+  targetLanguage?: NexusLanguageCode;
 }
 
 export interface BusinessAutoReplySettings {
@@ -652,6 +654,9 @@ export const VoiceCloneNoteModal: React.FC<{
           placeholder="Type what you want spoken as a voice note..."
           className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
         />
+        <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+          Creator Vault Privacy: Your typed original stays private in your Vault only. Recipient hears only the voice note — no English text is sent.
+        </p>
 
         <div className="grid grid-cols-2 gap-2">
           <select value={lang} onChange={(e) => setLang(e.target.value as NexusLanguageCode)} className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold">

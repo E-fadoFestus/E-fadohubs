@@ -1,5 +1,6 @@
 import type express from 'express';
 import { GoogleGenAI } from '@google/genai';
+import { translateWithOfflineDictionary } from './offlinePhraseDictionary';
 
 export type NexusLanguageCode =
   | 'english'
@@ -181,29 +182,343 @@ function isSafeHttpsUrl(raw: unknown): string | null {
   }
 }
 
-// Fast bounded in-memory translation cache for instant repeat / auto-translate lookups
-const TRANSLATION_CACHE = new Map<string, string>();
-const MAX_CACHE_ENTRIES = 600;
+// Free-Mode quota protection: keep strictly on cheapest/free Gemini Flash model ('gemini-helium')
+const FREE_FLASH_MODEL = 'gemini-helium';
+const ESTIMATED_DAILY_FREE_LIMIT = 1500;
+const AI_RESTING_MSG =
+  'AI is resting, free limit reached. Your original is saved in Vault, will translate when quota returns. Tap to retry.';
+const QUEUED_AI_MSG =
+  'Queued - will deliver (waiting for AI). Your original is safely stored in your private Vault.';
+const MIN_FREE_GAP_MS = 1200;
+const QUOTA_COOLDOWN_MS = 60_000;
+const RETRY_DELAY_5M_MS = 5 * 60 * 1000;
+const RETRY_DELAY_30M_MS = 30 * 60 * 1000;
 
-function getCachedTranslation(lang: NexusLanguageCode, text: string): string | null {
-  const key = `${lang}::${text}`;
-  const hit = TRANSLATION_CACHE.get(key);
-  if (hit) {
-    // refresh LRU order
-    TRANSLATION_CACHE.delete(key);
-    TRANSLATION_CACHE.set(key, hit);
+let quotaRestingUntilMs = 0;
+let lastAiCallStartedMs = 0;
+let freeAiQueueChain: Promise<unknown> = Promise.resolve();
+
+function currentPacificDateKey(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+const dailyStats = {
+  dateKey: currentPacificDateKey(),
+  apiCallsToday: 0,
+  cacheHitsToday: 0,
+  skippedSameLangToday: 0,
+  rateLimitHitsToday: 0,
+};
+
+interface OfflineAiQueueItem {
+  queueId: string;
+  ownerId: string;
+  roomId: string;
+  messageId?: string;
+  vaultEntryId?: string;
+  originalText: string;
+  sourceLanguage?: string;
+  targetLanguage: NexusLanguageCode;
+  status: 'waiting_for_ai' | 'ready';
+  deliveredText?: string;
+  fallback?: 'offline_dictionary' | 'gemini_flash';
+  retryCount: number;
+  nextRetryAtMs: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+const OFFLINE_AI_QUEUE = new Map<string, OfflineAiQueueItem>();
+let offlineRetryIntervalStarted = false;
+
+function nextMidnightPtMs(): number {
+  const now = new Date();
+  // Approximate next midnight Pacific Time (UTC-8 / UTC-7 safe upper bound using Intl parts)
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value || 0) % 24;
+    const m = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+    const s = Number(parts.find((p) => p.type === 'second')?.value || 0);
+    const secsUntilMidnight = Math.max(60, (24 * 3600) - (h * 3600 + m * 60 + s));
+    return now.getTime() + secsUntilMidnight * 1000;
+  } catch {
+    return now.getTime() + 6 * 60 * 60 * 1000;
+  }
+}
+
+function computeNextRetryAtMs(retryCount: number): number {
+  if (retryCount <= 0) return Date.now() + RETRY_DELAY_5M_MS;
+  if (retryCount === 1) return Date.now() + RETRY_DELAY_30M_MS;
+  return nextMidnightPtMs();
+}
+
+function enqueueOfflineAiItem(input: {
+  ownerId: string;
+  roomId: string;
+  messageId?: string;
+  vaultEntryId?: string;
+  originalText: string;
+  sourceLanguage?: string;
+  targetLanguage: NexusLanguageCode;
+}): OfflineAiQueueItem {
+  const now = Date.now();
+  // Reuse existing queue entry if same owner + vaultEntryId or identical pending message
+  for (const existing of OFFLINE_AI_QUEUE.values()) {
+    if (
+      existing.status === 'waiting_for_ai' &&
+      existing.ownerId === input.ownerId &&
+      ((input.vaultEntryId && existing.vaultEntryId === input.vaultEntryId) ||
+        (existing.roomId === input.roomId &&
+          existing.targetLanguage === input.targetLanguage &&
+          existing.originalText === input.originalText))
+    ) {
+      if (input.messageId) existing.messageId = input.messageId;
+      if (input.vaultEntryId) existing.vaultEntryId = input.vaultEntryId;
+      existing.updatedAtMs = now;
+      return existing;
+    }
+  }
+  const queueId = `aq_${now}_${Math.random().toString(36).slice(2, 7)}`;
+  const item: OfflineAiQueueItem = {
+    queueId,
+    ownerId: input.ownerId || 'anonymous',
+    roomId: input.roomId || 'connect-general',
+    messageId: input.messageId,
+    vaultEntryId: input.vaultEntryId,
+    originalText: input.originalText.slice(0, 3000),
+    sourceLanguage: input.sourceLanguage,
+    targetLanguage: input.targetLanguage,
+    status: 'waiting_for_ai',
+    retryCount: 0,
+    nextRetryAtMs: computeNextRetryAtMs(0),
+    createdAtMs: now,
+    updatedAtMs: now,
+  };
+  if (OFFLINE_AI_QUEUE.size >= 500) {
+    const oldestKey = OFFLINE_AI_QUEUE.keys().next().value;
+    if (oldestKey) OFFLINE_AI_QUEUE.delete(oldestKey);
+  }
+  OFFLINE_AI_QUEUE.set(queueId, item);
+  return item;
+}
+
+function syncDailyStats() {
+  const key = currentPacificDateKey();
+  if (dailyStats.dateKey !== key) {
+    dailyStats.dateKey = key;
+    dailyStats.apiCallsToday = 0;
+    dailyStats.cacheHitsToday = 0;
+    dailyStats.skippedSameLangToday = 0;
+    dailyStats.rateLimitHitsToday = 0;
+    quotaRestingUntilMs = 0;
+    // Quota reset at midnight PT: mark all waiting items due immediately
+    const now = Date.now();
+    for (const item of OFFLINE_AI_QUEUE.values()) {
+      if (item.status === 'waiting_for_ai') {
+        item.nextRetryAtMs = now;
+      }
+    }
+  }
+}
+
+async function processDueOfflineQueueItems(ownerFilter?: string, forceAll = false): Promise<number> {
+  syncDailyStats();
+  const ai = getTextAi();
+  const now = Date.now();
+  let resolvedCount = 0;
+
+  for (const item of OFFLINE_AI_QUEUE.values()) {
+    if (item.status !== 'waiting_for_ai') continue;
+    if (ownerFilter && item.ownerId !== ownerFilter) continue;
+    if (!forceAll && item.nextRetryAtMs > now) continue;
+
+    // 1. Check cache or offline dictionary first (0 API cost)
+    const cached = getCachedTranslation(item.targetLanguage, item.originalText);
+    if (cached) {
+      item.status = 'ready';
+      item.deliveredText = cached;
+      item.fallback = 'gemini_flash';
+      item.updatedAtMs = Date.now();
+      resolvedCount += 1;
+      continue;
+    }
+    const dictHit = translateWithOfflineDictionary(item.originalText, item.targetLanguage);
+    if (dictHit) {
+      item.status = 'ready';
+      item.deliveredText = dictHit.translatedText;
+      item.fallback = 'offline_dictionary';
+      item.updatedAtMs = Date.now();
+      resolvedCount += 1;
+      continue;
+    }
+
+    // 2. Try Gemini Flash if configured and not resting
+    if (!ai || (isQuotaResting(false) && !forceAll)) {
+      item.retryCount += 1;
+      item.nextRetryAtMs = computeNextRetryAtMs(item.retryCount);
+      item.updatedAtMs = Date.now();
+      continue;
+    }
+    try {
+      const translatedText = await runTranslationOnce(ai, item.originalText, item.targetLanguage, AI_TIMEOUT_MS, forceAll);
+      setCachedTranslation(item.targetLanguage, item.originalText, translatedText);
+      item.status = 'ready';
+      item.deliveredText = translatedText;
+      item.fallback = 'gemini_flash';
+      item.updatedAtMs = Date.now();
+      resolvedCount += 1;
+    } catch {
+      item.retryCount += 1;
+      item.nextRetryAtMs = computeNextRetryAtMs(item.retryCount);
+      item.updatedAtMs = Date.now();
+    }
+  }
+  return resolvedCount;
+}
+
+function startOfflineQueueWorker() {
+  if (offlineRetryIntervalStarted) return;
+  offlineRetryIntervalStarted = true;
+  const timer = setInterval(() => {
+    void processDueOfflineQueueItems();
+  }, 60_000);
+  if (typeof (timer as any)?.unref === 'function') {
+    (timer as any).unref();
+  }
+}
+
+function makeCacheKey(scope: string, text: string): string {
+  return `${scope}::${text.replace(/\s+/g, ' ').trim().toLowerCase()}`;
+}
+
+function isQuotaResting(forceRetry = false): boolean {
+  if (forceRetry) return false;
+  syncDailyStats();
+  return Date.now() < quotaRestingUntilMs;
+}
+
+function makeRestingError(): any {
+  const err: any = new Error(AI_RESTING_MSG);
+  err.status = 429;
+  err.reason = 'QUOTA_EXCEEDED';
+  err.resting = true;
+  return err;
+}
+
+function enqueueFreeAiCall<T>(task: () => Promise<T>, forceRetry = false): Promise<T> {
+  syncDailyStats();
+  if (isQuotaResting(forceRetry)) {
+    return Promise.reject(makeRestingError());
+  }
+  const run = async (): Promise<T> => {
+    syncDailyStats();
+    if (isQuotaResting(forceRetry)) {
+      throw makeRestingError();
+    }
+    const elapsed = Date.now() - lastAiCallStartedMs;
+    if (elapsed < MIN_FREE_GAP_MS) {
+      await new Promise((r) => setTimeout(r, MIN_FREE_GAP_MS - elapsed));
+    }
+    lastAiCallStartedMs = Date.now();
+    dailyStats.apiCallsToday += 1;
+    try {
+      const result = await task();
+      quotaRestingUntilMs = 0;
+      return result;
+    } catch (err: any) {
+      const mapped = extractGeminiErrorMessage(err, 'AI request failed.');
+      if (mapped.status === 429) {
+        dailyStats.rateLimitHitsToday += 1;
+        quotaRestingUntilMs = Date.now() + QUOTA_COOLDOWN_MS;
+      }
+      throw err;
+    }
+  };
+  const next = freeAiQueueChain.then(run, run);
+  freeAiQueueChain = next.catch(() => {});
+  return next;
+}
+
+// Fast lightweight same-language skip (saves free quota when both users speak English or same language)
+function isLikelySameLanguage(text: string, targetLang: NexusLanguageCode, sourceLang?: string): boolean {
+  const normSource = sourceLang ? normalizeLanguage(sourceLang) : null;
+  if (normSource && normSource === targetLang) return true;
+  const clean = text.trim();
+  if (!clean) return true;
+  // Numbers, links, codes, and emojis alone don't need translation
+  if (/^[\d\s.,!?;:'"()\-_@#$%^&*+=<>\/\\[\]{}|~`]+$/.test(clean)) return true;
+  if (/^https?:\/\/\S+$/i.test(clean)) return true;
+  if (/^EFADO-[A-Z0-9-]+$/i.test(clean)) return true;
+
+  if (targetLang === 'english') {
+    const hasNonAsciiLetters = /[ẹọṣịụṅàáâãäåèéêëìíîïòóôõöùúûüñçÀ-ÿ\u0600-\u06FF]/i.test(clean);
+    if (hasNonAsciiLetters) return false;
+    const hasStrongNonEnglishWord =
+      /\b(abeg|wahala|wetin|dey|sabi|oya|no be|pikin|chop|oga|na so|shey|omo|bawo|eku|se o|kedu|nne|sannu|yaya|ina kwana|bonjour|merci|comment|vous|hola|gracias|buenos|obrigado|como esta|bom dia)\b/i.test(
+        clean
+      );
+    if (hasStrongNonEnglishWord) return false;
+    const hasCommonEnglishCue =
+      /\b(the|is|are|was|were|have|has|had|will|would|can|could|please|thank|thanks|hello|hi|good|morning|afternoon|evening|when|where|what|who|how|why|yes|no|okay|ok|see|you|we|they|my|your|our|for|from|with|about|today|tomorrow|now|meeting|class|seminar|send|money|payment|done|ready|wait|coming|home|time|start|starting)\b/i.test(
+        clean
+      );
+    if (hasCommonEnglishCue) return true;
+  }
+  return false;
+}
+
+// Fast bounded in-memory caches for instant repeat / auto-translate lookups (saves free quota)
+const TRANSLATION_CACHE = new Map<string, string>();
+const REWRITE_CACHE = new Map<string, string>();
+const SMART_REPLY_CACHE = new Map<string, string[]>();
+const MAX_CACHE_ENTRIES = 1000;
+const MAX_REWRITE_CACHE = 300;
+const MAX_SMART_REPLY_CACHE = 200;
+
+function getLru<V>(map: Map<string, V>, key: string): V | null {
+  const hit = map.get(key);
+  if (hit !== undefined) {
+    map.delete(key);
+    map.set(key, hit);
     return hit;
   }
   return null;
 }
 
-function setCachedTranslation(lang: NexusLanguageCode, text: string, translated: string) {
-  const key = `${lang}::${text}`;
-  if (TRANSLATION_CACHE.size >= MAX_CACHE_ENTRIES) {
-    const oldest = TRANSLATION_CACHE.keys().next().value;
-    if (oldest) TRANSLATION_CACHE.delete(oldest);
+function setLru<V>(map: Map<string, V>, key: string, value: V, maxSize: number) {
+  if (map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest) map.delete(oldest);
   }
-  TRANSLATION_CACHE.set(key, translated);
+  map.set(key, value);
+}
+
+function getCachedTranslation(lang: NexusLanguageCode, text: string): string | null {
+  const hit = getLru(TRANSLATION_CACHE, makeCacheKey(lang, text));
+  if (hit) {
+    syncDailyStats();
+    dailyStats.cacheHitsToday += 1;
+  }
+  return hit;
+}
+
+function setCachedTranslation(lang: NexusLanguageCode, text: string, translated: string) {
+  setLru(TRANSLATION_CACHE, makeCacheKey(lang, text), translated, MAX_CACHE_ENTRIES);
 }
 
 const TEXT_INTERACTION_OPTS = {
@@ -216,11 +531,12 @@ const AUDIO_INTERACTION_OPTS = {
   retries: { strategy: 'none' as const },
 };
 
-async function runTranslationWithRetry(
+async function runTranslationOnce(
   ai: GoogleGenAI,
   text: string,
   lang: NexusLanguageCode,
-  timeoutMs = AI_TIMEOUT_MS
+  timeoutMs = AI_TIMEOUT_MS,
+  forceRetry = false
 ): Promise<string> {
   const targetDesc = NEXUS_LANGUAGE_INSTRUCTIONS[lang];
   const systemInstruction =
@@ -230,27 +546,49 @@ async function runTranslationWithRetry(
 
   const prompt = `Translate this message into ${targetDesc}:\n\n${text}`;
 
-  const interaction = await withTimeout(
-    ai.interactions.create(
-      {
-        model: 'gemini-helium',
-        input: prompt,
-        system_instruction: systemInstruction,
-        generation_config: {
-          thinking_level: 'minimal',
+  return enqueueFreeAiCall(async () => {
+    const interaction = await withTimeout(
+      ai.interactions.create(
+        {
+          model: FREE_FLASH_MODEL,
+          input: prompt,
+          system_instruction: systemInstruction,
+          generation_config: {
+            thinking_level: 'minimal',
+          },
+          store: false,
         },
-        store: false,
-      },
-      { ...TEXT_INTERACTION_OPTS, timeout_ms: timeoutMs }
-    ),
-    timeoutMs
-  );
-  const out = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
-  if (out) return out;
-  throw new Error('Empty translation returned from engine.');
+        { ...TEXT_INTERACTION_OPTS, timeout_ms: timeoutMs }
+      ),
+      timeoutMs
+    );
+    const out = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
+    if (out) return out;
+    throw new Error('Empty translation returned from engine.');
+  }, forceRetry);
 }
 
-function extractGeminiErrorMessage(err: any, fallback: string): { status: number; message: string; reason?: string } {
+// SMART FALLBACK STEP 1: On 429 or transient error, try ONCE more with Gemini Flash before falling back
+async function runTranslationWithRetry(
+  ai: GoogleGenAI,
+  text: string,
+  lang: NexusLanguageCode,
+  timeoutMs = AI_TIMEOUT_MS,
+  forceRetry = false
+): Promise<string> {
+  try {
+    return await runTranslationOnce(ai, text, lang, timeoutMs, forceRetry);
+  } catch (firstErr: any) {
+    const mapped = extractGeminiErrorMessage(firstErr, 'Translation failed.');
+    if (mapped.status === 429 || mapped.status === 504 || mapped.status === 502) {
+      await new Promise((r) => setTimeout(r, 800));
+      return await runTranslationOnce(ai, text, lang, timeoutMs, true);
+    }
+    throw firstErr;
+  }
+}
+
+function extractGeminiErrorMessage(err: any, fallback: string): { status: number; message: string; reason?: string; resting?: boolean } {
   const parts = [
     err?.message,
     typeof err?.body === 'string' ? err.body : err?.body ? JSON.stringify(err.body) : '',
@@ -262,7 +600,8 @@ function extractGeminiErrorMessage(err: any, fallback: string): { status: number
     return {
       status: 504,
       reason: 'TIMEOUT',
-      message: 'Please try again in a minute.',
+      resting: true,
+      message: AI_RESTING_MSG,
     };
   }
   if (/PERMISSION_DENIED|API_KEY_INVALID|API key not valid|403/i.test(raw) || statusNum === 403) {
@@ -272,12 +611,13 @@ function extractGeminiErrorMessage(err: any, fallback: string): { status: number
       message: 'AI key needs attention. Please check your Gemini key in Settings > Secrets or Vercel Environment Variables.',
     };
   }
-  if (/RESOURCE_EXHAUSTED|quota|429/i.test(raw) || statusNum === 429) {
+  if (/RESOURCE_EXHAUSTED|quota|429|AI is resting/i.test(raw) || statusNum === 429) {
     const quotaZero = /limit:\s*0\b|free_tier|billing/i.test(raw);
     return {
       status: 429,
       reason: quotaZero ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
-      message: 'Please try again in a minute.',
+      resting: true,
+      message: AI_RESTING_MSG,
     };
   }
   if (/NOT_FOUND|404/i.test(raw) || statusNum === 404) {
@@ -287,6 +627,109 @@ function extractGeminiErrorMessage(err: any, fallback: string): { status: number
 }
 
 export function registerNexusAiRoutes(app: express.Express) {
+  startOfflineQueueWorker();
+
+  // 0. FREE-MODE AI QUOTA & CACHE STATUS (with daily % remaining + queued count)
+  app.get('/api/nexus/ai-quota-status', (_req, res) => {
+    syncDailyStats();
+    const restingSecondsLeft = Math.max(0, Math.ceil((quotaRestingUntilMs - Date.now()) / 1000));
+    const waitingItems = Array.from(OFFLINE_AI_QUEUE.values()).filter((q) => q.status === 'waiting_for_ai').length;
+    const isResting = restingSecondsLeft > 0;
+    const percentRemaining = isResting
+      ? 0
+      : Math.max(0, Math.min(100, Math.round(((ESTIMATED_DAILY_FREE_LIMIT - dailyStats.apiCallsToday) / ESTIMATED_DAILY_FREE_LIMIT) * 100)));
+    return res.json({
+      success: true,
+      mode: 'FREE_FLASH_ONLY',
+      model: FREE_FLASH_MODEL,
+      configured: Boolean(getGeminiApiKey()),
+      dateKeyPT: dailyStats.dateKey,
+      apiCallsToday: dailyStats.apiCallsToday,
+      estimatedDailyFreeLimit: ESTIMATED_DAILY_FREE_LIMIT,
+      percentRemaining,
+      queuedCount: waitingItems,
+      cacheHitsToday: dailyStats.cacheHitsToday,
+      skippedSameLangToday: dailyStats.skippedSameLangToday,
+      rateLimitHitsToday: dailyStats.rateLimitHitsToday,
+      cacheEntries: {
+        translations: TRANSLATION_CACHE.size,
+        rewrites: REWRITE_CACHE.size,
+        smartReplies: SMART_REPLY_CACHE.size,
+      },
+      resting: isResting,
+      restingSecondsLeft,
+      minGapMs: MIN_FREE_GAP_MS,
+      resetWindow: 'Midnight Pacific Time (PT)',
+      quotaDashboardUrl: 'https://aistudio.google.com/rate-limit',
+    });
+  });
+
+  // 0b. OFFLINE AI QUEUE — list sender's queued items (never exposes others' originals)
+  app.get('/api/nexus/offline-queue', (req, res) => {
+    const ownerId = String(req.query?.ownerId || '').trim();
+    if (!ownerId) {
+      return res.status(400).json({ success: false, message: 'ownerId is required.' });
+    }
+    const items = Array.from(OFFLINE_AI_QUEUE.values())
+      .filter((item) => item.ownerId === ownerId)
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .slice(0, 100);
+    return res.json({ success: true, items });
+  });
+
+  app.post('/api/nexus/offline-queue/enqueue', (req, res) => {
+    const ownerId = String(req.body?.ownerId || '').trim();
+    const roomId = String(req.body?.roomId || 'connect-general').trim();
+    const originalText = String(req.body?.originalText || req.body?.text || '').trim().slice(0, 3000);
+    if (!ownerId || !originalText) {
+      return res.status(400).json({ success: false, message: 'ownerId and originalText are required.' });
+    }
+    const targetLanguage = normalizeLanguage(req.body?.targetLanguage || 'english');
+    const sourceLanguage = req.body?.sourceLanguage ? String(req.body.sourceLanguage) : undefined;
+    const item = enqueueOfflineAiItem({
+      ownerId,
+      roomId,
+      messageId: req.body?.messageId ? String(req.body.messageId) : undefined,
+      vaultEntryId: req.body?.vaultEntryId ? String(req.body.vaultEntryId) : undefined,
+      originalText,
+      sourceLanguage,
+      targetLanguage,
+    });
+    return res.status(202).json({
+      success: true,
+      item,
+      message: QUEUED_AI_MSG,
+    });
+  });
+
+  app.post('/api/nexus/offline-queue/flush', async (req, res) => {
+    const ownerId = String(req.body?.ownerId || '').trim();
+    const forceAll = Boolean(req.body?.forceAll);
+    const resolvedCount = await processDueOfflineQueueItems(ownerId || undefined, forceAll);
+    const items = ownerId
+      ? Array.from(OFFLINE_AI_QUEUE.values())
+          .filter((item) => item.ownerId === ownerId)
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
+          .slice(0, 100)
+      : [];
+    return res.json({ success: true, resolvedCount, items });
+  });
+
+  app.delete('/api/nexus/offline-queue/:ownerId', (req, res) => {
+    const ownerId = String(req.params?.ownerId || '').trim();
+    if (!ownerId) {
+      return res.status(400).json({ success: false, message: 'ownerId is required.' });
+    }
+    let deleted = 0;
+    for (const [k, item] of OFFLINE_AI_QUEUE.entries()) {
+      if (item.ownerId === ownerId) {
+        OFFLINE_AI_QUEUE.delete(k);
+        deleted += 1;
+      }
+    }
+    return res.json({ success: true, deleted });
+  });
+
   // 1. REAL Multilingual Chat Translation (EN, Pidgin, Yoruba, Igbo, Hausa, French, Spanish, Arabic, Portuguese)
   app.post('/api/nexus/translate', async (req, res) => {
     try {
@@ -295,11 +738,26 @@ export function registerNexusAiRoutes(app: express.Express) {
         return res.status(400).json({ success: false, message: 'Text is required for translation.' });
       }
       const lang = normalizeLanguage(req.body?.targetLanguage);
+      const sourceLang = req.body?.sourceLanguage ? String(req.body.sourceLanguage) : undefined;
+      const forceRetry = Boolean(req.body?.forceRetry);
+
+      // Skip API completely if text is already in target language
+      if (isLikelySameLanguage(cleanText, lang, sourceLang)) {
+        syncDailyStats();
+        dailyStats.skippedSameLangToday += 1;
+        return res.json({
+          success: true,
+          targetLanguage: lang,
+          targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
+          translatedText: cleanText,
+          skipped: true,
+        });
+      }
+
       const cached = getCachedTranslation(lang, cleanText);
       if (cached) {
         return res.json({
           success: true,
-          originalText: cleanText,
           targetLanguage: lang,
           targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
           translatedText: cached,
@@ -309,26 +767,81 @@ export function registerNexusAiRoutes(app: express.Express) {
 
       const ai = getTextAi();
       if (!ai) {
-        return res.status(503).json({
+        const dictHit = translateWithOfflineDictionary(cleanText, lang);
+        if (dictHit) {
+          return res.json({
+            success: true,
+            targetLanguage: lang,
+            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
+            translatedText: dictHit.translatedText,
+            fallback: 'offline_dictionary',
+          });
+        }
+        const queued = enqueueOfflineAiItem({
+          ownerId: String(req.body?.ownerId || 'anonymous'),
+          roomId: String(req.body?.roomId || 'connect-general'),
+          originalText: cleanText,
+          sourceLanguage: sourceLang,
+          targetLanguage: lang,
+        });
+        return res.status(202).json({
           success: false,
-          message: 'Translation service is not configured yet on this server.',
+          queued: true,
+          queueId: queued.queueId,
+          status: 'waiting_for_ai',
+          nextRetryAtMs: queued.nextRetryAtMs,
+          reason: 'NOT_CONFIGURED',
+          resting: true,
+          message: QUEUED_AI_MSG,
         });
       }
 
-      const translatedText = await runTranslationWithRetry(ai, cleanText, lang);
-      setCachedTranslation(lang, cleanText, translatedText);
+      try {
+        const translatedText = await runTranslationWithRetry(ai, cleanText, lang, AI_TIMEOUT_MS, forceRetry);
+        setCachedTranslation(lang, cleanText, translatedText);
 
-      return res.json({
-        success: true,
-        originalText: cleanText,
-        targetLanguage: lang,
-        targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
-        translatedText,
-      });
+        return res.json({
+          success: true,
+          targetLanguage: lang,
+          targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
+          translatedText,
+        });
+      } catch (aiErr: any) {
+        const mapped = extractGeminiErrorMessage(aiErr, QUEUED_AI_MSG);
+        const dictHit = translateWithOfflineDictionary(cleanText, lang);
+        if (dictHit) {
+          return res.json({
+            success: true,
+            targetLanguage: lang,
+            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
+            translatedText: dictHit.translatedText,
+            fallback: 'offline_dictionary',
+          });
+        }
+        const queued = enqueueOfflineAiItem({
+          ownerId: String(req.body?.ownerId || 'anonymous'),
+          roomId: String(req.body?.roomId || 'connect-general'),
+          originalText: cleanText,
+          sourceLanguage: sourceLang,
+          targetLanguage: lang,
+        });
+        return res.status(202).json({
+          success: false,
+          queued: true,
+          queueId: queued.queueId,
+          status: 'waiting_for_ai',
+          nextRetryAtMs: queued.nextRetryAtMs,
+          reason: mapped.reason || 'QUOTA_EXCEEDED',
+          resting: true,
+          message: QUEUED_AI_MSG,
+        });
+      }
     } catch (err: any) {
-      const mapped = extractGeminiErrorMessage(err, 'Could not translate message right now. Please try again.');
+      const mapped = extractGeminiErrorMessage(err, QUEUED_AI_MSG);
       return res.status(mapped.status).json({
         success: false,
+        reason: mapped.reason,
+        resting: mapped.resting,
         message: mapped.message,
       });
     }
@@ -482,7 +995,7 @@ export function registerNexusAiRoutes(app: express.Express) {
       }
       const lang = normalizeLanguage(req.body?.language);
       const voiceName = String(req.body?.voice || 'Kore');
-      const allowedVoices = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+      const allowedVoices = new Set(['Kore', 'Puck', 'Charon', 'Aoede', 'Fenrir', 'Zephyr']);
       const safeVoice = allowedVoices.has(voiceName) ? voiceName : 'Kore';
 
       const audioAi = getAudioAi();
@@ -555,40 +1068,52 @@ export function registerNexusAiRoutes(app: express.Express) {
       const lastMessage = String(req.body?.lastMessage || req.body?.message || req.body?.prompt || '').trim().slice(0, 1200);
       const userName = String(req.body?.userName || 'Member').trim().slice(0, 60);
       const lang = normalizeLanguage(req.body?.targetLanguage || 'english');
+      const forceRetry = Boolean(req.body?.forceRetry);
       if (!lastMessage) {
         return res.status(400).json({ success: false, message: 'Message context is required.' });
+      }
+      const cacheKey = makeCacheKey(`sr:${lang}`, lastMessage);
+      const cachedReplies = getLru(SMART_REPLY_CACHE, cacheKey);
+      if (cachedReplies) {
+        syncDailyStats();
+        dailyStats.cacheHitsToday += 1;
+        return res.json({ success: true, suggestions: cachedReplies, language: lang, cached: true });
       }
       const ai = getTextAi();
       if (!ai) {
         return res.status(503).json({ success: false, message: 'AI Smart Reply is not configured yet.' });
       }
 
-      const interaction = await withTimeout(
-        ai.interactions.create(
-          {
-            model: 'gemini-helium',
-            input: `Last message received by ${userName}: "${lastMessage}"\nGenerate exactly 3 short, natural, helpful chat reply suggestions (max 12 words each) in ${NEXUS_LANGUAGE_INSTRUCTIONS[lang]}.`,
-            system_instruction: 'Return JSON with a "suggestions" array containing exactly 3 short reply strings.',
-            generation_config: { thinking_level: 'minimal' },
-            response_format: {
-              type: 'text',
-              mime_type: 'application/json',
-              schema: {
-                type: 'object',
-                properties: {
-                  suggestions: {
-                    type: 'array',
-                    items: { type: 'string' },
+      const interaction = await enqueueFreeAiCall(
+        () =>
+          withTimeout(
+            ai.interactions.create(
+              {
+                model: FREE_FLASH_MODEL,
+                input: `Last message received by ${userName}: "${lastMessage}"\nGenerate exactly 3 short, natural, helpful chat reply suggestions (max 12 words each) in ${NEXUS_LANGUAGE_INSTRUCTIONS[lang]}.`,
+                system_instruction: 'Return JSON with a "suggestions" array containing exactly 3 short reply strings.',
+                generation_config: { thinking_level: 'minimal' },
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      suggestions: {
+                        type: 'array',
+                        items: { type: 'string' },
+                      },
+                    },
+                    required: ['suggestions'],
                   },
                 },
-                required: ['suggestions'],
+                store: false,
               },
-            },
-            store: false,
-          },
-          TEXT_INTERACTION_OPTS
-        ),
-        AI_TIMEOUT_MS
+              TEXT_INTERACTION_OPTS
+            ),
+            AI_TIMEOUT_MS
+          ),
+        forceRetry
       );
 
       const parsed = JSON.parse(interaction.output_text?.trim() || '{"suggestions":[]}');
@@ -598,11 +1123,17 @@ export function registerNexusAiRoutes(app: express.Express) {
       if (suggestions.length === 0) {
         return res.status(502).json({ success: false, message: 'Could not generate smart replies.' });
       }
+      setLru(SMART_REPLY_CACHE, cacheKey, suggestions, MAX_SMART_REPLY_CACHE);
 
       return res.json({ success: true, suggestions, language: lang });
     } catch (err: any) {
       const mapped = extractGeminiErrorMessage(err, 'Could not generate smart replies right now.');
-      return res.status(mapped.status).json({ success: false, message: mapped.message });
+      return res.status(mapped.status).json({
+        success: false,
+        reason: mapped.reason,
+        resting: mapped.resting,
+        message: mapped.message,
+      });
     }
   });
 
@@ -772,8 +1303,16 @@ export function registerNexusAiRoutes(app: express.Express) {
     try {
       const cleanText = String(req.body?.text || '').trim().slice(0, 2000);
       const mode = String(req.body?.mode || 'grammar').toLowerCase().trim();
+      const forceRetry = Boolean(req.body?.forceRetry);
       if (!cleanText) {
         return res.status(400).json({ success: false, message: 'Type a message first before using AI rewrite.' });
+      }
+      const cacheKey = makeCacheKey(`rw:${mode}`, cleanText);
+      const cachedRewrite = getLru(REWRITE_CACHE, cacheKey);
+      if (cachedRewrite) {
+        syncDailyStats();
+        dailyStats.cacheHitsToday += 1;
+        return res.json({ success: true, mode, rewrittenText: cachedRewrite, cached: true });
       }
       const ai = getTextAi();
       if (!ai) {
@@ -791,28 +1330,292 @@ export function registerNexusAiRoutes(app: express.Express) {
       };
       const instruction = modeInstructions[mode] || modeInstructions.grammar;
 
-      const interaction = await withTimeout(
-        ai.interactions.create(
-          {
-            model: 'gemini-helium',
-            input: `${instruction}\n\nMessage:\n${cleanText}`,
-            system_instruction: 'Return ONLY the rewritten message text itself — no quotes, no preamble, no labels.',
-            generation_config: { thinking_level: 'minimal' },
-            store: false,
-          },
-          TEXT_INTERACTION_OPTS
-        ),
-        AI_TIMEOUT_MS
+      const interaction = await enqueueFreeAiCall(
+        () =>
+          withTimeout(
+            ai.interactions.create(
+              {
+                model: FREE_FLASH_MODEL,
+                input: `${instruction}\n\nMessage:\n${cleanText}`,
+                system_instruction: 'Return ONLY the rewritten message text itself — no quotes, no preamble, no labels.',
+                generation_config: { thinking_level: 'minimal' },
+                store: false,
+              },
+              TEXT_INTERACTION_OPTS
+            ),
+            AI_TIMEOUT_MS
+          ),
+        forceRetry
       );
 
       const rewrittenText = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
       if (!rewrittenText) {
         return res.status(502).json({ success: false, message: 'Could not rewrite message.' });
       }
+      setLru(REWRITE_CACHE, cacheKey, rewrittenText, MAX_REWRITE_CACHE);
       return res.json({ success: true, mode, rewrittenText });
     } catch (err: any) {
       const mapped = extractGeminiErrorMessage(err, 'Could not rewrite message right now.');
-      return res.status(mapped.status).json({ success: false, message: mapped.message });
+      return res.status(mapped.status).json({
+        success: false,
+        reason: mapped.reason,
+        resting: mapped.resting,
+        message: mapped.message,
+      });
+    }
+  });
+
+  // 8. CREATOR VAULT PROCESSOR — Strictly returns ONLY polished/translated output (NEVER original on failure)
+  app.post('/api/nexus/creator-vault/process', async (req, res) => {
+    try {
+      const mode = String(req.body?.mode || 'translate').toLowerCase().trim();
+      const targetLanguage = normalizeLanguage(req.body?.targetLanguage || 'english');
+      const rewriteMode = String(req.body?.rewriteMode || 'grammar').toLowerCase().trim();
+      const originalText = String(req.body?.originalText || req.body?.text || '').trim().slice(0, 3000);
+      const audioBase64Raw = String(req.body?.audioBase64 || '').trim();
+      const rawMime = normalizeAudioMimeType(req.body?.mimeType || 'audio/webm');
+      const voiceName = String(req.body?.voice || 'Kore');
+      const allowedVoices = new Set(['Kore', 'Puck', 'Charon', 'Aoede', 'Fenrir', 'Zephyr']);
+      const safeVoice = allowedVoices.has(voiceName) ? voiceName : 'Kore';
+
+      const textAi = getTextAi();
+      const audioAi = getAudioAi();
+
+      if (!textAi) {
+        return res.status(503).json({
+          success: false,
+          reason: 'NOT_CONFIGURED',
+          recipientPlaceholder: 'Sender is preparing message',
+          message: 'GEMINI_API_KEY is not configured on this server.',
+        });
+      }
+
+      const sourceLanguage = req.body?.sourceLanguage ? String(req.body.sourceLanguage) : undefined;
+      const forceRetry = Boolean(req.body?.forceRetry);
+
+      if (mode === 'translate') {
+        if (!originalText) {
+          return res.status(400).json({
+            success: false,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'Message text is required.',
+          });
+        }
+        if (isLikelySameLanguage(originalText, targetLanguage, sourceLanguage)) {
+          syncDailyStats();
+          dailyStats.skippedSameLangToday += 1;
+          return res.json({
+            success: true,
+            mode: 'translate',
+            targetLanguage,
+            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
+            translatedText: originalText,
+            deliveredText: originalText,
+            skipped: true,
+          });
+        }
+        const cached = getCachedTranslation(targetLanguage, originalText);
+        if (cached) {
+          return res.json({
+            success: true,
+            mode: 'translate',
+            targetLanguage,
+            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
+            translatedText: cached,
+            deliveredText: cached,
+            cached: true,
+          });
+        }
+        try {
+          const translatedText = await runTranslationWithRetry(textAi, originalText, targetLanguage, AI_TIMEOUT_MS, forceRetry);
+          setCachedTranslation(targetLanguage, originalText, translatedText);
+          return res.json({
+            success: true,
+            mode: 'translate',
+            targetLanguage,
+            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
+            translatedText,
+            deliveredText: translatedText,
+          });
+        } catch (aiErr: any) {
+          const mapped = extractGeminiErrorMessage(aiErr, QUEUED_AI_MSG);
+          // SMART FALLBACK STEP 2: built-in offline phrase dictionary (Pidgin/Igbo/Yoruba/Hausa/English)
+          const dictHit = translateWithOfflineDictionary(originalText, targetLanguage);
+          if (dictHit) {
+            return res.json({
+              success: true,
+              mode: 'translate',
+              targetLanguage,
+              targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
+              translatedText: dictHit.translatedText,
+              deliveredText: dictHit.translatedText,
+              fallback: 'offline_dictionary',
+            });
+          }
+          // SMART FALLBACK STEP 3: Save to backend queue (5m -> 30m -> midnight PT reset) & NEVER leak original
+          const queued = enqueueOfflineAiItem({
+            ownerId: String(req.body?.ownerId || 'anonymous'),
+            roomId: String(req.body?.roomId || 'connect-general'),
+            messageId: req.body?.messageId ? String(req.body.messageId) : undefined,
+            vaultEntryId: req.body?.vaultEntryId ? String(req.body.vaultEntryId) : undefined,
+            originalText,
+            sourceLanguage,
+            targetLanguage,
+          });
+          return res.status(202).json({
+            success: false,
+            queued: true,
+            queueId: queued.queueId,
+            status: 'waiting_for_ai',
+            nextRetryAtMs: queued.nextRetryAtMs,
+            reason: mapped.reason || 'QUOTA_EXCEEDED',
+            resting: true,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: QUEUED_AI_MSG,
+          });
+        }
+      }
+
+      if (mode === 'rewrite') {
+        if (!originalText) {
+          return res.status(400).json({
+            success: false,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'Message text is required.',
+          });
+        }
+        const modeInstructions: Record<string, string> = {
+          grammar: 'Fix spelling, punctuation, and grammar while keeping the exact meaning, names, numbers, and EFADO codes intact.',
+          formal: 'Rewrite this message in polite, clear, professional formal English while keeping names, numbers, and codes intact.',
+          friendly: 'Rewrite this message in a warm, natural, friendly, encouraging tone while keeping names, numbers, and codes intact.',
+          pidgin: 'Rewrite this message in authentic, friendly everyday Nigerian Pidgin English while keeping names, numbers, and codes intact.',
+        };
+        const instruction = modeInstructions[rewriteMode] || modeInstructions.grammar;
+        const interaction = await withTimeout(
+          textAi.interactions.create(
+            {
+              model: 'gemini-helium',
+              input: `${instruction}\n\nMessage:\n${originalText}`,
+              system_instruction: 'Return ONLY the rewritten message text itself — no quotes, no preamble, no labels.',
+              generation_config: { thinking_level: 'minimal' },
+              store: false,
+            },
+            TEXT_INTERACTION_OPTS
+          ),
+          AI_TIMEOUT_MS
+        );
+        const rewrittenText = String(interaction.output_text || '').trim().replace(/^["'“”]|["'“”]$/g, '').trim();
+        if (!rewrittenText) {
+          return res.status(502).json({
+            success: false,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'Could not rewrite message. Please retry.',
+          });
+        }
+        return res.json({
+          success: true,
+          mode: 'rewrite',
+          rewriteMode,
+          deliveredText: rewrittenText,
+        });
+      }
+
+      if (mode === 'voice_translate') {
+        if (!audioAi) {
+          return res.status(503).json({
+            success: false,
+            reason: 'NOT_CONFIGURED',
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'GEMINI_API_KEY is not configured for voice translation.',
+          });
+        }
+        let textToSpeak = originalText;
+        if (!textToSpeak && audioBase64Raw.length > 32) {
+          const base64Body = audioBase64Raw.replace(/^data:[^,]+;base64,/i, '').replace(/\s+/g, '').slice(0, 8_000_000);
+          const transcribeRes = await withTimeout(
+            audioAi.interactions.create(
+              {
+                model: 'gemini-3.5-transcribe',
+                input: [
+                  { type: 'audio', data: base64Body, mime_type: rawMime },
+                  { type: 'text', text: 'Transcribe this speech verbatim into plain text only.' },
+                ],
+                store: false,
+              },
+              AUDIO_INTERACTION_OPTS
+            ),
+            AI_TIMEOUT_MS
+          );
+          textToSpeak = String(transcribeRes.output_text || '').trim();
+        }
+        if (!textToSpeak) {
+          return res.status(400).json({
+            success: false,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'No clear speech or text found to translate.',
+          });
+        }
+        const translatedText = await runTranslationWithRetry(textAi, textToSpeak, targetLanguage);
+        const ttsInteraction = await withTimeout(
+          audioAi.interactions.create(
+            {
+              model: 'gemini-3.8-flash-lite-tts',
+              input: [
+                {
+                  type: 'text',
+                  text: translatedText,
+                  annotations: [{ type: 'speech_metadata', style: 'Clear, warm, natural conversational voice' }],
+                },
+              ],
+              response_format: { type: 'audio' },
+              generation_config: {
+                speech_config: [
+                  {
+                    language: NEXUS_BCP47_MAP[targetLanguage] || 'en-US',
+                    voice: safeVoice,
+                  },
+                ],
+              },
+              store: false,
+            },
+            AUDIO_INTERACTION_OPTS
+          ),
+          AI_TIMEOUT_MS
+        );
+        const audio = ttsInteraction.output_audio;
+        if (!audio?.data) {
+          return res.status(502).json({
+            success: false,
+            recipientPlaceholder: 'Sender is preparing message',
+            message: 'Translated voice could not be generated. Please retry.',
+          });
+        }
+        return res.json({
+          success: true,
+          mode: 'voice_translate',
+          targetLanguage,
+          targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
+          deliveredText: translatedText,
+          deliveredAudioBase64: audio.data,
+          deliveredMimeType: audio.mime_type || 'audio/wav',
+          note: 'Spoken translation uses Gemini TTS voice; exact sender voice cloning requires ELEVENLABS_API_KEY.',
+        });
+      }
+
+      return res.status(400).json({
+        success: false,
+        recipientPlaceholder: 'Sender is preparing message',
+        message: 'Unsupported Creator Vault mode.',
+      });
+    } catch (err: any) {
+      const mapped = extractGeminiErrorMessage(err, 'Processing failed. Please retry.');
+      return res.status(mapped.status).json({
+        success: false,
+        reason: mapped.reason,
+        resting: mapped.resting,
+        recipientPlaceholder: 'Sender is preparing message',
+        message: mapped.message,
+      });
     }
   });
 }

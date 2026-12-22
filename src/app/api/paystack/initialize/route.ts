@@ -149,6 +149,11 @@ export async function POST(req: Request) {
     console.error('[Next.js Paystack Init Error]:', error);
     const msg = error?.message || 'Failed to initialize payment';
     const isMissingConfig = msg.includes('PAYSTACK_SECRET_KEY');
+    const safeMsg = isMissingConfig
+      ? process.env.VERCEL
+        ? 'Paystack key not set in Vercel'
+        : 'Payment will be processed on live app'
+      : msg;
     const status = isMissingConfig
       ? 503
       : typeof error?.status === 'number' && error.status >= 400 && error.status < 600
@@ -157,8 +162,8 @@ export async function POST(req: Request) {
     return Response.json({
       success: false,
       status: false,
-      message: msg,
-      error: msg
+      message: safeMsg,
+      error: safeMsg
     }, { status });
   }
 }
