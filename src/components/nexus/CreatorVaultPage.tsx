@@ -206,7 +206,7 @@ export const CreatorVaultPage: React.FC<CreatorVaultPageProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#04101D] text-white overflow-y-auto">
+    <div className="nexus-root nexus-dark fixed inset-0 z-50 bg-[#04101D] text-white overflow-y-auto">
       <div className="max-w-4xl mx-auto px-4 py-6 space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
           <div className="flex items-center gap-3">

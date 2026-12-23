@@ -1367,7 +1367,7 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
     : DEFAULT_FEATURED_POST.sharesCountLabel;
 
   return (
-    <div className="min-h-screen bg-[#F5F6FA] text-[#111827] pb-24 flex flex-col">
+    <div className="nexus-root min-h-screen bg-[#F8F9FB] text-[#111111] pb-24 flex flex-col">
       {/* ==================================================================== */}
       {/* 1. ROYAL PURPLE HEADER (EXACT STRUCTURE FROM REFERENCE IMAGE)        */}
       {/* ==================================================================== */}
@@ -2171,25 +2171,31 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                 notifications.map((n) => (
                   <div
                     key={n.id}
-                    className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-2 ${
-                      n.isRead ? 'bg-white border-slate-200' : 'bg-purple-50 border-purple-200'
+                    className={`p-4 rounded-[12px] flex flex-wrap items-center justify-between gap-2.5 shadow-sm ${
+                      n.isRead
+                        ? 'bg-[#FFFFFF] border border-[#E5E7EB] text-[#222222]'
+                        : 'bg-[#EEF2FF] border border-[#C7D2FE] border-l-4 border-l-[#4F46E5] text-[#111111]'
                     }`}
                   >
-                    <div onClick={() => efadoNexusApi.notifications.markAsRead(n.id)} className="cursor-pointer flex-1">
-                      <p className="text-sm font-semibold text-slate-900">{n.body || n.message || n.title}</p>
-                      <p className="text-xs text-slate-500 mt-1">{formatRelativeTime(n.createdAt || n.createdAtIso)}</p>
+                    <div onClick={() => efadoNexusApi.notifications.markAsRead(n.id)} className="cursor-pointer flex-1 min-w-0 space-y-1">
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-[#4F46E5] text-[#FFFFFF] text-[13px] font-bold">
+                        {n.type === 'GROUP_INVITE' ? 'Invite' : n.isRead ? 'Read' : 'New Alert'}
+                      </span>
+                      <p className="text-[16px] font-bold text-[#111111] leading-snug">{n.title || n.body || n.message}</p>
+                      {n.title && <p className="text-[15px] font-medium text-[#222222] leading-snug">{n.body || n.message}</p>}
+                      <p className="text-[13px] font-medium text-[#444444]">{formatRelativeTime(n.createdAt || n.createdAtIso)}</p>
                     </div>
                     {n.type === 'GROUP_INVITE' && n.status === 'PENDING' && (
-                      <div className="flex gap-2">
+                      <div className="flex gap-2 shrink-0">
                         <button
                           onClick={() => efadoNexusApi.contacts.respondGroupInvite(user, n.id, n.groupId, true)}
-                          className={`px-3 py-1.5 rounded-xl text-xs ${NEXUS_BTN_GREEN}`}
+                          className={`min-h-[44px] px-4 py-2 rounded-[10px] text-[15px] ${NEXUS_BTN_GREEN}`}
                         >
                           Accept
                         </button>
                         <button
                           onClick={() => efadoNexusApi.contacts.respondGroupInvite(user, n.id, n.groupId, false)}
-                          className={`px-3 py-1.5 rounded-xl text-xs ${NEXUS_BTN_DARK}`}
+                          className={`min-h-[44px] px-4 py-2 rounded-[10px] text-[15px] ${NEXUS_BTN_DARK}`}
                         >
                           Decline
                         </button>

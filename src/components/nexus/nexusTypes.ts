@@ -19,11 +19,34 @@ export interface NexusIntegrationConfig {
   buttonBg: string;
 }
 
-export const NEXUS_BTN_SHADOW = 'shadow-[0_4px_10px_rgba(0,0,0,0.15)] font-extrabold tracking-[0.3px]';
+export const NEXUS_BTN_SHADOW = 'shadow-[0_4px_10px_rgba(0,0,0,0.15)] font-bold tracking-[0.2px]';
 export const NEXUS_BTN_PRIMARY = `bg-[#0F4C8C] hover:bg-[#0B396A] text-[#FFFFFF] ${NEXUS_BTN_SHADOW}`;
 export const NEXUS_BTN_GREEN = `bg-[#1E7A46] hover:bg-[#155E35] text-[#FFFFFF] ${NEXUS_BTN_SHADOW}`;
-export const NEXUS_BTN_DARK = `bg-[#222222] hover:bg-[#111111] text-[#FFFFFF] ${NEXUS_BTN_SHADOW}`;
+export const NEXUS_BTN_DARK = `bg-[#111111] hover:bg-[#000000] text-[#FFFFFF] ${NEXUS_BTN_SHADOW}`;
 export const NEXUS_HEADING_CLASS = 'font-extrabold text-[#111111] tracking-[-0.01em]';
+
+// Stage 1: Global High-Contrast Tokens (Title #111111, Body #222222, Subtitle #444444)
+export const NEXUS_TOKENS = {
+  title: 'text-[#111111] font-bold',
+  body: 'text-[#222222] font-medium',
+  subtitle: 'text-[#444444] font-medium',
+  card: 'bg-[#FFFFFF] border border-[#E5E7EB] rounded-[12px] shadow-md text-[#222222]',
+  popup: 'bg-[#FFFFFF] border border-[#E5E7EB] rounded-[12px] shadow-2xl text-[#222222]',
+  pageBg: 'bg-[#F8F9FB]',
+  pinBadge: 'bg-[#4F46E5] text-[#FFFFFF] font-bold',
+  unreadCard: 'bg-[#EEF2FF] border border-[#C7D2FE] border-l-4 border-l-[#4F46E5] text-[#111111]',
+  readCard: 'bg-[#FFFFFF] border border-[#E5E7EB] text-[#222222]',
+  alerts: {
+    success: 'bg-[#E6F9EC] border border-[#86EFAC] text-[#14532D] font-semibold',
+    warning: 'bg-[#FEF3C7] border border-[#FCD34D] text-[#92400E] font-semibold',
+    error: 'bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] font-semibold',
+    info: 'bg-[#DBEAFE] border border-[#93C5FD] text-[#1E40AF] font-semibold',
+  },
+  dark: {
+    card: 'bg-[#1F2937] border border-[#374151] text-[#FFFFFF]',
+    subtitle: 'text-[#E5E7EB]',
+  },
+} as const;
 
 export const NEXUS_INTEGRATIONS: NexusIntegrationConfig[] = [
   {

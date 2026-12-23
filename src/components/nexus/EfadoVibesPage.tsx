@@ -296,7 +296,7 @@ export const EfadoVibesPage: React.FC<EfadoVibesPageProps> = ({
   const ROSE_BTN = `bg-[#BE123C] hover:bg-[#9F1239] text-white ${NEXUS_BTN_SHADOW}`;
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 pb-24">
+    <div className="nexus-root min-h-screen bg-[#F8F9FB] text-[#111111] pb-24">
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-rose-100 px-4 sm:px-6 py-3">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">

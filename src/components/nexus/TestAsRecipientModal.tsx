@@ -100,7 +100,7 @@ export const TestAsRecipientModal: React.FC<TestAsRecipientModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="nexus-root fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-3xl bg-white shadow-2xl border border-emerald-200 overflow-hidden">
         <div className="px-5 py-4 bg-[#0A4D2E] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">

@@ -200,6 +200,132 @@ html[data-text-size="xlarge"] {
   }
 }
 
+/* ============================================================================
+   EFADO NEXUS HUB — STAGE 1 COLOUR TOKENS & STAGE 2 MOBILE READABILITY
+   Scoped to .nexus-root so other hubs (Game Hub, Education Hub) stay untouched.
+   ============================================================================ */
+:root {
+  --nexus-title: #111111;
+  --nexus-body: #222222;
+  --nexus-subtitle: #444444;
+  --nexus-bg-page: #F8F9FB;
+  --nexus-bg-card: #FFFFFF;
+  --nexus-border: #E5E7EB;
+  --nexus-success-bg: #E6F9EC;
+  --nexus-success-text: #14532D;
+  --nexus-warning-bg: #FEF3C7;
+  --nexus-warning-text: #92400E;
+  --nexus-error-bg: #FEE2E2;
+  --nexus-error-text: #991B1B;
+  --nexus-info-bg: #DBEAFE;
+  --nexus-info-text: #1E40AF;
+  --nexus-pin-bg: #4F46E5;
+  --nexus-pin-text: #FFFFFF;
+  --nexus-unread-bg: #EEF2FF;
+  --nexus-unread-border: #4F46E5;
+}
+
+.nexus-dark {
+  --nexus-title: #FFFFFF;
+  --nexus-body: #FFFFFF;
+  --nexus-subtitle: #E5E7EB;
+  --nexus-bg-page: #111827;
+  --nexus-bg-card: #1F2937;
+  --nexus-border: #374151;
+}
+
+.nexus-root {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Roboto", sans-serif;
+  background-color: var(--nexus-bg-page);
+  color: var(--nexus-body);
+  overflow-x: clip;
+  max-width: 100vw;
+}
+
+.nexus-root h1,
+.nexus-root h2,
+.nexus-root h3,
+.nexus-root h4,
+.nexus-root h5,
+.nexus-root h6 {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Roboto", sans-serif;
+  color: inherit;
+  line-height: 1.25;
+}
+
+.nexus-root p {
+  margin-bottom: 0;
+  margin-left: 0;
+  margin-right: 0;
+  max-width: none;
+  color: inherit;
+}
+
+/* Override any leftover faint grey classes inside Nexus Hub (light surfaces) */
+.nexus-root:not(.nexus-dark) .text-gray-400,
+.nexus-root:not(.nexus-dark) .text-gray-500,
+.nexus-root:not(.nexus-dark) .text-slate-400,
+.nexus-root:not(.nexus-dark) .text-slate-500 {
+  color: #444444 !important;
+}
+
+.nexus-root.nexus-dark .text-gray-400,
+.nexus-root.nexus-dark .text-gray-500,
+.nexus-root.nexus-dark .text-slate-400,
+.nexus-root.nexus-dark .text-slate-500 {
+  color: #E5E7EB !important;
+}
+
+@media (max-width: 767px) {
+  .nexus-root .nexus-mobile-col {
+    max-width: 480px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 16px;
+    padding-right: 16px;
+    width: 100%;
+  }
+
+  .nexus-root .nexus-page-title {
+    font-size: clamp(24px, 6.2vw, 28px);
+    font-weight: 800;
+    line-height: 1.2;
+  }
+
+  .nexus-root .nexus-card-title {
+    font-size: clamp(18px, 4.8vw, 20px);
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .nexus-root .nexus-body-text {
+    font-size: clamp(15px, 4.1vw, 16px);
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  .nexus-root .nexus-meta-text {
+    font-size: 13px !important;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .nexus-root .nexus-btn-touch {
+    min-height: 48px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  /* Guarantee no unreadable micro-text inside Nexus on phones */
+  .nexus-root .text-\[10px\],
+  .nexus-root .text-\[10\.5px\],
+  .nexus-root .text-\[11px\],
+  .nexus-root .text-\[11\.5px\] {
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+  }
+}
+
 .glass-card {
   @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-2xl;
 }
