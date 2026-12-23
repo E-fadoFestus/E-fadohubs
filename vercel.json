@@ -125,6 +125,10 @@
       "destination": "/api/seminar-manager-router?__route=/api/seminar-manager/:path*"
     },
     {
+      "source": "/api/translate",
+      "destination": "/api/ecosystem-router?__route=/api/translate"
+    },
+    {
       "source": "/api/nexus/:path*",
       "destination": "/api/ecosystem-router?__route=/api/nexus/:path*"
     },

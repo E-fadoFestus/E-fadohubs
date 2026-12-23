@@ -1717,24 +1717,19 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               errorMessage: null,
             });
             setAiRestingNotice(null);
-            if (vaultRes.fallback === 'offline_dictionary') {
-              setFeedback('Delivered using built-in offline phrase dictionary (AI free limit resting).');
-            }
           } else {
-            // GOLDEN RULE: NEVER deliver sender's original text on failure; auto-queue at 5m/30m/reset
-            deliveredContent = RECIPIENT_PREPARING_PLACEHOLDER;
-            deliveryState = 'preparing';
-            queuedForAi = true;
+            // Honest fallback: no mock/fake translation — send original and inform sender clearly
+            deliveredContent = msgContent;
+            deliveryState = 'ready';
+            queuedForAi = false;
             await updateCreatorVaultEntry(user.uid, vEntry.id, {
-              status: 'waiting_for_ai',
-              nextRetryAtMs: (vaultRes as any)?.nextRetryAtMs || Date.now() + 5 * 60 * 1000,
-              errorMessage: QUEUED_SENDER_LABEL,
+              status: 'ready',
+              translated_text: null,
+              errorMessage: 'Translation unavailable, sent as original',
             });
+            setFeedback('Translation unavailable, sent as original');
             setAiRestingNotice({
-              message: `${QUEUED_SENDER_LABEL} — auto-retrying in 5 min, 30 min, and on daily quota reset. Original stays private in Vault.`,
-              retryFn: async () => {
-                setShowCreatorVaultModal(true);
-              },
+              message: 'Translation unavailable, sent as original',
             });
           }
           void refreshQuotaStatus();

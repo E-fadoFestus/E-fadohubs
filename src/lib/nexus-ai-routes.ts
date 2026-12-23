@@ -1,6 +1,5 @@
 import type express from 'express';
 import { GoogleGenAI } from '@google/genai';
-import { translateWithOfflineDictionary } from './offlinePhraseDictionary';
 
 export type NexusLanguageCode =
   | 'english'
@@ -230,7 +229,7 @@ interface OfflineAiQueueItem {
   targetLanguage: NexusLanguageCode;
   status: 'waiting_for_ai' | 'ready';
   deliveredText?: string;
-  fallback?: 'offline_dictionary' | 'gemini_flash';
+  fallback?: 'gemini_flash' | 'original';
   retryCount: number;
   nextRetryAtMs: number;
   createdAtMs: number;
@@ -347,21 +346,12 @@ async function processDueOfflineQueueItems(ownerFilter?: string, forceAll = fals
     if (ownerFilter && item.ownerId !== ownerFilter) continue;
     if (!forceAll && item.nextRetryAtMs > now) continue;
 
-    // 1. Check cache or offline dictionary first (0 API cost)
+    // 1. Check real Gemini translation cache first (0 API cost, never mock dictionary)
     const cached = getCachedTranslation(item.targetLanguage, item.originalText);
     if (cached) {
       item.status = 'ready';
       item.deliveredText = cached;
       item.fallback = 'gemini_flash';
-      item.updatedAtMs = Date.now();
-      resolvedCount += 1;
-      continue;
-    }
-    const dictHit = translateWithOfflineDictionary(item.originalText, item.targetLanguage);
-    if (dictHit) {
-      item.status = 'ready';
-      item.deliveredText = dictHit.translatedText;
-      item.fallback = 'offline_dictionary';
       item.updatedAtMs = Date.now();
       resolvedCount += 1;
       continue;
@@ -730,8 +720,8 @@ export function registerNexusAiRoutes(app: express.Express) {
     return res.json({ success: true, deleted });
   });
 
-  // 1. REAL Multilingual Chat Translation (EN, Pidgin, Yoruba, Igbo, Hausa, French, Spanish, Arabic, Portuguese)
-  app.post('/api/nexus/translate', async (req, res) => {
+  // 1. REAL Multilingual Chat Translation (server-only process.env.GEMINI_API_KEY, NO mock/dictionary fallback)
+  const handleTranslateRequest = async (req: express.Request, res: express.Response) => {
     try {
       const cleanText = String(req.body?.text || '').trim().slice(0, 3000);
       if (!cleanText) {
@@ -756,6 +746,7 @@ export function registerNexusAiRoutes(app: express.Express) {
 
       const cached = getCachedTranslation(lang, cleanText);
       if (cached) {
+        console.log('GEMINI API CALLED - SUCCESS (CACHE HIT)', { targetLanguage: lang });
         return res.json({
           success: true,
           targetLanguage: lang,
@@ -767,85 +758,63 @@ export function registerNexusAiRoutes(app: express.Express) {
 
       const ai = getTextAi();
       if (!ai) {
-        const dictHit = translateWithOfflineDictionary(cleanText, lang);
-        if (dictHit) {
-          return res.json({
-            success: true,
-            targetLanguage: lang,
-            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
-            translatedText: dictHit.translatedText,
-            fallback: 'offline_dictionary',
-          });
-        }
-        const queued = enqueueOfflineAiItem({
-          ownerId: String(req.body?.ownerId || 'anonymous'),
-          roomId: String(req.body?.roomId || 'connect-general'),
-          originalText: cleanText,
-          sourceLanguage: sourceLang,
-          targetLanguage: lang,
-        });
-        return res.status(202).json({
+        console.warn('GEMINI API FAILED - USING FALLBACK', { targetLanguage: lang, reason: 'NOT_CONFIGURED' });
+        return res.status(503).json({
           success: false,
-          queued: true,
-          queueId: queued.queueId,
-          status: 'waiting_for_ai',
-          nextRetryAtMs: queued.nextRetryAtMs,
+          translationUnavailable: true,
+          fallback: 'original',
           reason: 'NOT_CONFIGURED',
-          resting: true,
-          message: QUEUED_AI_MSG,
+          message: 'Translation unavailable, sent as original',
         });
       }
 
       try {
         const translatedText = await runTranslationWithRetry(ai, cleanText, lang, AI_TIMEOUT_MS, forceRetry);
         setCachedTranslation(lang, cleanText, translatedText);
+        console.log('GEMINI API CALLED - SUCCESS', { targetLanguage: lang, model: FREE_FLASH_MODEL });
 
         return res.json({
           success: true,
           targetLanguage: lang,
           targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
           translatedText,
+          provider: 'gemini',
+          model: FREE_FLASH_MODEL,
         });
       } catch (aiErr: any) {
-        const mapped = extractGeminiErrorMessage(aiErr, QUEUED_AI_MSG);
-        const dictHit = translateWithOfflineDictionary(cleanText, lang);
-        if (dictHit) {
-          return res.json({
-            success: true,
-            targetLanguage: lang,
-            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
-            translatedText: dictHit.translatedText,
-            fallback: 'offline_dictionary',
-          });
-        }
-        const queued = enqueueOfflineAiItem({
-          ownerId: String(req.body?.ownerId || 'anonymous'),
-          roomId: String(req.body?.roomId || 'connect-general'),
-          originalText: cleanText,
-          sourceLanguage: sourceLang,
+        const mapped = extractGeminiErrorMessage(aiErr, 'Translation unavailable, sent as original');
+        console.warn('GEMINI API FAILED - USING FALLBACK', {
           targetLanguage: lang,
+          status: mapped.status,
+          reason: mapped.reason || 'UPSTREAM_ERROR',
         });
-        return res.status(202).json({
+        return res.status(mapped.status >= 400 ? mapped.status : 502).json({
           success: false,
-          queued: true,
-          queueId: queued.queueId,
-          status: 'waiting_for_ai',
-          nextRetryAtMs: queued.nextRetryAtMs,
-          reason: mapped.reason || 'QUOTA_EXCEEDED',
-          resting: true,
-          message: QUEUED_AI_MSG,
+          translationUnavailable: true,
+          fallback: 'original',
+          reason: mapped.reason || 'UPSTREAM_ERROR',
+          resting: Boolean(mapped.resting),
+          message: 'Translation unavailable, sent as original',
         });
       }
     } catch (err: any) {
-      const mapped = extractGeminiErrorMessage(err, QUEUED_AI_MSG);
+      const mapped = extractGeminiErrorMessage(err, 'Translation unavailable, sent as original');
+      console.warn('GEMINI API FAILED - USING FALLBACK', {
+        status: mapped.status,
+        reason: mapped.reason || 'UPSTREAM_ERROR',
+      });
       return res.status(mapped.status).json({
         success: false,
-        reason: mapped.reason,
+        translationUnavailable: true,
+        fallback: 'original',
+        reason: mapped.reason || 'UPSTREAM_ERROR',
         resting: mapped.resting,
-        message: mapped.message,
+        message: 'Translation unavailable, sent as original',
       });
     }
-  });
+  };
+  app.post('/api/nexus/translate', handleTranslateRequest);
+  app.post('/api/translate', handleTranslateRequest);
 
   // 2. REAL Voice-to-Text Transcription (supports EN, Pidgin, Yoruba, Igbo, Hausa, French, Spanish, Arabic, Portuguese)
   app.post('/api/nexus/voice-transcribe', async (req, res) => {
@@ -1429,6 +1398,7 @@ export function registerNexusAiRoutes(app: express.Express) {
         try {
           const translatedText = await runTranslationWithRetry(textAi, originalText, targetLanguage, AI_TIMEOUT_MS, forceRetry);
           setCachedTranslation(targetLanguage, originalText, translatedText);
+          console.log('GEMINI API CALLED - SUCCESS', { targetLanguage, mode: 'creator-vault', model: FREE_FLASH_MODEL });
           return res.json({
             success: true,
             mode: 'translate',
@@ -1436,42 +1406,25 @@ export function registerNexusAiRoutes(app: express.Express) {
             targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
             translatedText,
             deliveredText: translatedText,
+            provider: 'gemini',
+            model: FREE_FLASH_MODEL,
           });
         } catch (aiErr: any) {
-          const mapped = extractGeminiErrorMessage(aiErr, QUEUED_AI_MSG);
-          // SMART FALLBACK STEP 2: built-in offline phrase dictionary (Pidgin/Igbo/Yoruba/Hausa/English)
-          const dictHit = translateWithOfflineDictionary(originalText, targetLanguage);
-          if (dictHit) {
-            return res.json({
-              success: true,
-              mode: 'translate',
-              targetLanguage,
-              targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
-              translatedText: dictHit.translatedText,
-              deliveredText: dictHit.translatedText,
-              fallback: 'offline_dictionary',
-            });
-          }
-          // SMART FALLBACK STEP 3: Save to backend queue (5m -> 30m -> midnight PT reset) & NEVER leak original
-          const queued = enqueueOfflineAiItem({
-            ownerId: String(req.body?.ownerId || 'anonymous'),
-            roomId: String(req.body?.roomId || 'connect-general'),
-            messageId: req.body?.messageId ? String(req.body.messageId) : undefined,
-            vaultEntryId: req.body?.vaultEntryId ? String(req.body.vaultEntryId) : undefined,
-            originalText,
-            sourceLanguage,
+          const mapped = extractGeminiErrorMessage(aiErr, 'Translation unavailable, sent as original');
+          console.warn('GEMINI API FAILED - USING FALLBACK', {
             targetLanguage,
+            mode: 'creator-vault',
+            status: mapped.status,
+            reason: mapped.reason || 'UPSTREAM_ERROR',
           });
-          return res.status(202).json({
+          return res.status(mapped.status >= 400 ? mapped.status : 502).json({
             success: false,
-            queued: true,
-            queueId: queued.queueId,
-            status: 'waiting_for_ai',
-            nextRetryAtMs: queued.nextRetryAtMs,
-            reason: mapped.reason || 'QUOTA_EXCEEDED',
-            resting: true,
-            recipientPlaceholder: 'Sender is preparing message',
-            message: QUEUED_AI_MSG,
+            translationUnavailable: true,
+            fallback: 'original',
+            reason: mapped.reason || 'UPSTREAM_ERROR',
+            resting: Boolean(mapped.resting),
+            recipientPlaceholder: 'Translation unavailable, sent as original',
+            message: 'Translation unavailable, sent as original',
           });
         }
       }

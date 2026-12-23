@@ -58,18 +58,15 @@ export const TestAsRecipientModal: React.FC<TestAsRecipientModalProps> = ({
         if (res.success && res.deliveredText) {
           setPreviewText(res.deliveredText);
           setSourceBadge(
-            res.fallback === 'offline_dictionary'
-              ? 'Offline Phrase Dictionary'
-              : res.cached
-                ? 'Cached Translation'
-                : res.skipped
-                  ? 'Same Language'
-                  : 'Translated for Recipient'
+            res.cached
+              ? 'Cached Gemini Translation'
+              : res.skipped
+                ? 'Same Language'
+                : 'Translated via Gemini AI'
           );
         } else {
-          // Show EXACT recipient fallback: never sender's original!
-          setPreviewText(RECIPIENT_PREPARING_PLACEHOLDER);
-          setSourceBadge('Queued — waiting for AI');
+          setPreviewText(clean);
+          setSourceBadge('Translation unavailable, sent as original');
         }
       })
       .finally(() => setLoading(false));

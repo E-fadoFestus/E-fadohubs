@@ -125,7 +125,7 @@ export const CreatorVaultPage: React.FC<CreatorVaultPageProps> = ({
         return;
       }
 
-      // Waiting for AI / failed text -> retry Gemini Flash / offline dictionary fallback
+      // Waiting for AI / failed text -> retry real Gemini Flash translation (no mock dictionary)
       if (entry.original_text && entry.targetLanguage) {
         const res = await efadoNexusApi.extra.processCreatorVault({
           mode: 'translate',
@@ -158,11 +158,10 @@ export const CreatorVaultPage: React.FC<CreatorVaultPageProps> = ({
           setEntries((p) =>
             p.map((x) => (x.id === entry.id ? { ...x, status: 'ready', translated_text: res.deliveredText, errorMessage: null } : x))
           );
-          const via = res.fallback === 'offline_dictionary' ? ' (via offline phrase dictionary)' : '';
-          setNotice(`Polished version delivered${via}!`);
-          onResent?.(`Polished version delivered${via}!`);
+          setNotice('Translated message delivered via Gemini AI!');
+          onResent?.('Translated message delivered via Gemini AI!');
         } else {
-          setNotice((res as any)?.message || AI_RESTING_MESSAGE);
+          setNotice((res as any)?.message || 'Translation unavailable, sent as original');
         }
       }
     } catch (err: any) {

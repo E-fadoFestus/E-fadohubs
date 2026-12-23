@@ -42,7 +42,6 @@ import {
   toWhatsAppDialDigits,
   fileToSafeDataUrl,
 } from '../components/nexus/nexusTypes';
-import { translateWithOfflineDictionary } from '../lib/offlinePhraseDictionary';
 
 export const AI_RESTING_MESSAGE =
   'AI is resting, free limit reached. Your original is saved in Vault, will translate when quota returns. Tap to retry.';
@@ -2013,11 +2012,10 @@ export const efadoNexusApi = {
       const localHit = getLocalCachedTranslation(targetLanguage, clean);
       if (localHit) return localHit;
 
-      // Offline fast-path: use built-in dictionary immediately when device is offline
+      // Offline fast-path: never fake translations locally
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const dictHit = translateWithOfflineDictionary(clean, targetLanguage);
-        if (dictHit) return dictHit.translatedText;
-        throw new Error('Queued - will deliver');
+        console.warn('GEMINI API FAILED - USING FALLBACK', { targetLanguage, reason: 'OFFLINE' });
+        throw new Error('Translation unavailable, sent as original');
       }
 
       try {
@@ -2033,18 +2031,29 @@ export const efadoNexusApi = {
         });
         if (res.ok && json?.success && json?.translatedText) {
           const out = String(json.translatedText);
-          if (json.fallback !== 'offline_dictionary') {
-            setLocalCachedTranslation(targetLanguage, clean, out);
-          }
+          console.log('GEMINI API CALLED - SUCCESS', {
+            route: '/api/nexus/translate',
+            targetLanguage,
+            cached: Boolean(json.cached),
+            model: json.model || 'gemini-helium',
+          });
+          setLocalCachedTranslation(targetLanguage, clean, out);
           return out;
         }
-        const dictHit = translateWithOfflineDictionary(clean, targetLanguage);
-        if (dictHit) return dictHit.translatedText;
-        throw new Error(json?.message || AI_RESTING_MESSAGE);
+        console.warn('GEMINI API FAILED - USING FALLBACK', {
+          route: '/api/nexus/translate',
+          targetLanguage,
+          status: res.status,
+          reason: json?.reason || 'UPSTREAM_ERROR',
+        });
+        throw new Error('Translation unavailable, sent as original');
       } catch (err: any) {
-        const dictHit = translateWithOfflineDictionary(clean, targetLanguage);
-        if (dictHit) return dictHit.translatedText;
-        throw new Error(err?.message || AI_RESTING_MESSAGE);
+        console.warn('GEMINI API FAILED - USING FALLBACK', {
+          route: '/api/nexus/translate',
+          targetLanguage,
+          reason: err?.message || 'NETWORK_ERROR',
+        });
+        throw new Error('Translation unavailable, sent as original');
       }
     },
 
@@ -2189,7 +2198,7 @@ export const efadoNexusApi = {
           targetLanguage?: string;
           cached?: boolean;
           skipped?: boolean;
-          fallback?: 'offline_dictionary';
+          fallback?: 'original';
         }
       | {
           success: false;
@@ -2199,7 +2208,7 @@ export const efadoNexusApi = {
           queueId?: string;
           status?: string;
           nextRetryAtMs?: number;
-          fallback?: 'offline_dictionary';
+          fallback?: 'original';
           recipientPlaceholder: string;
           message: string;
         }
@@ -2225,24 +2234,14 @@ export const efadoNexusApi = {
           };
         }
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          const dictHit = translateWithOfflineDictionary(input.text, input.targetLanguage);
-          if (dictHit) {
-            return {
-              success: true,
-              mode: 'translate',
-              deliveredText: dictHit.translatedText,
-              targetLanguage: input.targetLanguage,
-              fallback: 'offline_dictionary',
-            };
-          }
+          console.warn('GEMINI API FAILED - USING FALLBACK', { targetLanguage: input.targetLanguage, reason: 'OFFLINE' });
           return {
             success: false,
-            queued: true,
-            status: 'waiting_for_ai',
+            fallback: 'original',
             reason: 'OFFLINE',
             resting: true,
-            recipientPlaceholder: 'Sender is preparing message',
-            message: 'Queued - will deliver',
+            recipientPlaceholder: 'Translation unavailable, sent as original',
+            message: 'Translation unavailable, sent as original',
           };
         }
       }
@@ -2253,14 +2252,16 @@ export const efadoNexusApi = {
           body: JSON.stringify({ ...input, originalText: input.text }),
         });
         if (res.ok && json?.success) {
-          if (
-            input.mode === 'translate' &&
-            input.targetLanguage &&
-            json.deliveredText &&
-            json.fallback !== 'offline_dictionary'
-          ) {
+          if (input.mode === 'translate' && input.targetLanguage && json.deliveredText) {
             setLocalCachedTranslation(input.targetLanguage, input.text, String(json.deliveredText));
           }
+          console.log('GEMINI API CALLED - SUCCESS', {
+            route: '/api/nexus/creator-vault/process',
+            mode: input.mode,
+            targetLanguage: input.targetLanguage,
+            cached: Boolean(json.cached),
+            model: json.model || 'gemini-helium',
+          });
           return {
             success: true,
             mode: input.mode,
@@ -2270,54 +2271,37 @@ export const efadoNexusApi = {
             targetLanguage: json.targetLanguage,
             cached: Boolean(json.cached),
             skipped: Boolean(json.skipped),
-            fallback: json.fallback === 'offline_dictionary' ? 'offline_dictionary' : undefined,
           };
         }
-        // Client-side offline dictionary rescue if server didn't return one
-        if (input.mode === 'translate' && input.targetLanguage) {
-          const dictHit = translateWithOfflineDictionary(input.text, input.targetLanguage);
-          if (dictHit) {
-            return {
-              success: true,
-              mode: 'translate',
-              deliveredText: dictHit.translatedText,
-              targetLanguage: input.targetLanguage,
-              fallback: 'offline_dictionary',
-            };
-          }
-        }
+        console.warn('GEMINI API FAILED - USING FALLBACK', {
+          route: '/api/nexus/creator-vault/process',
+          mode: input.mode,
+          targetLanguage: input.targetLanguage,
+          status: res.status,
+          reason: json?.reason || 'UPSTREAM_ERROR',
+        });
         return {
           success: false,
-          queued: Boolean(json?.queued || res.status === 202 || res.status === 429 || res.status === 504),
-          queueId: json?.queueId ? String(json.queueId) : undefined,
-          status: json?.status ? String(json.status) : 'waiting_for_ai',
-          nextRetryAtMs: typeof json?.nextRetryAtMs === 'number' ? json.nextRetryAtMs : undefined,
+          fallback: 'original',
           reason: json?.reason || (res.status === 429 ? 'QUOTA_EXCEEDED' : res.status === 504 ? 'TIMEOUT' : 'upstream_error'),
-          resting: Boolean(json?.resting || res.status === 202 || res.status === 429 || res.status === 504),
-          recipientPlaceholder: json?.recipientPlaceholder || 'Sender is preparing message',
-          message: json?.message || 'Queued - will deliver',
+          resting: Boolean(json?.resting || res.status === 429 || res.status === 504),
+          recipientPlaceholder: 'Translation unavailable, sent as original',
+          message: 'Translation unavailable, sent as original',
         };
       } catch (err: any) {
-        if (input.mode === 'translate' && input.targetLanguage) {
-          const dictHit = translateWithOfflineDictionary(input.text, input.targetLanguage);
-          if (dictHit) {
-            return {
-              success: true,
-              mode: 'translate',
-              deliveredText: dictHit.translatedText,
-              targetLanguage: input.targetLanguage,
-              fallback: 'offline_dictionary',
-            };
-          }
-        }
+        console.warn('GEMINI API FAILED - USING FALLBACK', {
+          route: '/api/nexus/creator-vault/process',
+          mode: input.mode,
+          targetLanguage: input.targetLanguage,
+          reason: err?.message || 'NETWORK_ERROR',
+        });
         return {
           success: false,
-          queued: true,
-          status: 'waiting_for_ai',
+          fallback: 'original',
           reason: 'network_or_timeout',
           resting: true,
-          recipientPlaceholder: 'Sender is preparing message',
-          message: err?.message || 'Queued - will deliver',
+          recipientPlaceholder: 'Translation unavailable, sent as original',
+          message: 'Translation unavailable, sent as original',
         };
       }
     },
