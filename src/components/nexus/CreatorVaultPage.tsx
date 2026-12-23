@@ -132,6 +132,8 @@ export const CreatorVaultPage: React.FC<CreatorVaultPageProps> = ({
           text: entry.original_text,
           sourceLanguage: senderLang,
           targetLanguage: entry.targetLanguage as NexusLanguageCode,
+          userId: user.uid,
+          ownerId: user.uid,
           forceRetry: true,
         });
         if (res.success && res.deliveredText) {
@@ -158,8 +160,14 @@ export const CreatorVaultPage: React.FC<CreatorVaultPageProps> = ({
           setEntries((p) =>
             p.map((x) => (x.id === entry.id ? { ...x, status: 'ready', translated_text: res.deliveredText, errorMessage: null } : x))
           );
-          setNotice('Translated message delivered via Gemini AI!');
-          onResent?.('Translated message delivered via Gemini AI!');
+          const via =
+            res.source === 'local_dictionary'
+              ? 'Local Dictionary (Offline)'
+              : res.source === 'cache'
+                ? 'Permanent Cache'
+                : 'Gemini AI';
+          setNotice(`Translated message delivered via ${via}!`);
+          onResent?.(`Translated message delivered via ${via}!`);
         } else {
           setNotice((res as any)?.message || 'Translation unavailable, sent as original');
         }

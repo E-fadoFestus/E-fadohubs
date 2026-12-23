@@ -58,15 +58,17 @@ export const TestAsRecipientModal: React.FC<TestAsRecipientModalProps> = ({
         if (res.success && res.deliveredText) {
           setPreviewText(res.deliveredText);
           setSourceBadge(
-            res.cached
-              ? 'Cached Gemini Translation'
-              : res.skipped
-                ? 'Same Language'
-                : 'Translated via Gemini AI'
+            res.source === 'local_dictionary'
+              ? 'Local Dictionary (Instant · Offline)'
+              : res.source === 'cache' || res.cached
+                ? 'Permanent Cache (0 Quota Used)'
+                : res.source === 'same_language' || res.skipped
+                  ? 'Same Language'
+                  : 'Translated via Gemini AI'
           );
         } else {
           setPreviewText(clean);
-          setSourceBadge('Translation unavailable, sent as original');
+          setSourceBadge((res as any)?.message || 'Translation unavailable, sent as original');
         }
       })
       .finally(() => setLoading(false));

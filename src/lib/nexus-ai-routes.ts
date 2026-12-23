@@ -1,5 +1,12 @@
 import type express from 'express';
 import { GoogleGenAI } from '@google/genai';
+import {
+  lookupEfadoLocalDictionary,
+  makeTranslationCacheDocId,
+  normalizeTranslationText,
+  EFADO_LOCAL_DICTIONARY_COUNT,
+} from './efado-local-dictionary.js';
+import { getServerDb } from './server-firestore.js';
 
 export type NexusLanguageCode =
   | 'english'
@@ -56,8 +63,9 @@ let cachedAudioAiKey = '';
 
 const AI_TIMEOUT_MS = 15000;
 
+// ONE KEY ONLY: read strictly from GEMINI_API_KEY_NEW (never fallback to GEMINI_API_KEY)
 function getGeminiApiKey(): string {
-  return String(process.env.GEMINI_API_KEY_NEW || process.env.GEMINI_API_KEY || '').trim();
+  return String(process.env.GEMINI_API_KEY_NEW || '').trim();
 }
 
 function getTextAi(): GoogleGenAI | null {
@@ -181,9 +189,14 @@ function isSafeHttpsUrl(raw: unknown): string | null {
   }
 }
 
-// Free-Mode quota protection: keep strictly on cheapest/free Gemini Flash model ('gemini-helium')
-const FREE_FLASH_MODEL = 'gemini-helium';
+// EFADO Smart Translator: lightweight Flash Lite model (NOT gemini-helium, NOT deprecated gemini-2.0-flash)
+const FREE_FLASH_MODEL = 'gemini-3.5-flash-lite';
 const ESTIMATED_DAILY_FREE_LIMIT = 1500;
+const USER_DAILY_GEMINI_LIMIT = 10;
+const RETRY_429_DELAY_MS = 3000;
+const TRANSLATION_UNAVAILABLE_MSG = 'Translation unavailable, sent as original';
+const USER_DAILY_LIMIT_MSG =
+  'Free AI limit finished for today, message will send as original. Common phrases will still translate. Try tomorrow.';
 const AI_RESTING_MSG =
   'AI is resting, free limit reached. Your original is saved in Vault, will translate when quota returns. Tap to retry.';
 const QUEUED_AI_MSG =
@@ -511,6 +524,148 @@ function setCachedTranslation(lang: NexusLanguageCode, text: string, translated:
   setLru(TRANSLATION_CACHE, makeCacheKey(lang, text), translated, MAX_CACHE_ENTRIES);
 }
 
+// Per-user 10/day Gemini free call limit (Local Dictionary & Cache NEVER count toward this limit)
+const USER_DAILY_LIMIT_MEM = new Map<string, number>();
+
+function sanitizeUserId(raw: unknown): string {
+  const clean = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  return clean || 'anonymous';
+}
+
+function makeUserLimitDocId(userId: string, dateKey: string): string {
+  return `uil_${sanitizeUserId(userId)}_${dateKey}`;
+}
+
+async function getUserGeminiCallsToday(userId: string): Promise<number> {
+  syncDailyStats();
+  const dateKey = dailyStats.dateKey;
+  const docId = makeUserLimitDocId(userId, dateKey);
+  const memCount = USER_DAILY_LIMIT_MEM.get(docId) || 0;
+  try {
+    const db = getServerDb();
+    const snap = await db.collection('efado_user_ai_limits').doc(docId).get();
+    if (snap?.exists) {
+      const dbCount = Number(snap.data()?.usedToday || 0);
+      const best = Math.max(memCount, dbCount);
+      USER_DAILY_LIMIT_MEM.set(docId, best);
+      return best;
+    }
+  } catch {
+    // Non-blocking fallback to in-memory counter
+  }
+  return memCount;
+}
+
+async function incrementUserGeminiCallsToday(userId: string): Promise<number> {
+  syncDailyStats();
+  const dateKey = dailyStats.dateKey;
+  const safeUid = sanitizeUserId(userId);
+  const docId = makeUserLimitDocId(safeUid, dateKey);
+  const current = USER_DAILY_LIMIT_MEM.get(docId) || 0;
+  const nextCount = current + 1;
+  USER_DAILY_LIMIT_MEM.set(docId, nextCount);
+  try {
+    const db = getServerDb();
+    const ref = db.collection('efado_user_ai_limits').doc(docId);
+    const snap = await ref.get().catch(() => null);
+    const dbCount = snap?.exists ? Number(snap.data()?.usedToday || 0) : 0;
+    const finalCount = Math.max(nextCount, dbCount + 1);
+    USER_DAILY_LIMIT_MEM.set(docId, finalCount);
+    await ref.set(
+      {
+        userId: safeUid,
+        dateKey,
+        usedToday: finalCount,
+        dailyLimit: USER_DAILY_GEMINI_LIMIT,
+        updatedAtIso: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return finalCount;
+  } catch {
+    return nextCount;
+  }
+}
+
+// Permanent Firestore cache lookup (efado_translation_cache — never expires)
+async function getPermanentCachedTranslation(
+  fromLanguage: string,
+  targetLanguage: NexusLanguageCode,
+  originalText: string
+): Promise<string | null> {
+  const memHit = getCachedTranslation(targetLanguage, originalText);
+  if (memHit) return memHit;
+
+  const normalizedFrom = String(fromLanguage || 'auto').toLowerCase().trim() || 'auto';
+  const candidateIds = [makeTranslationCacheDocId(normalizedFrom, targetLanguage, originalText)];
+  if (normalizedFrom !== 'auto') {
+    candidateIds.push(makeTranslationCacheDocId('auto', targetLanguage, originalText));
+  }
+  for (const docId of candidateIds) {
+    try {
+      const db = getServerDb();
+      const ref = db.collection('efado_translation_cache').doc(docId);
+      const snap = await ref.get();
+      if (snap?.exists) {
+        const data = snap.data() || {};
+        const translatedText = String(data.translatedText || '').trim();
+        if (translatedText) {
+          setCachedTranslation(targetLanguage, originalText, translatedText);
+          syncDailyStats();
+          dailyStats.cacheHitsToday += 1;
+          void ref
+            .set(
+              {
+                hitCount: Number(data.hitCount || 1) + 1,
+                lastUsedAtIso: new Date().toISOString(),
+              },
+              { merge: true }
+            )
+            .catch(() => {});
+          return translatedText;
+        }
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+  return null;
+}
+
+async function savePermanentCachedTranslation(
+  fromLanguage: string,
+  targetLanguage: NexusLanguageCode,
+  originalText: string,
+  translatedText: string
+): Promise<void> {
+  setCachedTranslation(targetLanguage, originalText, translatedText);
+  const normalizedFrom = String(fromLanguage || 'auto').toLowerCase().trim() || 'auto';
+  const normalizedText = normalizeTranslationText(originalText);
+  const docId = makeTranslationCacheDocId(normalizedFrom, targetLanguage, originalText);
+  const nowIso = new Date().toISOString();
+  try {
+    const db = getServerDb();
+    await db.collection('efado_translation_cache').doc(docId).set(
+      {
+        originalText: originalText.slice(0, 3000),
+        normalizedText: normalizedText.slice(0, 3000),
+        fromLanguage: normalizedFrom,
+        toLanguage: targetLanguage,
+        translatedText: translatedText.slice(0, 5000),
+        createdAtIso: nowIso,
+        lastUsedAtIso: nowIso,
+        neverExpires: true,
+        provider: 'gemini',
+        model: FREE_FLASH_MODEL,
+        hitCount: 1,
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking
+  }
+}
+
 const TEXT_INTERACTION_OPTS = {
   timeout_ms: AI_TIMEOUT_MS,
   retries: { strategy: 'none' as const },
@@ -528,13 +683,13 @@ async function runTranslationOnce(
   timeoutMs = AI_TIMEOUT_MS,
   forceRetry = false
 ): Promise<string> {
-  const targetDesc = NEXUS_LANGUAGE_INSTRUCTIONS[lang];
+  const targetLabel = NEXUS_LANGUAGE_LABELS[lang] || lang;
   const systemInstruction =
-    'You are an expert multilingual translator for a Nigerian and global messaging app. ' +
-    'Translate the user message accurately into the requested target language while keeping names, numbers, dates, years (e.g. 2027), URLs, and codes (e.g. EFADO-30M-8AM-8854, JAMB) intact. ' +
-    'Return ONLY the translated text itself — no quotes, no prefixes, no brackets, no explanations.';
+    'You are an expert multilingual translator for Nigerian conversations. ' +
+    'Keep names, numbers, dates, years, URLs, and codes intact. ' +
+    'Return ONLY the translation, no explanation, no quotes.';
 
-  const prompt = `Translate this message into ${targetDesc}:\n\n${text}`;
+  const prompt = `Translate this Nigerian message to ${targetLabel}. Keep meaning, keep friendly tone, keep Naija slang natural. Return ONLY the translation, no explanation.\n\nMessage: ${text}`;
 
   return enqueueFreeAiCall(async () => {
     const interaction = await withTimeout(
@@ -558,7 +713,7 @@ async function runTranslationOnce(
   }, forceRetry);
 }
 
-// SMART FALLBACK STEP 1: On 429 or transient error, try ONCE more with Gemini Flash before falling back
+// On HTTP 429: wait 3 seconds, retry ONCE. If still 429, STOP — do not retry again.
 async function runTranslationWithRetry(
   ai: GoogleGenAI,
   text: string,
@@ -569,12 +724,143 @@ async function runTranslationWithRetry(
   try {
     return await runTranslationOnce(ai, text, lang, timeoutMs, forceRetry);
   } catch (firstErr: any) {
-    const mapped = extractGeminiErrorMessage(firstErr, 'Translation failed.');
-    if (mapped.status === 429 || mapped.status === 504 || mapped.status === 502) {
-      await new Promise((r) => setTimeout(r, 800));
+    const mapped = extractGeminiErrorMessage(firstErr, TRANSLATION_UNAVAILABLE_MSG);
+    if (mapped.status === 429) {
+      await new Promise((r) => setTimeout(r, RETRY_429_DELAY_MS));
       return await runTranslationOnce(ai, text, lang, timeoutMs, true);
     }
     throw firstErr;
+  }
+}
+
+type SmartTranslateResult =
+  | {
+      ok: true;
+      translatedText: string;
+      source: 'same_language' | 'local_dictionary' | 'cache' | 'gemini';
+      cached?: boolean;
+      skipped?: boolean;
+      matchedPhrase?: string;
+      usedToday?: number;
+      remainingToday?: number;
+    }
+  | {
+      ok: false;
+      httpStatus: number;
+      reason: string;
+      limitReached?: boolean;
+      resting?: boolean;
+      usedToday?: number;
+      message: string;
+    };
+
+async function executeSmartTranslate(opts: {
+  text: string;
+  targetLanguage: NexusLanguageCode;
+  sourceLanguage?: string;
+  userId?: string;
+  forceRetry?: boolean;
+}): Promise<SmartTranslateResult> {
+  const cleanText = String(opts.text || '').trim().slice(0, 3000);
+  const lang = opts.targetLanguage;
+  const fromLang = String(opts.sourceLanguage || 'auto').toLowerCase().trim() || 'auto';
+  const userId = sanitizeUserId(opts.userId);
+
+  if (isLikelySameLanguage(cleanText, lang, opts.sourceLanguage)) {
+    syncDailyStats();
+    dailyStats.skippedSameLangToday += 1;
+    return {
+      ok: true,
+      translatedText: cleanText,
+      source: 'same_language',
+      skipped: true,
+    };
+  }
+
+  // Step 1: Local Dictionary (200 Nigerian phrases — instant, 0 API, 0 limit, works offline)
+  const dictHit = lookupEfadoLocalDictionary(cleanText, lang);
+  if (dictHit) {
+    return {
+      ok: true,
+      translatedText: dictHit.translatedText,
+      source: 'local_dictionary',
+      matchedPhrase: dictHit.matchedPhrase,
+    };
+  }
+
+  // Step 2: Permanent Cache (memory + Firestore efado_translation_cache — 0 API, 0 limit)
+  const cached = await getPermanentCachedTranslation(fromLang, lang, cleanText);
+  if (cached) {
+    console.log('EFADO TRANSLATOR - CACHE HIT', { targetLanguage: lang, fromLang });
+    return {
+      ok: true,
+      translatedText: cached,
+      source: 'cache',
+      cached: true,
+    };
+  }
+
+  // Step 3: Per-user 10/day Gemini free limit (only Gemini calls count)
+  const usedToday = await getUserGeminiCallsToday(userId);
+  if (usedToday >= USER_DAILY_GEMINI_LIMIT) {
+    console.warn('EFADO TRANSLATOR - DAILY USER LIMIT REACHED', { userId, usedToday, dailyLimit: USER_DAILY_GEMINI_LIMIT });
+    return {
+      ok: false,
+      httpStatus: 429,
+      reason: 'DAILY_FREE_LIMIT_REACHED',
+      limitReached: true,
+      resting: true,
+      usedToday,
+      message: USER_DAILY_LIMIT_MSG,
+    };
+  }
+
+  // Step 4: Verify ONE KEY ONLY (GEMINI_API_KEY_NEW)
+  const ai = getTextAi();
+  if (!ai) {
+    console.warn('GEMINI API FAILED - USING FALLBACK', { targetLanguage: lang, reason: 'NOT_CONFIGURED' });
+    return {
+      ok: false,
+      httpStatus: 503,
+      reason: 'NOT_CONFIGURED',
+      message: TRANSLATION_UNAVAILABLE_MSG,
+    };
+  }
+
+  // Step 5: Call Gemini (with 3s single retry on 429) & count toward user's 10/day free limit
+  const newUsedToday = await incrementUserGeminiCallsToday(userId);
+  try {
+    const translatedText = await runTranslationWithRetry(ai, cleanText, lang, AI_TIMEOUT_MS, Boolean(opts.forceRetry));
+    await savePermanentCachedTranslation(fromLang, lang, cleanText, translatedText);
+    console.log('GEMINI API CALLED - SUCCESS', {
+      targetLanguage: lang,
+      model: FREE_FLASH_MODEL,
+      userUsedToday: newUsedToday,
+      dailyLimit: USER_DAILY_GEMINI_LIMIT,
+    });
+    return {
+      ok: true,
+      translatedText,
+      source: 'gemini',
+      usedToday: newUsedToday,
+      remainingToday: Math.max(0, USER_DAILY_GEMINI_LIMIT - newUsedToday),
+    };
+  } catch (aiErr: any) {
+    const mapped = extractGeminiErrorMessage(aiErr, TRANSLATION_UNAVAILABLE_MSG);
+    console.warn('GEMINI API FAILED - USING FALLBACK', {
+      targetLanguage: lang,
+      status: mapped.status,
+      reason: mapped.reason || 'UPSTREAM_ERROR',
+      model: FREE_FLASH_MODEL,
+    });
+    return {
+      ok: false,
+      httpStatus: mapped.status >= 400 ? mapped.status : 502,
+      reason: mapped.reason || 'UPSTREAM_ERROR',
+      resting: Boolean(mapped.resting),
+      usedToday: newUsedToday,
+      message: TRANSLATION_UNAVAILABLE_MSG,
+    };
   }
 }
 
@@ -619,8 +905,8 @@ function extractGeminiErrorMessage(err: any, fallback: string): { status: number
 export function registerNexusAiRoutes(app: express.Express) {
   startOfflineQueueWorker();
 
-  // 0. FREE-MODE AI QUOTA & CACHE STATUS (with daily % remaining + queued count)
-  app.get('/api/nexus/ai-quota-status', (_req, res) => {
+  // 0. FREE-MODE AI QUOTA & CACHE STATUS (with daily % remaining, local dictionary count, and optional per-user 10/day usage)
+  app.get('/api/nexus/ai-quota-status', async (req, res) => {
     syncDailyStats();
     const restingSecondsLeft = Math.max(0, Math.ceil((quotaRestingUntilMs - Date.now()) / 1000));
     const waitingItems = Array.from(OFFLINE_AI_QUEUE.values()).filter((q) => q.status === 'waiting_for_ai').length;
@@ -628,11 +914,27 @@ export function registerNexusAiRoutes(app: express.Express) {
     const percentRemaining = isResting
       ? 0
       : Math.max(0, Math.min(100, Math.round(((ESTIMATED_DAILY_FREE_LIMIT - dailyStats.apiCallsToday) / ESTIMATED_DAILY_FREE_LIMIT) * 100)));
+    const userIdParam = String(req.query?.userId || '').trim();
+    let userUsedToday: number | undefined;
+    if (userIdParam) {
+      userUsedToday = await getUserGeminiCallsToday(userIdParam);
+    }
     return res.json({
       success: true,
-      mode: 'FREE_FLASH_ONLY',
+      mode: 'SMART_LOCAL_CACHE_FLASH',
       model: FREE_FLASH_MODEL,
+      oneKeyOnly: true,
+      envKeyName: 'GEMINI_API_KEY_NEW',
       configured: Boolean(getGeminiApiKey()),
+      localDictionaryCount: EFADO_LOCAL_DICTIONARY_COUNT,
+      dailyUserLimit: USER_DAILY_GEMINI_LIMIT,
+      ...(userUsedToday !== undefined
+        ? {
+            userUsedToday,
+            userRemainingToday: Math.max(0, USER_DAILY_GEMINI_LIMIT - userUsedToday),
+            userLimitReached: userUsedToday >= USER_DAILY_GEMINI_LIMIT,
+          }
+        : {}),
       dateKeyPT: dailyStats.dateKey,
       apiCallsToday: dailyStats.apiCallsToday,
       estimatedDailyFreeLimit: ESTIMATED_DAILY_FREE_LIMIT,
@@ -720,7 +1022,7 @@ export function registerNexusAiRoutes(app: express.Express) {
     return res.json({ success: true, deleted });
   });
 
-  // 1. REAL Multilingual Chat Translation (server-only process.env.GEMINI_API_KEY, NO mock/dictionary fallback)
+  // 1. EFADO SMART TRANSLATOR (Local Dictionary -> Permanent Firestore Cache -> 10/day Limit -> GEMINI_API_KEY_NEW / gemini-3.5-flash-lite)
   const handleTranslateRequest = async (req: express.Request, res: express.Response) => {
     try {
       const cleanText = String(req.body?.text || '').trim().slice(0, 3000);
@@ -730,75 +1032,50 @@ export function registerNexusAiRoutes(app: express.Express) {
       const lang = normalizeLanguage(req.body?.targetLanguage);
       const sourceLang = req.body?.sourceLanguage ? String(req.body.sourceLanguage) : undefined;
       const forceRetry = Boolean(req.body?.forceRetry);
+      const userId = String(req.body?.userId || req.body?.ownerId || req.ip || 'anonymous');
 
-      // Skip API completely if text is already in target language
-      if (isLikelySameLanguage(cleanText, lang, sourceLang)) {
-        syncDailyStats();
-        dailyStats.skippedSameLangToday += 1;
+      const result = await executeSmartTranslate({
+        text: cleanText,
+        targetLanguage: lang,
+        sourceLanguage: sourceLang,
+        userId,
+        forceRetry,
+      });
+
+      if (result.ok) {
         return res.json({
           success: true,
           targetLanguage: lang,
           targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
-          translatedText: cleanText,
-          skipped: true,
+          translatedText: result.translatedText,
+          source: result.source,
+          cached: Boolean(result.cached),
+          skipped: Boolean(result.skipped),
+          matchedPhrase: result.matchedPhrase,
+          provider: result.source === 'gemini' ? 'gemini' : result.source,
+          model: result.source === 'gemini' ? FREE_FLASH_MODEL : undefined,
+          geminiCalled: result.source === 'gemini',
+          dailyLimit: USER_DAILY_GEMINI_LIMIT,
+          usedToday: result.usedToday,
+          remainingToday: result.remainingToday,
         });
       }
 
-      const cached = getCachedTranslation(lang, cleanText);
-      if (cached) {
-        console.log('GEMINI API CALLED - SUCCESS (CACHE HIT)', { targetLanguage: lang });
-        return res.json({
-          success: true,
-          targetLanguage: lang,
-          targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
-          translatedText: cached,
-          cached: true,
-        });
-      }
-
-      const ai = getTextAi();
-      if (!ai) {
-        console.warn('GEMINI API FAILED - USING FALLBACK', { targetLanguage: lang, reason: 'NOT_CONFIGURED' });
-        return res.status(503).json({
-          success: false,
-          translationUnavailable: true,
-          fallback: 'original',
-          reason: 'NOT_CONFIGURED',
-          message: 'Translation unavailable, sent as original',
-        });
-      }
-
-      try {
-        const translatedText = await runTranslationWithRetry(ai, cleanText, lang, AI_TIMEOUT_MS, forceRetry);
-        setCachedTranslation(lang, cleanText, translatedText);
-        console.log('GEMINI API CALLED - SUCCESS', { targetLanguage: lang, model: FREE_FLASH_MODEL });
-
-        return res.json({
-          success: true,
-          targetLanguage: lang,
-          targetLanguageLabel: NEXUS_LANGUAGE_LABELS[lang],
-          translatedText,
-          provider: 'gemini',
-          model: FREE_FLASH_MODEL,
-        });
-      } catch (aiErr: any) {
-        const mapped = extractGeminiErrorMessage(aiErr, 'Translation unavailable, sent as original');
-        console.warn('GEMINI API FAILED - USING FALLBACK', {
-          targetLanguage: lang,
-          status: mapped.status,
-          reason: mapped.reason || 'UPSTREAM_ERROR',
-        });
-        return res.status(mapped.status >= 400 ? mapped.status : 502).json({
-          success: false,
-          translationUnavailable: true,
-          fallback: 'original',
-          reason: mapped.reason || 'UPSTREAM_ERROR',
-          resting: Boolean(mapped.resting),
-          message: 'Translation unavailable, sent as original',
-        });
-      }
+      const fail = result as Extract<SmartTranslateResult, { ok: false }>;
+      return res.status(fail.httpStatus).json({
+        success: false,
+        translationUnavailable: !fail.limitReached,
+        limitReached: Boolean(fail.limitReached),
+        fallback: 'original',
+        reason: fail.reason,
+        resting: Boolean(fail.resting),
+        usedToday: fail.usedToday,
+        dailyLimit: USER_DAILY_GEMINI_LIMIT,
+        geminiCalled: fail.reason !== 'DAILY_FREE_LIMIT_REACHED' && fail.reason !== 'NOT_CONFIGURED',
+        message: fail.message,
+      });
     } catch (err: any) {
-      const mapped = extractGeminiErrorMessage(err, 'Translation unavailable, sent as original');
+      const mapped = extractGeminiErrorMessage(err, TRANSLATION_UNAVAILABLE_MSG);
       console.warn('GEMINI API FAILED - USING FALLBACK', {
         status: mapped.status,
         reason: mapped.reason || 'UPSTREAM_ERROR',
@@ -809,7 +1086,7 @@ export function registerNexusAiRoutes(app: express.Express) {
         fallback: 'original',
         reason: mapped.reason || 'UPSTREAM_ERROR',
         resting: mapped.resting,
-        message: 'Translation unavailable, sent as original',
+        message: TRANSLATION_UNAVAILABLE_MSG,
       });
     }
   };
@@ -1350,17 +1627,9 @@ export function registerNexusAiRoutes(app: express.Express) {
       const textAi = getTextAi();
       const audioAi = getAudioAi();
 
-      if (!textAi) {
-        return res.status(503).json({
-          success: false,
-          reason: 'NOT_CONFIGURED',
-          recipientPlaceholder: 'Sender is preparing message',
-          message: 'GEMINI_API_KEY is not configured on this server.',
-        });
-      }
-
       const sourceLanguage = req.body?.sourceLanguage ? String(req.body.sourceLanguage) : undefined;
       const forceRetry = Boolean(req.body?.forceRetry);
+      const userId = String(req.body?.userId || req.body?.ownerId || req.ip || 'anonymous');
 
       if (mode === 'translate') {
         if (!originalText) {
@@ -1370,63 +1639,54 @@ export function registerNexusAiRoutes(app: express.Express) {
             message: 'Message text is required.',
           });
         }
-        if (isLikelySameLanguage(originalText, targetLanguage, sourceLanguage)) {
-          syncDailyStats();
-          dailyStats.skippedSameLangToday += 1;
+        const result = await executeSmartTranslate({
+          text: originalText,
+          targetLanguage,
+          sourceLanguage,
+          userId,
+          forceRetry,
+        });
+        if (result.ok) {
           return res.json({
             success: true,
             mode: 'translate',
             targetLanguage,
             targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
-            translatedText: originalText,
-            deliveredText: originalText,
-            skipped: true,
+            translatedText: result.translatedText,
+            deliveredText: result.translatedText,
+            source: result.source,
+            cached: Boolean(result.cached),
+            skipped: Boolean(result.skipped),
+            matchedPhrase: result.matchedPhrase,
+            provider: result.source === 'gemini' ? 'gemini' : result.source,
+            model: result.source === 'gemini' ? FREE_FLASH_MODEL : undefined,
+            dailyLimit: USER_DAILY_GEMINI_LIMIT,
+            usedToday: result.usedToday,
+            remainingToday: result.remainingToday,
           });
         }
-        const cached = getCachedTranslation(targetLanguage, originalText);
-        if (cached) {
-          return res.json({
-            success: true,
-            mode: 'translate',
-            targetLanguage,
-            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
-            translatedText: cached,
-            deliveredText: cached,
-            cached: true,
-          });
-        }
-        try {
-          const translatedText = await runTranslationWithRetry(textAi, originalText, targetLanguage, AI_TIMEOUT_MS, forceRetry);
-          setCachedTranslation(targetLanguage, originalText, translatedText);
-          console.log('GEMINI API CALLED - SUCCESS', { targetLanguage, mode: 'creator-vault', model: FREE_FLASH_MODEL });
-          return res.json({
-            success: true,
-            mode: 'translate',
-            targetLanguage,
-            targetLanguageLabel: NEXUS_LANGUAGE_LABELS[targetLanguage],
-            translatedText,
-            deliveredText: translatedText,
-            provider: 'gemini',
-            model: FREE_FLASH_MODEL,
-          });
-        } catch (aiErr: any) {
-          const mapped = extractGeminiErrorMessage(aiErr, 'Translation unavailable, sent as original');
-          console.warn('GEMINI API FAILED - USING FALLBACK', {
-            targetLanguage,
-            mode: 'creator-vault',
-            status: mapped.status,
-            reason: mapped.reason || 'UPSTREAM_ERROR',
-          });
-          return res.status(mapped.status >= 400 ? mapped.status : 502).json({
-            success: false,
-            translationUnavailable: true,
-            fallback: 'original',
-            reason: mapped.reason || 'UPSTREAM_ERROR',
-            resting: Boolean(mapped.resting),
-            recipientPlaceholder: 'Translation unavailable, sent as original',
-            message: 'Translation unavailable, sent as original',
-          });
-        }
+        const fail = result as Extract<SmartTranslateResult, { ok: false }>;
+        return res.status(fail.httpStatus).json({
+          success: false,
+          translationUnavailable: !fail.limitReached,
+          limitReached: Boolean(fail.limitReached),
+          fallback: 'original',
+          reason: fail.reason,
+          resting: Boolean(fail.resting),
+          usedToday: fail.usedToday,
+          dailyLimit: USER_DAILY_GEMINI_LIMIT,
+          recipientPlaceholder: fail.message,
+          message: fail.message,
+        });
+      }
+
+      if (!textAi) {
+        return res.status(503).json({
+          success: false,
+          reason: 'NOT_CONFIGURED',
+          recipientPlaceholder: 'Sender is preparing message',
+          message: 'GEMINI_API_KEY_NEW is not configured on this server.',
+        });
       }
 
       if (mode === 'rewrite') {
@@ -1479,7 +1739,7 @@ export function registerNexusAiRoutes(app: express.Express) {
             success: false,
             reason: 'NOT_CONFIGURED',
             recipientPlaceholder: 'Sender is preparing message',
-            message: 'GEMINI_API_KEY is not configured for voice translation.',
+            message: 'GEMINI_API_KEY_NEW is not configured for voice translation.',
           });
         }
         let textToSpeak = originalText;

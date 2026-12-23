@@ -141,10 +141,12 @@ import { getBackendUrl } from '../../config/backend';
 import { UserProfile } from '../../types';
 import {
   AI_RESTING_MESSAGE,
+  TRANSLATION_UNAVAILABLE_MESSAGE,
   efadoNexusApi,
   isLikelySameLanguageClient,
   startEfadoWebRtcSession,
   type NexusLanguageCode,
+  type TranslationSource,
 } from '../../services/efadoNexusApi';
 import {
   NEXUS_BTN_DARK,
@@ -491,7 +493,9 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [groupInfoTab, setGroupInfoTab] = useState<'INFO' | 'MEDIA'>('INFO');
   const [smartReplies, setSmartReplies] = useState<string[]>([]);
   const [loadingSmartReplies, setLoadingSmartReplies] = useState(false);
-  const [msgTranslations, setMsgTranslations] = useState<Record<string, { text: string; lang: NexusLanguageCode; label: string }>>({});
+  const [msgTranslations, setMsgTranslations] = useState<
+    Record<string, { text: string; lang: NexusLanguageCode; label: string; source?: TranslationSource }>
+  >({});
   const [translatingIds, setTranslatingIds] = useState<Record<string, boolean>>({});
   const [msgTranslateErrors, setMsgTranslateErrors] = useState<Record<string, string>>({});
   const [autoTranslateLang, setAutoTranslateLang] = useState<'off' | NexusLanguageCode>(() => {
@@ -560,6 +564,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
     original: string;
     translated: string;
     lang: NexusLanguageCode;
+    source?: TranslationSource;
     fallback?: string;
   } | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
@@ -1013,7 +1018,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
   const refreshQuotaStatus = async () => {
     try {
-      const q = await efadoNexusApi.extra.getAiQuotaStatus();
+      const q = await efadoNexusApi.extra.getAiQuotaStatus(user?.uid);
       setQuotaStatus({
         percentRemaining: typeof q.percentRemaining === 'number' ? q.percentRemaining : q.resting ? 0 : 100,
         apiCallsToday: Number(q.apiCallsToday || 0),
@@ -1235,6 +1240,8 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
               mode: 'translate',
               text: item.content,
               targetLanguage: item.targetLanguage,
+              userId: user.uid,
+              ownerId: user.uid,
             });
             if (res.success && res.deliveredText) {
               contentToSend = res.deliveredText;
@@ -1411,12 +1418,16 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
       return next;
     });
     try {
-      const translated = await efadoNexusApi.extra.translateText(clean, lang, { forceRetry });
+      const res = await efadoNexusApi.extra.translateTextDetailed(clean, lang, {
+        forceRetry,
+        userId: user.uid,
+      });
       setMsgTranslations((p) => ({
         ...p,
-        [msgId]: { text: translated, lang, label: TRANSLATE_LABEL_MAP[lang] },
+        [msgId]: { text: res.translatedText, lang, label: TRANSLATE_LABEL_MAP[lang], source: res.source },
       }));
       setAiRestingNotice(null);
+      if (res.source === 'gemini') void refreshQuotaStatus();
     } catch (err: any) {
       const errMsg = err?.message || AI_RESTING_MESSAGE;
       setMsgTranslateErrors((p) => ({ ...p, [msgId]: errMsg }));
@@ -1461,15 +1472,21 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           return next;
         });
         try {
-          const translated = await efadoNexusApi.extra.translateText(clean, autoTranslateLang);
+          const res = await efadoNexusApi.extra.translateTextDetailed(clean, autoTranslateLang, {
+            userId: user.uid,
+          });
           if (!cancelled) {
             setMsgTranslations((p) => ({
               ...p,
-              [m.id]: { text: translated, lang: autoTranslateLang, label: TRANSLATE_LABEL_MAP[autoTranslateLang] },
+              [m.id]: {
+                text: res.translatedText,
+                lang: autoTranslateLang,
+                label: TRANSLATE_LABEL_MAP[autoTranslateLang],
+                source: res.source,
+              },
             }));
           }
-          // Space calls gently on free quota
-          if (!cancelled && i < incoming.length - 1) {
+          if (!cancelled && res.source === 'gemini' && i < incoming.length - 1) {
             await new Promise((r) => setTimeout(r, 1500));
           }
         } catch (err: any) {
@@ -1605,6 +1622,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
           text: msgContent,
           sourceLanguage: senderLang,
           targetLanguage: recipientLang,
+          userId: user.uid,
           ownerId: user.uid,
           roomId: activeRoomId,
         });
@@ -1613,12 +1631,19 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             original: msgContent,
             translated: previewRes.deliveredText,
             lang: recipientLang,
+            source: previewRes.source,
             fallback: previewRes.fallback,
           });
-          void refreshQuotaStatus();
+          if (previewRes.source === 'gemini') void refreshQuotaStatus();
           return;
         }
-        // If AI is resting with no offline match, fall through cleanly to Vault queue send
+        if (!previewRes.success) {
+          const errMsg = (previewRes as { message?: string }).message;
+          if (errMsg) {
+            setFeedback(errMsg);
+            setAiRestingNotice({ message: errMsg });
+          }
+        }
       } catch {
         // Fall through to queued send without blocking chat
       } finally {
@@ -1718,21 +1743,21 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
             });
             setAiRestingNotice(null);
           } else {
-            // Honest fallback: no mock/fake translation — send original and inform sender clearly
+            const fallbackMsg = (vaultRes as { message?: string }).message || TRANSLATION_UNAVAILABLE_MESSAGE;
             deliveredContent = msgContent;
             deliveryState = 'ready';
             queuedForAi = false;
             await updateCreatorVaultEntry(user.uid, vEntry.id, {
               status: 'ready',
               translated_text: null,
-              errorMessage: 'Translation unavailable, sent as original',
+              errorMessage: fallbackMsg,
             });
-            setFeedback('Translation unavailable, sent as original');
+            setFeedback(fallbackMsg);
             setAiRestingNotice({
-              message: 'Translation unavailable, sent as original',
+              message: fallbackMsg,
             });
           }
-          void refreshQuotaStatus();
+          if (vaultRes.success && vaultRes.source === 'gemini') void refreshQuotaStatus();
         }
       }
 
@@ -4124,6 +4149,12 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                                 }`}>
                                   <span className="font-semibold whitespace-pre-wrap">
                                     {msgTranslations[m.id].label}: {msgTranslations[m.id].text}
+                                    {msgTranslations[m.id].source === 'local_dictionary' && (
+                                      <span className="ml-2 text-[11px] font-bold opacity-80">(Instant)</span>
+                                    )}
+                                    {msgTranslations[m.id].source === 'cache' && (
+                                      <span className="ml-2 text-[11px] font-bold opacity-80">(Cached)</span>
+                                    )}
                                   </span>
                                   <button
                                     type="button"
@@ -4604,7 +4635,15 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
                               Preview: {pendingPreview.translated}
                             </p>
                             <p className="text-[13px] font-semibold text-[#444444]">
-                              {TRANSLATE_LABEL_MAP[pendingPreview.lang]} · Recipient sees ONLY this text
+                              {TRANSLATE_LABEL_MAP[pendingPreview.lang]}
+                              {pendingPreview.source === 'local_dictionary'
+                                ? ' · Instant Offline Dictionary'
+                                : pendingPreview.source === 'cache'
+                                  ? ' · Cached Translation'
+                                  : pendingPreview.source === 'gemini'
+                                    ? ' · Gemini AI'
+                                    : ''}{' '}
+                              · Recipient sees ONLY this text
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">

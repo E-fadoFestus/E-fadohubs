@@ -42,9 +42,82 @@ import {
   toWhatsAppDialDigits,
   fileToSafeDataUrl,
 } from '../components/nexus/nexusTypes';
+import {
+  lookupEfadoLocalDictionary,
+  makeTranslationCacheDocId,
+  normalizeTranslationText,
+} from '../lib/efado-local-dictionary';
 
 export const AI_RESTING_MESSAGE =
   'AI is resting, free limit reached. Your original is saved in Vault, will translate when quota returns. Tap to retry.';
+export const TRANSLATION_UNAVAILABLE_MESSAGE = 'Translation unavailable, sent as original';
+export const USER_DAILY_LIMIT_MESSAGE =
+  'Free AI limit finished for today, message will send as original. Common phrases will still translate. Try tomorrow.';
+
+export type TranslationSource = 'same_language' | 'local_dictionary' | 'cache' | 'gemini';
+
+async function getFirestoreCachedTranslation(
+  fromLang: string,
+  targetLang: NexusLanguageCode,
+  text: string
+): Promise<string | null> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  const normFrom = String(fromLang || 'auto').toLowerCase().trim() || 'auto';
+  const ids = [makeTranslationCacheDocId(normFrom, targetLang, text)];
+  if (normFrom !== 'auto') ids.push(makeTranslationCacheDocId('auto', targetLang, text));
+  for (const cacheId of ids) {
+    try {
+      const snap = await getDoc(doc(db, 'efado_translation_cache', cacheId));
+      if (snap.exists()) {
+        const data = snap.data() || {};
+        const translatedText = String(data.translatedText || '').trim();
+        if (translatedText) {
+          setLocalCachedTranslation(targetLang, text, translatedText);
+          return translatedText;
+        }
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+  return null;
+}
+
+async function saveFirestoreCachedTranslation(
+  fromLang: string,
+  targetLang: NexusLanguageCode,
+  originalText: string,
+  translatedText: string,
+  model = 'gemini-3.5-flash-lite'
+): Promise<void> {
+  setLocalCachedTranslation(targetLang, originalText, translatedText);
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const normFrom = String(fromLang || 'auto').toLowerCase().trim() || 'auto';
+  const cacheId = makeTranslationCacheDocId(normFrom, targetLang, originalText);
+  const nowIso = new Date().toISOString();
+  try {
+    await setDoc(
+      doc(db, 'efado_translation_cache', cacheId),
+      {
+        originalText: originalText.slice(0, 3000),
+        normalizedText: normalizeTranslationText(originalText).slice(0, 3000),
+        fromLanguage: normFrom,
+        toLanguage: targetLang,
+        translatedText: translatedText.slice(0, 5000),
+        createdAtIso: nowIso,
+        lastUsedAtIso: nowIso,
+        createdAt: serverTimestamp(),
+        neverExpires: true,
+        provider: 'gemini',
+        model,
+        hitCount: 1,
+      },
+      { merge: true }
+    );
+  } catch {
+    // Non-blocking
+  }
+}
 
 const TX_LOCAL_CACHE_KEY = 'efado_nexus_tx_cache_v1';
 const TX_LOCAL_CACHE_MAX = 500;
@@ -1997,29 +2070,49 @@ export const efadoNexusApi = {
   },
 
   extra: {
-    async translateText(
+    async translateTextDetailed(
       text: string,
       targetLanguage: NexusLanguageCode,
-      options?: { sourceLanguage?: NexusLanguageCode; forceRetry?: boolean }
-    ): Promise<string> {
+      options?: { sourceLanguage?: NexusLanguageCode; forceRetry?: boolean; userId?: string }
+    ): Promise<{
+      translatedText: string;
+      source: TranslationSource;
+      cached?: boolean;
+      skipped?: boolean;
+      usedToday?: number;
+      remainingToday?: number;
+    }> {
       const clean = String(text || '').trim();
-      if (!clean) return '';
-      // Skip API completely if same language (e.g. both English)
-      if (isLikelySameLanguageClient(clean, targetLanguage, options?.sourceLanguage)) {
-        return clean;
-      }
-      // Reuse persistent local cache (survives page reloads — 0 API calls!)
-      const localHit = getLocalCachedTranslation(targetLanguage, clean);
-      if (localHit) return localHit;
+      if (!clean) return { translatedText: '', source: 'same_language', skipped: true };
+      const fromLang = options?.sourceLanguage || 'auto';
 
-      // Offline fast-path: never fake translations locally
+      if (isLikelySameLanguageClient(clean, targetLanguage, options?.sourceLanguage)) {
+        return { translatedText: clean, source: 'same_language', skipped: true };
+      }
+
+      const dictHit = lookupEfadoLocalDictionary(clean, targetLanguage);
+      if (dictHit) {
+        return { translatedText: dictHit.translatedText, source: 'local_dictionary' };
+      }
+
+      const localHit = getLocalCachedTranslation(targetLanguage, clean);
+      if (localHit) {
+        return { translatedText: localHit, source: 'cache', cached: true };
+      }
+
+      const fsHit = await getFirestoreCachedTranslation(fromLang, targetLanguage, clean);
+      if (fsHit) {
+        return { translatedText: fsHit, source: 'cache', cached: true };
+      }
+
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         console.warn('GEMINI API FAILED - USING FALLBACK', { targetLanguage, reason: 'OFFLINE' });
-        throw new Error('Translation unavailable, sent as original');
+        throw new Error(TRANSLATION_UNAVAILABLE_MESSAGE);
       }
 
       try {
-        const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/translate'), {
+        const userId = options?.userId || auth.currentUser?.uid || undefined;
+        const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/translate'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2027,34 +2120,68 @@ export const efadoNexusApi = {
             targetLanguage,
             sourceLanguage: options?.sourceLanguage,
             forceRetry: Boolean(options?.forceRetry),
+            userId,
           }),
         });
         if (res.ok && json?.success && json?.translatedText) {
           const out = String(json.translatedText);
-          console.log('GEMINI API CALLED - SUCCESS', {
-            route: '/api/nexus/translate',
-            targetLanguage,
-            cached: Boolean(json.cached),
-            model: json.model || 'gemini-helium',
-          });
-          setLocalCachedTranslation(targetLanguage, clean, out);
-          return out;
+          const source: TranslationSource =
+            json.source === 'local_dictionary'
+              ? 'local_dictionary'
+              : json.source === 'same_language' || json.skipped
+                ? 'same_language'
+                : json.source === 'cache' || json.cached
+                  ? 'cache'
+                  : 'gemini';
+          if (source === 'gemini') {
+            console.log('GEMINI API CALLED - SUCCESS', {
+              route: '/api/translate',
+              targetLanguage,
+              model: json.model || 'gemini-3.5-flash-lite',
+            });
+            void saveFirestoreCachedTranslation(fromLang, targetLanguage, clean, out, json.model || 'gemini-3.5-flash-lite');
+          } else if (source === 'cache') {
+            setLocalCachedTranslation(targetLanguage, clean, out);
+          }
+          return {
+            translatedText: out,
+            source,
+            cached: source === 'cache',
+            skipped: source === 'same_language',
+            usedToday: json.usedToday,
+            remainingToday: json.remainingToday,
+          };
+        }
+        if (json?.limitReached || json?.reason === 'DAILY_FREE_LIMIT_REACHED') {
+          throw new Error(USER_DAILY_LIMIT_MESSAGE);
         }
         console.warn('GEMINI API FAILED - USING FALLBACK', {
-          route: '/api/nexus/translate',
+          route: '/api/translate',
           targetLanguage,
           status: res.status,
           reason: json?.reason || 'UPSTREAM_ERROR',
         });
-        throw new Error('Translation unavailable, sent as original');
+        throw new Error(TRANSLATION_UNAVAILABLE_MESSAGE);
       } catch (err: any) {
+        if (err?.message === USER_DAILY_LIMIT_MESSAGE) {
+          throw err;
+        }
         console.warn('GEMINI API FAILED - USING FALLBACK', {
-          route: '/api/nexus/translate',
+          route: '/api/translate',
           targetLanguage,
           reason: err?.message || 'NETWORK_ERROR',
         });
-        throw new Error('Translation unavailable, sent as original');
+        throw new Error(TRANSLATION_UNAVAILABLE_MESSAGE);
       }
+    },
+
+    async translateText(
+      text: string,
+      targetLanguage: NexusLanguageCode,
+      options?: { sourceLanguage?: NexusLanguageCode; forceRetry?: boolean; userId?: string }
+    ): Promise<string> {
+      const detailed = await efadoNexusApi.extra.translateTextDetailed(text, targetLanguage, options);
+      return detailed.translatedText;
     },
 
     async transcribeVoice(
@@ -2184,6 +2311,7 @@ export const efadoNexusApi = {
       rewriteMode?: 'grammar' | 'formal' | 'friendly' | 'pidgin';
       voice?: string;
       forceRetry?: boolean;
+      userId?: string;
       ownerId?: string;
       roomId?: string;
       messageId?: string;
@@ -2196,6 +2324,7 @@ export const efadoNexusApi = {
           deliveredAudioBase64?: string;
           deliveredMimeType?: string;
           targetLanguage?: string;
+          source?: TranslationSource;
           cached?: boolean;
           skipped?: boolean;
           fallback?: 'original';
@@ -2204,6 +2333,7 @@ export const efadoNexusApi = {
           success: false;
           reason: string;
           resting?: boolean;
+          limitReached?: boolean;
           queued?: boolean;
           queueId?: string;
           status?: string;
@@ -2213,6 +2343,9 @@ export const efadoNexusApi = {
           message: string;
         }
     > {
+      const fromLang = input.sourceLanguage || 'auto';
+      const userId = input.userId || input.ownerId || auth.currentUser?.uid || undefined;
+
       if (input.mode === 'translate' && input.targetLanguage) {
         if (isLikelySameLanguageClient(input.text, input.targetLanguage, input.sourceLanguage)) {
           return {
@@ -2220,7 +2353,18 @@ export const efadoNexusApi = {
             mode: 'translate',
             deliveredText: input.text.trim(),
             targetLanguage: input.targetLanguage,
+            source: 'same_language',
             skipped: true,
+          };
+        }
+        const dictHit = lookupEfadoLocalDictionary(input.text, input.targetLanguage);
+        if (dictHit) {
+          return {
+            success: true,
+            mode: 'translate',
+            deliveredText: dictHit.translatedText,
+            targetLanguage: input.targetLanguage,
+            source: 'local_dictionary',
           };
         }
         const localHit = getLocalCachedTranslation(input.targetLanguage, input.text);
@@ -2230,6 +2374,18 @@ export const efadoNexusApi = {
             mode: 'translate',
             deliveredText: localHit,
             targetLanguage: input.targetLanguage,
+            source: 'cache',
+            cached: true,
+          };
+        }
+        const fsHit = await getFirestoreCachedTranslation(fromLang, input.targetLanguage, input.text);
+        if (fsHit) {
+          return {
+            success: true,
+            mode: 'translate',
+            deliveredText: fsHit,
+            targetLanguage: input.targetLanguage,
+            source: 'cache',
             cached: true,
           };
         }
@@ -2240,8 +2396,8 @@ export const efadoNexusApi = {
             fallback: 'original',
             reason: 'OFFLINE',
             resting: true,
-            recipientPlaceholder: 'Translation unavailable, sent as original',
-            message: 'Translation unavailable, sent as original',
+            recipientPlaceholder: TRANSLATION_UNAVAILABLE_MESSAGE,
+            message: TRANSLATION_UNAVAILABLE_MESSAGE,
           };
         }
       }
@@ -2249,19 +2405,40 @@ export const efadoNexusApi = {
         const { res, json } = await fetchAiWithTimeout(getBackendUrl('/api/nexus/creator-vault/process'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...input, originalText: input.text }),
+          body: JSON.stringify({ ...input, userId, originalText: input.text }),
         });
         if (res.ok && json?.success) {
+          const source: TranslationSource | undefined =
+            json.source === 'local_dictionary'
+              ? 'local_dictionary'
+              : json.source === 'same_language' || json.skipped
+                ? 'same_language'
+                : json.source === 'cache' || json.cached
+                  ? 'cache'
+                  : input.mode === 'translate'
+                    ? 'gemini'
+                    : undefined;
           if (input.mode === 'translate' && input.targetLanguage && json.deliveredText) {
-            setLocalCachedTranslation(input.targetLanguage, input.text, String(json.deliveredText));
+            if (source === 'gemini') {
+              void saveFirestoreCachedTranslation(
+                fromLang,
+                input.targetLanguage,
+                input.text,
+                String(json.deliveredText),
+                json.model || 'gemini-3.5-flash-lite'
+              );
+            } else if (source === 'cache') {
+              setLocalCachedTranslation(input.targetLanguage, input.text, String(json.deliveredText));
+            }
           }
-          console.log('GEMINI API CALLED - SUCCESS', {
-            route: '/api/nexus/creator-vault/process',
-            mode: input.mode,
-            targetLanguage: input.targetLanguage,
-            cached: Boolean(json.cached),
-            model: json.model || 'gemini-helium',
-          });
+          if (source === 'gemini') {
+            console.log('GEMINI API CALLED - SUCCESS', {
+              route: '/api/nexus/creator-vault/process',
+              mode: input.mode,
+              targetLanguage: input.targetLanguage,
+              model: json.model || 'gemini-3.5-flash-lite',
+            });
+          }
           return {
             success: true,
             mode: input.mode,
@@ -2269,10 +2446,13 @@ export const efadoNexusApi = {
             deliveredAudioBase64: json.deliveredAudioBase64,
             deliveredMimeType: json.deliveredMimeType,
             targetLanguage: json.targetLanguage,
-            cached: Boolean(json.cached),
-            skipped: Boolean(json.skipped),
+            source,
+            cached: source === 'cache',
+            skipped: source === 'same_language',
           };
         }
+        const limitHit = Boolean(json?.limitReached || json?.reason === 'DAILY_FREE_LIMIT_REACHED');
+        const msg = limitHit ? USER_DAILY_LIMIT_MESSAGE : TRANSLATION_UNAVAILABLE_MESSAGE;
         console.warn('GEMINI API FAILED - USING FALLBACK', {
           route: '/api/nexus/creator-vault/process',
           mode: input.mode,
@@ -2283,10 +2463,11 @@ export const efadoNexusApi = {
         return {
           success: false,
           fallback: 'original',
+          limitReached: limitHit,
           reason: json?.reason || (res.status === 429 ? 'QUOTA_EXCEEDED' : res.status === 504 ? 'TIMEOUT' : 'upstream_error'),
           resting: Boolean(json?.resting || res.status === 429 || res.status === 504),
-          recipientPlaceholder: 'Translation unavailable, sent as original',
-          message: 'Translation unavailable, sent as original',
+          recipientPlaceholder: msg,
+          message: msg,
         };
       } catch (err: any) {
         console.warn('GEMINI API FAILED - USING FALLBACK', {
@@ -2300,8 +2481,8 @@ export const efadoNexusApi = {
           fallback: 'original',
           reason: 'network_or_timeout',
           resting: true,
-          recipientPlaceholder: 'Translation unavailable, sent as original',
-          message: 'Translation unavailable, sent as original',
+          recipientPlaceholder: TRANSLATION_UNAVAILABLE_MESSAGE,
+          message: TRANSLATION_UNAVAILABLE_MESSAGE,
         };
       }
     },
@@ -2355,8 +2536,9 @@ export const efadoNexusApi = {
       }
     },
 
-    async getAiQuotaStatus() {
-      const res = await fetch(getBackendUrl('/api/nexus/ai-quota-status'));
+    async getAiQuotaStatus(userId?: string) {
+      const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+      const res = await fetch(getBackendUrl(`/api/nexus/ai-quota-status${qs}`));
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json?.success) throw new Error('Quota status unavailable.');
       return json;

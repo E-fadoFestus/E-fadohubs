@@ -2849,6 +2849,44 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // EFADO Smart Translator permanent cache (never expires; save once, reuse forever)
+    match /efado_translation_cache/{cacheId} {
+      allow read: if true;
+      allow create: if cacheId.matches('^tx_[a-z_0-9]{4,100}$')
+        && request.resource.data.keys().hasAll([
+          'originalText',
+          'fromLanguage',
+          'toLanguage',
+          'translatedText',
+          'createdAtIso',
+          'neverExpires'
+        ])
+        && request.resource.data.originalText is string
+        && request.resource.data.originalText.size() <= 3100
+        && request.resource.data.translatedText is string
+        && request.resource.data.translatedText.size() <= 6000
+        && request.resource.data.neverExpires == true;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hitCount', 'lastUsedAtIso'])
+        || (
+          request.resource.data.originalText == resource.data.originalText
+          && request.resource.data.toLanguage == resource.data.toLanguage
+          && request.resource.data.neverExpires == true
+        );
+      allow delete: if isAdmin();
+    }
+
+    // EFADO Smart Translator per-user 10/day Gemini free call limit tracker
+    match /efado_user_ai_limits/{limitId} {
+      allow read: if true;
+      allow create, update: if limitId.matches('^uil_[a-zA-Z0-9_\\-]{4,120}$')
+        && request.resource.data.keys().hasAll(['userId', 'dateKey', 'usedToday', 'dailyLimit'])
+        && request.resource.data.usedToday is int
+        && request.resource.data.usedToday >= 0
+        && request.resource.data.usedToday <= 1000
+        && request.resource.data.dailyLimit == 10;
+      allow delete: if isAdmin();
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;
