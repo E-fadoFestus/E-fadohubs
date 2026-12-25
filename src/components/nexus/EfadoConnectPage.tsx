@@ -70,6 +70,8 @@ import {
 } from 'lucide-react';
 import { NexusVoiceRecorder, type RecordedVoiceNote } from './NexusVoiceRecorder';
 import { NexusVoicePlayer } from './NexusVoicePlayer';
+
+const LazyEfadoAiChatSheet = React.lazy(() => import('./EfadoAiChatSheet'));
 import {
   EFADO_AFRICAN_GEO_BG,
   NETWORK_BADGE_COLORS,
@@ -380,6 +382,7 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
   const [replyTo, setReplyTo] = useState<{ id: string; senderName: string; snippet: string } | null>(null);
   const [editingMsg, setEditingMsg] = useState<{ id: string; content: string; createdAtMs?: number } | null>(null);
   const [activeTab, setActiveTab] = useState<'CHATS' | 'COMMUNITIES' | 'STATUS' | 'CALLS'>('CHATS');
+  const [showEfadoAiSheet, setShowEfadoAiSheet] = useState(false);
 
   // EFADO CONNECT MODE A (NORMAL) vs MODE B (OFFLINE CONNECT MODE - LIMITLESS)
   const [connectMode, setConnectMode] = useState<'NORMAL' | 'OFFLINE'>(() => {
@@ -3353,6 +3356,39 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
 
               {/* Rich Chat List */}
               <div className="space-y-1.5 flex-1 overflow-y-auto pr-0.5">
+                {/* Door B: Pinned EFADO AI Assistant (NOT a real user — no Firestore users doc created) */}
+                <button
+                  type="button"
+                  onClick={() => setShowEfadoAiSheet(true)}
+                  className={`w-full text-left p-2.5 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer ${
+                    darkMode
+                      ? 'bg-[#312E81]/60 border-[#818CF8] hover:bg-[#312E81]/80'
+                      : 'bg-[#EEF2FF] border-[#4F46E5] hover:bg-[#E0E7FF] shadow-sm'
+                  }`}
+                >
+                  <div className="relative shrink-0">
+                    <div className="w-11 h-11 rounded-full bg-[#4F46E5] text-[#FDE047] flex items-center justify-center ring-2 ring-[#818CF8]">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <span className="absolute -top-0.5 -right-0.5 px-1.5 py-0.5 rounded-full bg-[#4F46E5] text-white text-[9px] font-extrabold leading-none border border-white">
+                      PIN
+                    </span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={`text-[14px] font-bold truncate ${darkMode ? 'text-white' : 'text-[#111111]'}`}>
+                        ✨ EFADO AI Assistant
+                      </p>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[#4F46E5] text-white shrink-0">
+                        AI
+                      </span>
+                    </div>
+                    <p className={`text-[12px] font-semibold truncate ${darkMode ? 'text-[#E0E7FF]' : 'text-[#312E81]'}`}>
+                      Ask me anything, write post, translate, learn...
+                    </p>
+                  </div>
+                </button>
+
                 {sortedRooms.map((room) => {
                   const selected = room.id === activeRoomId && hasSelectedChat;
                   const pref = chatPrefs[room.id] || {};
@@ -5305,6 +5341,18 @@ export const EfadoConnectPage: React.FC<EfadoConnectPageProps> = ({
         }}
         onFeedback={setFeedback}
       />
+
+      {/* Same shared lazy-loaded EFADO AI Assistant bottom-sheet */}
+      {showEfadoAiSheet && (
+        <React.Suspense fallback={null}>
+          <LazyEfadoAiChatSheet
+            open={showEfadoAiSheet}
+            userId={user.uid || 'guest-preview'}
+            userName={user.displayName}
+            onClose={() => setShowEfadoAiSheet(false)}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

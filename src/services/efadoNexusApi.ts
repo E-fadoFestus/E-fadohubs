@@ -47,6 +47,7 @@ import {
   makeTranslationCacheDocId,
   normalizeTranslationText,
 } from '../lib/efado-local-dictionary';
+import { reportEarnActionSilent } from './efadoGrowthApi';
 
 export const AI_RESTING_MESSAGE =
   'AI is resting, free limit reached. Your original is saved in Vault, will translate when quota returns. Tap to retry.';
@@ -612,6 +613,14 @@ export const efadoNexusApi = {
         if (input.marketplaceItem) docData.marketplaceItem = input.marketplaceItem;
 
         const ref = await addDoc(collection(db, 'social_posts'), docData);
+        void reportEarnActionSilent({
+          userId: active.uid,
+          action: 'POST',
+          text: String(docData.content || ''),
+          referenceId: ref.id,
+          displayName: meta.ownerName,
+          photoURL: active.photoURL || '',
+        });
         return { id: ref.id };
       } catch (err: any) {
         await logNexusError('feed.createPost', err, active.uid);
@@ -671,6 +680,15 @@ export const efadoNexusApi = {
         };
         await updateDoc(doc(db, 'social_posts', postId), {
           comments: arrayUnion(commentObj),
+        });
+        void reportEarnActionSilent({
+          userId: active.uid,
+          action: 'COMMENT',
+          text: clean,
+          targetId: postId,
+          referenceId: commentObj.id,
+          displayName: meta.ownerName,
+          photoURL: active.photoURL || '',
         });
         return commentObj;
       } catch (err) {
@@ -1083,6 +1101,20 @@ export const efadoNexusApi = {
           updatedAtIso: payload.createdAtIso,
           timestamp: serverTimestamp(),
         }, { merge: true }).catch(() => {});
+        if (input.roomId.startsWith('dm_')) {
+          const rest = input.roomId.slice(3);
+          const peerId = rest.split('_').find((part) => part && part !== active.uid);
+          if (peerId) {
+            void reportEarnActionSilent({
+              userId: active.uid,
+              action: 'CHAT',
+              targetId: peerId,
+              referenceId: ref.id,
+              displayName: meta.ownerName,
+              photoURL: active.photoURL || '',
+            });
+          }
+        }
         return ref.id;
       } catch (err) {
         await logNexusError('connect.sendMessage', err, active.uid);

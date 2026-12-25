@@ -2887,6 +2887,87 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // EFADO AI Assistant per-user chat history (last 50 messages)
+    match /efado_ai_chats/{userId}/messages/{messageId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAuthenticated()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll(['role', 'text', 'createdAtMs'])
+        && request.resource.data.role in ['user', 'assistant']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 8000
+        && request.resource.data.createdAtMs is number;
+      allow delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow update: if false;
+    }
+
+    // EFADO AI Assistant per-user 10/day Gemini free limit (separate from Translator)
+    match /efado_ai_assistant_limits/{limitId} {
+      allow read: if true;
+      allow create, update: if limitId.matches('^efai_[a-zA-Z0-9_\\-]{4,120}$')
+        && request.resource.data.keys().hasAll(['userId', 'dateKey', 'usedToday', 'dailyLimit'])
+        && request.resource.data.usedToday is int
+        && request.resource.data.usedToday >= 0
+        && request.resource.data.usedToday <= 1000
+        && request.resource.data.dailyLimit == 10;
+      allow delete: if isAdmin();
+    }
+
+    // EFADO Moments (24h auto-expiring photo/text moments)
+    match /nexus_moments/{momentId} {
+      allow read: if true;
+      allow create: if isAuthenticated()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasAll(['userId', 'createdAtMs', 'expiresAtMs'])
+        && request.resource.data.expiresAtMs is number;
+      allow update: if isAuthenticated()
+        && (isAdmin() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers']));
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    // EFADO Coins Wallet — READ owner/admin, WRITE server-side ONLY
+    match /efado_coins/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow write: if false;
+      match /history/{entryId} {
+        allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
+      }
+    }
+
+    // Daily Earn state, streaks, invites, and anti-fraud device bindings — server-side ONLY writes
+    match /efado_earn_daily/{docId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+    match /efado_earn_streaks/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow write: if false;
+    }
+    match /efado_earn_invites/{inviteId} {
+      allow read: if isAuthenticated() && (resource.data.inviterId == request.auth.uid || resource.data.newUserId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+    match /efado_earn_devices/{deviceHash} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Sponsored Tasks — Admin create/manage, user read live & submit own proof
+    match /sponsored_tasks/{taskId} {
+      allow read: if true;
+      allow write: if isAdmin();
+      match /submissions/{subUserId} {
+        allow read: if isAuthenticated() && (request.auth.uid == subUserId || isAdmin());
+        allow create: if isAuthenticated()
+          && request.auth.uid == subUserId
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.status == 'pending';
+        allow update, delete: if isAdmin();
+      }
+    }
+
     // Fallback safe catch-all
     match /{document=**} {
       allow read: if true;

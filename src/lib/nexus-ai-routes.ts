@@ -1831,4 +1831,316 @@ export function registerNexusAiRoutes(app: express.Express) {
       });
     }
   });
+
+  // ============================================================================
+  // EFADO AI ASSISTANT (ONE KEY ONLY: GEMINI_API_KEY_NEW · gemini-3.5-flash-lite)
+  // Separate 10/day limit from Smart Translator. Quick local dictionary hits cost 0.
+  // ============================================================================
+  const EFADO_AI_DAILY_LIMIT = 10;
+  const EFADO_AI_LIMIT_MSG =
+    'Free AI limit finished for today. Come back tomorrow. You can still chat, post, and use common phrase translation in Nexus Hub.';
+  const EFADO_AI_RESTING_MSG =
+    'EFADO AI is resting small, try again in few minutes. Your Nexus Hub chat and posts are still working.';
+  const EFADO_AI_SYSTEM_PROMPT =
+    'You are EFADO AI Assistant, friendly Nigerian assistant inside EFADO Nexus Hub in Bonny, Rivers State. Help users write posts, translate English/Pidgin/Yoruba/Igbo/Hausa, explain school topics simply, give small business ideas, and help use EFADO. Speak simple, warm, clear English, mix small Pidgin only if user uses Pidgin. Keep answers short unless user asks for long explanation. Never claim to be Meta AI, ChatGPT, or Gemini. If asked who you are, say: I am EFADO AI Assistant. Do not give medical diagnosis, do not help with fraud, exam malpractice, or illegal things. Encourage users to post and connect in Nexus Hub.';
+
+  const EFADO_AI_DAILY_LIMIT_MEM = new Map<string, number>();
+
+  function makeEfadoAiLimitDocId(userId: string, dateKey: string): string {
+    return `efai_${sanitizeUserId(userId)}_${dateKey}`;
+  }
+
+  async function getEfadoAiCallsToday(userId?: string): Promise<number> {
+    syncDailyStats();
+    const dateKey = dailyStats.dateKey;
+    const safeUid = sanitizeUserId(userId);
+    const docId = makeEfadoAiLimitDocId(safeUid, dateKey);
+    const memCount = EFADO_AI_DAILY_LIMIT_MEM.get(docId) || 0;
+    try {
+      const db = getServerDb();
+      const snap = await db.collection('efado_ai_assistant_limits').doc(docId).get();
+      if (snap?.exists) {
+        const dbCount = Number(snap.data()?.usedToday || 0);
+        const best = Math.max(memCount, dbCount);
+        EFADO_AI_DAILY_LIMIT_MEM.set(docId, best);
+        return best;
+      }
+    } catch {
+      // Non-blocking fallback to in-memory counter
+    }
+    return memCount;
+  }
+
+  async function incrementEfadoAiCallsToday(userId?: string): Promise<number> {
+    syncDailyStats();
+    const dateKey = dailyStats.dateKey;
+    const safeUid = sanitizeUserId(userId);
+    const docId = makeEfadoAiLimitDocId(safeUid, dateKey);
+    const nextCount = (EFADO_AI_DAILY_LIMIT_MEM.get(docId) || 0) + 1;
+    EFADO_AI_DAILY_LIMIT_MEM.set(docId, nextCount);
+    try {
+      const db = getServerDb();
+      const ref = db.collection('efado_ai_assistant_limits').doc(docId);
+      const snap = await ref.get().catch(() => null);
+      const dbCount = snap?.exists ? Number(snap.data()?.usedToday || 0) : 0;
+      const finalCount = Math.max(nextCount, dbCount + 1);
+      EFADO_AI_DAILY_LIMIT_MEM.set(docId, finalCount);
+      await ref.set(
+        {
+          userId: safeUid,
+          dateKey,
+          usedToday: finalCount,
+          dailyLimit: EFADO_AI_DAILY_LIMIT,
+          updatedAtIso: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      return finalCount;
+    } catch {
+      return nextCount;
+    }
+  }
+
+  function tryQuickLocalDictionaryTranslation(prompt: string): { reply: string; matchedPhrase: string; targetLanguage: string } | null {
+    const raw = String(prompt || '').trim();
+    if (!raw || raw.length > 120) return null;
+
+    const langMatch = raw.match(
+      /^(?:please\s+)?(?:translate|how\s+(?:do\s+you|to)\s+say)\s+["'“”]?(.+?)["'“”]?\s+(?:to|in|into)\s+(english|pidgin|naija(?:\s+pidgin)?|yoruba|yorùbá|igbo|hausa)\??$/i
+    );
+    if (!langMatch) return null;
+    const phrase = langMatch[1].trim();
+    const targetRaw = langMatch[2].toLowerCase().trim();
+    const targetLang: 'english' | 'pidgin' | 'yoruba' | 'igbo' | 'hausa' =
+      targetRaw.includes('pidgin') ? 'pidgin'
+      : targetRaw.startsWith('yor') ? 'yoruba'
+      : targetRaw === 'igbo' ? 'igbo'
+      : targetRaw === 'hausa' ? 'hausa'
+      : 'english';
+
+    const hit = lookupEfadoLocalDictionary(phrase, targetLang);
+    if (!hit) return null;
+    return {
+      reply: `In ${NEXUS_LANGUAGE_LABELS[targetLang]}, "${phrase}" is: **${hit.translatedText}**\n\n(Instant from EFADO Dictionary — 0 free questions used!)`,
+      matchedPhrase: hit.matchedPhrase,
+      targetLanguage: targetLang,
+    };
+  }
+
+  function isRetryableAiFailure(err: any): boolean {
+    const mapped = extractGeminiErrorMessage(err, EFADO_AI_RESTING_MSG);
+    if (mapped.status === 429 || mapped.status === 504 || (mapped.status === 503 && mapped.reason !== 'INVALID_KEY')) {
+      return true;
+    }
+    const raw = String(err?.message || err || '');
+    return /429|RESOURCE_EXHAUSTED|quota|timeout|ETIMEDOUT|ECONNRESET|ENOTFOUND|fetch failed|network/i.test(raw);
+  }
+
+  async function callEfadoAiOnce(
+    ai: GoogleGenAI,
+    prompt: string,
+    systemInstruction: string,
+    forceRetry = false
+  ): Promise<string> {
+    return enqueueFreeAiCall(async () => {
+      const interaction = await withTimeout(
+        ai.interactions.create(
+          {
+            model: FREE_FLASH_MODEL,
+            input: prompt,
+            system_instruction: systemInstruction,
+            generation_config: {
+              thinking_level: 'minimal',
+            },
+            store: false,
+          },
+          TEXT_INTERACTION_OPTS
+        ),
+        AI_TIMEOUT_MS
+      );
+      const out = String(interaction.output_text || '').trim();
+      if (out) return out;
+      throw new Error('Empty response returned from EFADO AI.');
+    }, forceRetry);
+  }
+
+  async function callEfadoAiWithSingleRetry(
+    ai: GoogleGenAI,
+    prompt: string,
+    systemInstruction: string
+  ): Promise<string> {
+    try {
+      return await callEfadoAiOnce(ai, prompt, systemInstruction, false);
+    } catch (firstErr: any) {
+      if (isRetryableAiFailure(firstErr)) {
+        await new Promise((r) => setTimeout(r, RETRY_429_DELAY_MS));
+        return await callEfadoAiOnce(ai, prompt, systemInstruction, true);
+      }
+      throw firstErr;
+    }
+  }
+
+  const handleEfadoAiStatus = async (req: express.Request, res: express.Response) => {
+    const userId = String(req.query?.userId || req.ip || 'anonymous');
+    const usedToday = await getEfadoAiCallsToday(userId);
+    const remainingToday = Math.max(0, EFADO_AI_DAILY_LIMIT - usedToday);
+    return res.json({
+      success: true,
+      configured: Boolean(getGeminiApiKey()),
+      model: FREE_FLASH_MODEL,
+      oneKeyOnly: true,
+      envKeyName: 'GEMINI_API_KEY_NEW',
+      dailyLimit: EFADO_AI_DAILY_LIMIT,
+      usedToday,
+      remainingToday,
+      limitReached: usedToday >= EFADO_AI_DAILY_LIMIT,
+    });
+  };
+  app.get('/api/efado-ai/status', handleEfadoAiStatus);
+  app.get('/api/efado-ai', handleEfadoAiStatus);
+
+  app.post('/api/efado-ai', async (req, res) => {
+    try {
+      const mode = String(req.body?.mode || 'chat').trim().toLowerCase() === 'help_me_write' ? 'help_me_write' : 'chat';
+      const userMessage = String(req.body?.message || req.body?.text || '').trim().slice(0, 2500);
+      const userId = sanitizeUserId(req.body?.userId || req.body?.ownerId || req.ip || 'anonymous');
+      const historyRaw = Array.isArray(req.body?.history) ? req.body.history : [];
+
+      if (!userMessage) {
+        return res.status(400).json({
+          success: false,
+          message: mode === 'help_me_write' ? 'Please type a rough post first.' : 'Please type a message for EFADO AI.',
+        });
+      }
+
+      // Quick local dictionary translation shortcut (0 Gemini calls, does NOT count toward 10/day limit)
+      if (mode === 'chat') {
+        const quickDict = tryQuickLocalDictionaryTranslation(userMessage);
+        if (quickDict) {
+          const usedNow = await getEfadoAiCallsToday(userId);
+          return res.json({
+            success: true,
+            mode,
+            reply: quickDict.reply,
+            source: 'local_dictionary',
+            countsTowardLimit: false,
+            geminiCalled: false,
+            matchedPhrase: quickDict.matchedPhrase,
+            dailyLimit: EFADO_AI_DAILY_LIMIT,
+            usedToday: usedNow,
+            remainingToday: Math.max(0, EFADO_AI_DAILY_LIMIT - usedNow),
+            limitReached: usedNow >= EFADO_AI_DAILY_LIMIT,
+          });
+        }
+      }
+
+      // Separate 10/day free limit check (protects the same single key)
+      const usedToday = await getEfadoAiCallsToday(userId);
+      if (usedToday >= EFADO_AI_DAILY_LIMIT) {
+        return res.status(429).json({
+          success: false,
+          limitReached: true,
+          resting: false,
+          geminiCalled: false,
+          dailyLimit: EFADO_AI_DAILY_LIMIT,
+          usedToday,
+          remainingToday: 0,
+          reply: EFADO_AI_LIMIT_MSG,
+          message: EFADO_AI_LIMIT_MSG,
+        });
+      }
+
+      // ONE KEY ONLY check (GEMINI_API_KEY_NEW)
+      const ai = getTextAi();
+      if (!ai) {
+        return res.status(503).json({
+          success: false,
+          resting: true,
+          geminiCalled: false,
+          dailyLimit: EFADO_AI_DAILY_LIMIT,
+          usedToday,
+          remainingToday: Math.max(0, EFADO_AI_DAILY_LIMIT - usedToday),
+          reply: EFADO_AI_RESTING_MSG,
+          message: EFADO_AI_RESTING_MSG,
+        });
+      }
+
+      // Build prompt + system instruction
+      const systemInstruction =
+        mode === 'help_me_write'
+          ? `${EFADO_AI_SYSTEM_PROMPT} Task: Rewrite the user's rough post into a clean, attractive, engaging EFADO Nexus Hub post. Keep natural Nigerian tone and keep the exact original meaning (prices, items, location like Bonny, contacts). Return ONLY the polished post text with no quotes, no intro, and no explanation.`
+          : EFADO_AI_SYSTEM_PROMPT;
+
+      let finalPrompt = userMessage;
+      if (mode === 'help_me_write') {
+        finalPrompt = `Rewrite this rough post cleanly for EFADO Nexus Hub:\n\n${userMessage}`;
+      } else if (historyRaw.length > 0) {
+        const recent = historyRaw
+          .slice(-6)
+          .map((m: any) => {
+            const role = m?.role === 'assistant' ? 'EFADO AI Assistant' : 'User';
+            const txt = String(m?.text || '').trim().slice(0, 500);
+            return txt ? `${role}: ${txt}` : '';
+          })
+          .filter(Boolean)
+          .join('\n');
+        if (recent) {
+          finalPrompt = `Recent conversation:\n${recent}\n\nUser: ${userMessage}`;
+        }
+      }
+
+      // Count this request toward the separate 10/day EFADO AI limit
+      const newUsedToday = await incrementEfadoAiCallsToday(userId);
+      const remainingToday = Math.max(0, EFADO_AI_DAILY_LIMIT - newUsedToday);
+
+      try {
+        const rawReply = await callEfadoAiWithSingleRetry(ai, finalPrompt, systemInstruction);
+        const reply =
+          mode === 'help_me_write'
+            ? rawReply.replace(/^["'“”]+|["'“”]+$/g, '').trim()
+            : rawReply;
+
+        return res.json({
+          success: true,
+          mode,
+          reply,
+          source: 'gemini',
+          model: FREE_FLASH_MODEL,
+          countsTowardLimit: true,
+          geminiCalled: true,
+          dailyLimit: EFADO_AI_DAILY_LIMIT,
+          usedToday: newUsedToday,
+          remainingToday,
+          limitReached: newUsedToday >= EFADO_AI_DAILY_LIMIT,
+        });
+      } catch (aiErr: any) {
+        const mapped = extractGeminiErrorMessage(aiErr, EFADO_AI_RESTING_MSG);
+        console.warn('EFADO AI FAILED - USING RESTING FALLBACK', {
+          mode,
+          status: mapped.status,
+          reason: mapped.reason || 'UPSTREAM_ERROR',
+          model: FREE_FLASH_MODEL,
+        });
+        return res.status(mapped.status === 429 ? 429 : 503).json({
+          success: false,
+          resting: true,
+          limitReached: false,
+          geminiCalled: true,
+          reason: mapped.reason || 'RESTING',
+          dailyLimit: EFADO_AI_DAILY_LIMIT,
+          usedToday: newUsedToday,
+          remainingToday,
+          reply: EFADO_AI_RESTING_MSG,
+          message: EFADO_AI_RESTING_MSG,
+        });
+      }
+    } catch {
+      return res.status(503).json({
+        success: false,
+        resting: true,
+        reply: EFADO_AI_RESTING_MSG,
+        message: EFADO_AI_RESTING_MSG,
+      });
+    }
+  });
 }

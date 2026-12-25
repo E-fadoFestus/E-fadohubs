@@ -8,6 +8,7 @@ import { registerGistWorldRoutes } from '../src/lib/gist-world-routes.js';
 import { registerCeoPortalRoutes } from '../src/lib/ceo-portal-routes.js';
 import { registerCbtSyncRoutes } from '../src/lib/cbt-sync-routes.js';
 import { registerSeminarManagerRoutes } from '../src/lib/seminar-manager-routes.js';
+import { registerNexusGrowthRoutes } from '../src/lib/nexus-growth-routes.js';
 
 let cachedApp: express.Express | null = null;
 
@@ -55,6 +56,7 @@ function getEcosystemExpressApp(): express.Express {
   // 5) EFADO Seminar Manager (/api/seminar-manager/* and /api/jamb-admin/seminar/*)
   registerNexusEduConnectRoutes(app);
   registerNexusAiRoutes(app);
+  registerNexusGrowthRoutes(app);
   registerGistWorldRoutes(app);
   registerCeoPortalRoutes(app);
   registerCbtSyncRoutes(app);

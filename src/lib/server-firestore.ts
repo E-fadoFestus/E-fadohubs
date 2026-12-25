@@ -196,12 +196,7 @@ function wrapClientQuery(
         id: d.id,
         exists: true,
         data: () => d.data(),
-        ref: {
-          _path: `${collectionPath}/${d.id}`,
-          async delete() {
-            return await withClientTimeout(deleteDoc(d.ref), `delete(${collectionPath}/${d.id})`);
-          }
-        }
+        ref: createClientDocRef(`${collectionPath}/${d.id}`)
       }));
       return {
         empty: snap.empty,
@@ -229,6 +224,9 @@ function createClientDocRef(docPath: string) {
   return {
     _path: docPath,
     id: docPath.split('/').pop() || '',
+    collection(subPath: string) {
+      return wrapClientQuery(`${docPath}/${subPath}`);
+    },
     async get() {
       const clientDb = await getClientDb();
       const d = doc(clientDb, docPath);

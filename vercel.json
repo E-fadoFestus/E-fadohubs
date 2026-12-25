@@ -129,6 +129,14 @@
       "destination": "/api/ecosystem-router?__route=/api/translate"
     },
     {
+      "source": "/api/efado-ai",
+      "destination": "/api/ecosystem-router?__route=/api/efado-ai"
+    },
+    {
+      "source": "/api/efado-ai/:path*",
+      "destination": "/api/ecosystem-router?__route=/api/efado-ai/:path*"
+    },
+    {
       "source": "/api/nexus/:path*",
       "destination": "/api/ecosystem-router?__route=/api/nexus/:path*"
     },

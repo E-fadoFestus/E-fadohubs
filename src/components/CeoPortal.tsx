@@ -81,6 +81,9 @@ import { UserProfile, AdminStats, Announcement, WithdrawalRequest, Transaction, 
 import { Efado3DLogo } from './Efado3DLogo';
 import { StrategicReceipt } from './StrategicReceipt';
 import { PatronageTracker } from './PatronageTracker';
+const LazyNexusEarnAdminPanel = React.lazy(() =>
+  import('./admin/NexusEarnAdminPanel').then((m) => ({ default: m.NexusEarnAdminPanel }))
+);
 import ceoImage from '../assets/images/ceo_exact_attached_1779365508172.png';
 import { Landmark, ArrowRight, Eye, Sparkles, Lock, EyeOff, Copy, ExternalLink, Filter, Layers, Send, Check, BookOpen, Cpu, Radio, Video, PhoneCall, Package, GraduationCap, Award, Smartphone, Share2, Compass, Tv, Activity, RefreshCw, Play, Flame, Gift, Download } from 'lucide-react';
 import { jsPDF } from 'jspdf';
@@ -208,7 +211,7 @@ export const CeoPortal: React.FC<CeoPortalProps> = (props) => (
 
 const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user }) => {
   const { formatPrice, selectedCurrency } = useCurrency();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'analytics' | 'players' | 'transactions' | 'withdrawals' | 'hubs' | 'monetization' | 'announcements' | 'settings' | 'detective' | 'support' | 'help_inbox'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'analytics' | 'players' | 'transactions' | 'withdrawals' | 'hubs' | 'monetization' | 'announcements' | 'settings' | 'detective' | 'support' | 'help_inbox' | 'nexus_earn'>('dashboard');
   // Always land on CEO Login first whenever CEO Portal opens
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
   const [ceoSessionEmail, setCeoSessionEmail] = useState<string>(user?.email || '');
@@ -2136,6 +2139,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
               { id: 'withdrawals', icon: ArrowUpRight, label: 'Cash Out Approvals', badge: pendingPayoutsCount > 0 ? `${pendingPayoutsCount}` : null },
               { id: 'transactions', icon: CreditCard, label: 'Transactions', badge: pendingDepositsCount > 0 ? `${pendingDepositsCount}` : null },
               { id: 'hubs', icon: Zap, label: 'All Digital Hubs', badge: totalHubEventsCount > 0 ? `${totalHubEventsCount}` : null },
+              { id: 'nexus_earn', icon: Sparkles, label: 'Nexus Earn & Tasks' },
               { id: 'monetization', icon: Coins, label: 'Treasury & Paystack' },
               { id: 'players', icon: Users, label: 'Users & Wallets', badge: users.length > 0 ? `${users.length}` : null },
               { id: 'analytics', icon: BarChart3, label: 'Analytics' },
@@ -5406,6 +5410,26 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                 />
 
 
+              </motion.div>
+            )}
+
+            {activeTab === 'nexus_earn' && (
+              <motion.div
+                key="nexus_earn"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
+                className="text-left"
+              >
+                <React.Suspense
+                  fallback={
+                    <div className="bg-white rounded-3xl p-8 text-center text-sm font-bold text-slate-500">
+                      Loading Nexus Earn &amp; Sponsored Tasks...
+                    </div>
+                  }
+                >
+                  <LazyNexusEarnAdminPanel />
+                </React.Suspense>
               </motion.div>
             )}
 

@@ -24,6 +24,7 @@ import {
   Play,
   Plus,
   Radio,
+  Rocket,
   Search,
   Send,
   Share2,
@@ -64,6 +65,14 @@ import {
   compressNexusImage,
   formatRelativeTime,
 } from './nexusTypes';
+import { EfadoAiFloatingButton } from './EfadoAiFloatingButton';
+import { EfadoAiHelpMeWrite } from './EfadoAiHelpMeWrite';
+
+const LazyEfadoAiChatSheet = React.lazy(() => import('./EfadoAiChatSheet'));
+const LazyEfadoMomentsRow = React.lazy(() =>
+  import('./EfadoMomentsRow').then((m) => ({ default: m.EfadoMomentsRow }))
+);
+import { boostPost } from '../../services/efadoGrowthApi';
 
 import gistGlobalFeedIcon from '../../assets/images/gist_global_feed_icon_1797420919703.jpg';
 import gistGroupsChannelsIcon from '../../assets/images/gist_groups_channels_icon_1797420919892.jpg';
@@ -79,6 +88,7 @@ export interface EfadoGistWorldPageProps {
   onNavigate?: (hub: any, subview?: any, extraProps?: any) => void;
   onOpenProfile?: () => void;
   initialTab?: string;
+  onReplyMomentInConnect?: (friendUserId: string, friendName: string, snippet: string) => void;
 }
 
 type GistSubPage =
@@ -307,7 +317,25 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
   onNavigate,
   onOpenProfile,
   initialTab,
+  onReplyMomentInConnect,
 }) => {
+  const [boostTargetPost, setBoostTargetPost] = useState<any | null>(null);
+  const [boostBusy, setBoostBusy] = useState(false);
+
+  const handleBoostPost = async (payWith: 'coins' | 'naira') => {
+    if (!boostTargetPost?.id || !user?.uid) return;
+    setBoostBusy(true);
+    try {
+      await boostPost({ postId: boostTargetPost.id, userId: user.uid, payWith });
+      setActionMsg(`🚀 Post boosted for 24 hours (${payWith === 'coins' ? '500 Coins' : '₦500 Naira Wallet'})!`);
+      setBoostTargetPost(null);
+    } catch (err: any) {
+      setActionMsg(err?.message || 'Could not boost post.');
+    } finally {
+      setBoostBusy(false);
+    }
+  };
+
   const [subPage, setSubPage] = useState<GistSubPage>(() => {
     if (initialTab === 'GROUPS') return 'GROUPS';
     if (initialTab === 'FEED') return 'FEED';
@@ -374,6 +402,7 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
   const [composerError, setComposerError] = useState<string | null>(null);
   const [composerStatus, setComposerStatus] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [showEfadoAiSheet, setShowEfadoAiSheet] = useState(false);
 
   // Quick Poll Creator on POLLS_TRENDS page
   const [quickPollQ, setQuickPollQ] = useState('');
@@ -632,6 +661,11 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
         String(p.category || '').toLowerCase().includes(q) ||
         String(p.location || '').toLowerCase().includes(q)
       );
+    }).sort((a, b) => {
+      const nowMs = Date.now();
+      const aBoosted = Boolean(a.boosted && Number(a.boostExpiresAtMs || 0) > nowMs) ? 1 : 0;
+      const bBoosted = Boolean(b.boosted && Number(b.boostExpiresAtMs || 0) > nowMs) ? 1 : 0;
+      return bBoosted - aBoosted;
     });
   }, [combinedPosts, searchQuery, subPage, selectedContinent, feedViewFilter, user.uid, blockedSet]);
 
@@ -1051,6 +1085,12 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
               <h3 className={`text-sm sm:text-base flex items-center gap-1.5 ${NEXUS_HEADING_CLASS}`}>
                 <span>{post.authorName || post.ownerName || 'EFADO Member'}</span>
                 <BadgeCheck className="w-4 h-4 text-[#2563EB] shrink-0" />
+                {Boolean(post.boosted && Number(post.boostExpiresAtMs || 0) > Date.now()) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black uppercase">
+                    <Rocket className="w-3 h-3" />
+                    Boosted
+                  </span>
+                )}
                 {post.feeling && (
                   <span className="text-xs font-semibold text-[#6D28D9]">is feeling {post.feeling}</span>
                 )}
@@ -1064,7 +1104,19 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            {(post.authorId === user.uid || post.ownerId === user.uid || post.userId === user.uid) &&
+              !Boolean(post.boosted && Number(post.boostExpiresAtMs || 0) > Date.now()) && (
+                <button
+                  type="button"
+                  onClick={() => setBoostTargetPost(post)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-black transition cursor-pointer"
+                >
+                  <Rocket className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Boost - ₦500 / 24h</span>
+                  <span className="sm:hidden">Boost</span>
+                </button>
+              )}
             <select
               aria-label="Translate post"
               defaultValue=""
@@ -1849,6 +1901,11 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
               placeholder={`Share your voice with the world, ${user.displayName || 'friend'}...`}
               className="w-full p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm sm:text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#6D28D9]"
             />
+            <EfadoAiHelpMeWrite
+              userId={user.uid || 'guest-preview'}
+              draftText={postText}
+              onUseSuggestion={(polished) => setPostText(polished)}
+            />
 
             {postImage && (
               <div className="relative inline-block">
@@ -2036,6 +2093,24 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       {/* ==================================================================== */}
       {subPage === 'FEED' && (
         <main className="max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
+          <React.Suspense fallback={null}>
+            <LazyEfadoMomentsRow
+              user={user}
+              onReplyInConnect={(friendUserId, friendName, snippet) => {
+                if (onReplyMomentInConnect) {
+                  onReplyMomentInConnect(friendUserId, friendName, snippet);
+                } else {
+                  setChatSellerTarget({
+                    sellerId: friendUserId,
+                    sellerName: friendName,
+                    itemTitle: `Moment: ${snippet.slice(0, 60) || 'Photo Moment'}`,
+                  });
+                  setSellerMsgText(snippet ? `Replying to your Moment: "${snippet.slice(0, 80)}"` : 'Hey! Saw your Moment');
+                }
+              }}
+            />
+          </React.Suspense>
+
           {/* Quick Filter Strip */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {(
@@ -3332,6 +3407,22 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
         </main>
       )}
 
+      {/* Door A: Floating Ask EFADO AI button (Feed, Groups, Profile — hidden in Compose so Publish stays unobstructed) */}
+      {subPage !== 'COMPOSE' && (
+        <EfadoAiFloatingButton onClick={() => setShowEfadoAiSheet(true)} />
+      )}
+
+      {showEfadoAiSheet && (
+        <React.Suspense fallback={null}>
+          <LazyEfadoAiChatSheet
+            open={showEfadoAiSheet}
+            userId={user.uid || 'guest-preview'}
+            userName={user.displayName}
+            onClose={() => setShowEfadoAiSheet(false)}
+          />
+        </React.Suspense>
+      )}
+
       {/* ==================================================================== */}
       {/* FIXED BOTTOM NAVIGATION BAR (Matches Screenshot)                     */}
       {/* ==================================================================== */}
@@ -3549,6 +3640,54 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
             >
               Send Message to Seller
             </button>
+          </div>
+        </div>
+      )}
+
+      {boostTargetPost && (
+        <div
+          className="fixed inset-0 z-[170] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !boostBusy && setBoostTargetPost(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                <Rocket className="w-5 h-5 text-amber-500" />
+                <span>Boost this post</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBoostTargetPost(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Pin your post near the top of the Nexus Hub Feed with a <b>Boosted</b> label for 24 hours.
+              Normal posting stays free forever.
+            </p>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={boostBusy}
+                onClick={() => handleBoostPost('coins')}
+                className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition disabled:opacity-60"
+              >
+                {boostBusy ? 'Boosting...' : 'Pay with 500 Available Coins'}
+              </button>
+              <button
+                type="button"
+                disabled={boostBusy}
+                onClick={() => handleBoostPost('naira')}
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition disabled:opacity-60"
+              >
+                {boostBusy ? 'Boosting...' : 'Pay ₦500 from Naira Wallet'}
+              </button>
+            </div>
           </div>
         </div>
       )}

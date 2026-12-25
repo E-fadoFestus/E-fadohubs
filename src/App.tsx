@@ -87,6 +87,10 @@ import { UserWallet } from './components/UserWallet';
 import { EfadoMining } from './components/EfadoMining';
 import { EfadoAdvertisingHub } from './components/EfadoAdvertisingHub';
 import { PublicAdvertPage } from './components/PublicAdvertPage';
+import { registerPendingInvite } from './services/efadoGrowthApi';
+const LazyEfadoInviteLanding = React.lazy(() =>
+  import('./components/nexus/EfadoInviteLanding').then((m) => ({ default: m.EfadoInviteLanding }))
+);
 import { EfadoCosmicWelcome } from './components/EfadoCosmicWelcome';
 import { CompleteProfileModal } from './components/CompleteProfileModal';
 import {
@@ -1414,6 +1418,11 @@ function AppContent() {
         setUser(resolved.profile);
         localStorage.setItem('efado_cached_user', JSON.stringify(resolved.profile));
         setLoading(false);
+        void registerPendingInvite({
+          newUserId: resolved.profile.uid,
+          newUserName: resolved.profile.displayName || resolved.profile.email?.split('@')[0] || 'New Friend',
+          hasProfilePhoto: Boolean(resolved.profile.photoURL),
+        });
 
         const storedPending = (() => {
           try {
@@ -3083,6 +3092,34 @@ function AppContent() {
           }
         }}
       />
+    );
+  }
+
+  // Public Rapid Connect Invite Route: https://www.e-fado.com/invite/:username
+  const publicInviteUsername = location.pathname.toLowerCase().startsWith('/invite/')
+    ? location.pathname.slice('/invite/'.length).split('/')[0].split('?')[0].trim()
+    : null;
+  if (publicInviteUsername) {
+    return (
+      <React.Suspense fallback={<div className="min-h-screen bg-blue-950" />}>
+        <LazyEfadoInviteLanding
+          inviterUsername={decodeURIComponent(publicInviteUsername)}
+          isSignedIn={Boolean(user && user.uid && user.uid !== 'guest-preview')}
+          onJoinNow={() => {
+            if (user && user.uid && user.uid !== 'guest-preview') {
+              void registerPendingInvite({
+                newUserId: user.uid,
+                newUserName: user.displayName || user.email?.split('@')[0] || 'New Friend',
+                hasProfilePhoto: Boolean(user.photoURL),
+              });
+              navigate('/hub/nexus-hub');
+            } else {
+              navigate('/');
+            }
+          }}
+          onGoHome={handleNavigateHome}
+        />
+      </React.Suspense>
     );
   }
 

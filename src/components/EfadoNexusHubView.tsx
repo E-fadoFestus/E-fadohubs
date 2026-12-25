@@ -7,6 +7,7 @@ import {
   Brain,
   Calendar,
   CheckCircle2,
+  Coins,
   Film,
   Heart,
   Home,
@@ -17,6 +18,7 @@ import {
   MessageSquare,
   Plus,
   Radio,
+  Rocket,
   Search,
   Send,
   Share2,
@@ -62,7 +64,44 @@ import { EfadoVibesPage } from './nexus/EfadoVibesPage';
 import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
+import { EfadoAiFloatingButton } from './nexus/EfadoAiFloatingButton';
+import { EfadoAiHelpMeWrite } from './nexus/EfadoAiHelpMeWrite';
 import { HubPwaInstallButton } from './HubPwaInstallButton';
+
+const LazyEfadoAiChatSheet = React.lazy(() => import('./nexus/EfadoAiChatSheet'));
+const LazyEfadoMomentsRow = React.lazy(() =>
+  import('./nexus/EfadoMomentsRow').then((m) => ({ default: m.EfadoMomentsRow }))
+);
+const LazyEfadoEarnCard = React.lazy(() =>
+  import('./nexus/EfadoEarnCard').then((m) => ({ default: m.EfadoEarnCard }))
+);
+const LazyEfadoCoinsModal = React.lazy(() =>
+  import('./nexus/EfadoCoinsModal').then((m) => ({ default: m.EfadoCoinsModal }))
+);
+import {
+  type EfadoGrowthDashboard,
+  boostPost,
+  fetchGrowthDashboard,
+  registerPendingInvite,
+} from '../services/efadoGrowthApi';
+
+class SilentEarnErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch() {}
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
 import { applyHubManifestMeta, detectActiveHubPwaId } from '../utils/hubPwaInstall';
 import gistWorldLogoImg from '../assets/images/efado_gist_world_logo_1797411089903.jpg';
 import connectLogoImg from '../assets/images/efado_connect_logo_1797411090384.jpg';
@@ -158,6 +197,18 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   const [showStoryModal, setShowStoryModal] = useState(false);
   const [storyCaption, setStoryCaption] = useState('');
   const [storyPhoto, setStoryPhoto] = useState('');
+  const [showEfadoAiSheet, setShowEfadoAiSheet] = useState(false);
+
+  // EFADO Growth Engine state (lazy & non-blocking — never breaks Feed)
+  const [growthDashboard, setGrowthDashboard] = useState<EfadoGrowthDashboard | null>(null);
+  const [showCoinsModal, setShowCoinsModal] = useState(false);
+  const [boostTargetPost, setBoostTargetPost] = useState<any | null>(null);
+  const [boostBusy, setBoostBusy] = useState(false);
+  const [momentReplyTarget, setMomentReplyTarget] = useState<{
+    roomId: string;
+    roomName: string;
+    message: string;
+  } | null>(null);
 
   // Single Profile Phone Sync + Auto-Connect Groups + Pagination + Translate + Search All
   const [liveUserDoc, setLiveUserDoc] = useState<any>(null);
@@ -180,6 +231,58 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   const [loadingMorePosts, setLoadingMorePosts] = useState(false);
 
   // Switch active PWA manifest to Nexus Hub while inside Nexus Hub
+  const refreshGrowthDashboard = React.useCallback(async () => {
+    if (!user?.uid || user.uid === 'guest-preview') return;
+    try {
+      const data = await fetchGrowthDashboard({
+        uid: user.uid,
+        displayName: user.displayName,
+        photoURL: user.photoURL,
+      });
+      setGrowthDashboard(data);
+    } catch {
+      // Silently hide Earn Card if unavailable — Nexus Feed keeps working fast
+    }
+  }, [user?.uid, user?.displayName, user?.photoURL]);
+
+  useEffect(() => {
+    if (!user?.uid || user.uid === 'guest-preview') return;
+    void registerPendingInvite({
+      newUserId: user.uid,
+      newUserName: user.displayName,
+      hasProfilePhoto: Boolean(user.photoURL),
+    });
+    const timer = window.setTimeout(() => {
+      void refreshGrowthDashboard();
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [user?.uid, refreshGrowthDashboard]);
+
+  const handleReplyMomentInConnect = (friendUserId: string, friendName: string, snippet: string) => {
+    const pair = [user.uid, friendUserId].sort().join('_');
+    setMomentReplyTarget({
+      roomId: `dm_${pair}`,
+      roomName: friendName,
+      message: snippet ? `Replying to your Moment: "${snippet.slice(0, 80)}"` : 'Hey! Saw your Moment',
+    });
+    openDedicatedSubpage('connect');
+  };
+
+  const handleBoostPost = async (payWith: 'coins' | 'naira') => {
+    if (!boostTargetPost?.id || !user?.uid) return;
+    setBoostBusy(true);
+    try {
+      await boostPost({ postId: boostTargetPost.id, userId: user.uid, payWith });
+      setFeedActionMsg(`🚀 Post boosted for 24 hours (${payWith === 'coins' ? '500 Coins' : '₦500 Naira Wallet'})!`);
+      setBoostTargetPost(null);
+      void refreshGrowthDashboard();
+    } catch (err: any) {
+      setFeedActionMsg(err?.message || 'Could not boost post.');
+    } finally {
+      setBoostBusy(false);
+    }
+  };
+
   useEffect(() => {
     applyHubManifestMeta('nexus-hub');
     return () => {
@@ -379,6 +482,12 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           String(p.category || '').toLowerCase().includes(q)
       );
     }
+    const nowMs = Date.now();
+    list.sort((a, b) => {
+      const aBoosted = Boolean(a.boosted && Number(a.boostExpiresAtMs || 0) > nowMs) ? 1 : 0;
+      const bBoosted = Boolean(b.boosted && Number(b.boostExpiresAtMs || 0) > nowMs) ? 1 : 0;
+      return bBoosted - aBoosted;
+    });
     return list;
   }, [allPosts, feedTab, user.following, searchQuery]);
 
@@ -474,6 +583,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           onHome={onClose}
           onNavigate={onNavigate}
           onOpenProfile={onOpenProfile}
+          onReplyMomentInConnect={handleReplyMomentInConnect}
         />
       );
     }
@@ -482,11 +592,14 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
         <NexusErrorBoundary>
           <EfadoConnectPage
             user={user}
-            onBack={backToSuperHub}
+            onBack={() => {
+              setMomentReplyTarget(null);
+              backToSuperHub();
+            }}
             bargainContext={bargainContext}
-            initialRoomId={initialRoomId}
-            initialRoomName={initialRoomName}
-            initialMessage={initialMessage}
+            initialRoomId={momentReplyTarget?.roomId || initialRoomId}
+            initialRoomName={momentReplyTarget?.roomName || initialRoomName}
+            initialMessage={momentReplyTarget?.message || initialMessage}
           />
         </NexusErrorBoundary>
       );
@@ -547,8 +660,24 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           </button>
         </div>
 
-        {/* Right: Install Nexus Hub, Search, Notifications, Profile */}
+        {/* Right: Coins Balance, Install Nexus Hub, Search, Notifications, Profile */}
         <div className="flex items-center gap-2">
+          {user?.uid && user.uid !== 'guest-preview' && (
+            <button
+              type="button"
+              onClick={() => setShowCoinsModal(true)}
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow cursor-pointer whitespace-nowrap"
+              title="Open EFADO Coins Wallet"
+            >
+              <Coins className="w-4 h-4 shrink-0" />
+              <span className="tabular-nums">
+                {Number(growthDashboard?.coins?.availableCoins || 0).toLocaleString()}
+              </span>
+              <span className="hidden md:inline">
+                Coins = ₦{Number(growthDashboard?.coins?.availableCoins || 0).toLocaleString()}
+              </span>
+            </button>
+          )}
           <HubPwaInstallButton hubId="nexus-hub" compact />
           <button
             onClick={() => setShowSearchBar((s) => !s)}
@@ -1434,6 +1563,30 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
             ))}
           </div>
 
+          {/* EFADO Moments (24h, viewers, reply to Connect) + Daily Earn Card (lazy & resilient) */}
+          <SilentEarnErrorBoundary>
+            <React.Suspense fallback={null}>
+              <LazyEfadoMomentsRow
+                user={user}
+                onReplyInConnect={handleReplyMomentInConnect}
+                onMomentPosted={() => void refreshGrowthDashboard()}
+              />
+            </React.Suspense>
+          </SilentEarnErrorBoundary>
+
+          {growthDashboard && (
+            <SilentEarnErrorBoundary>
+              <React.Suspense fallback={null}>
+                <LazyEfadoEarnCard
+                  user={user}
+                  dashboard={growthDashboard}
+                  onRefresh={() => void refreshGrowthDashboard()}
+                  onOpenCoinsWallet={() => setShowCoinsModal(true)}
+                />
+              </React.Suspense>
+            </SilentEarnErrorBoundary>
+          )}
+
           {/* Stories Row */}
           <div className="p-4 rounded-3xl bg-purple-50 border border-purple-200 space-y-3">
             <div className="flex items-center justify-between">
@@ -1490,6 +1643,11 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
               onChange={(e) => setComposerText(e.target.value)}
               placeholder={`What is happening today, ${user.displayName?.split(' ')[0] || 'friend'}?`}
               className="w-full p-3.5 rounded-2xl bg-white border border-sky-200 text-sm sm:text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+            />
+            <EfadoAiHelpMeWrite
+              userId={user.uid || 'guest-preview'}
+              draftText={composerText}
+              onUseSuggestion={(polished) => setComposerText(polished)}
             />
 
             {composerMedia.length > 0 && (
@@ -1695,16 +1853,38 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
 
                 return (
                   <article key={post.id} className="p-5 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-800 font-bold flex items-center justify-center shrink-0">
-                        {String(post.authorName || post.ownerName || 'E').charAt(0).toUpperCase()}
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-800 font-bold flex items-center justify-center shrink-0">
+                          {String(post.authorName || post.ownerName || 'E').charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="text-sm sm:text-base font-bold text-slate-900">
+                              {post.authorName || post.ownerName || 'EFADO Member'}
+                            </h4>
+                            {Boolean(post.boosted && Number(post.boostExpiresAtMs || 0) > Date.now()) && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black uppercase">
+                                <Rocket className="w-3 h-3" />
+                                Boosted
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500">{formatRelativeTime(post.createdAt)}</p>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="text-sm sm:text-base font-bold text-slate-900">
-                          {post.authorName || post.ownerName || 'EFADO Member'}
-                        </h4>
-                        <p className="text-xs text-slate-500">{formatRelativeTime(post.createdAt)}</p>
-                      </div>
+                      {(post.authorId === user.uid || post.ownerId === user.uid || post.userId === user.uid) &&
+                        !Boolean(post.boosted && Number(post.boostExpiresAtMs || 0) > Date.now()) && (
+                          <button
+                            type="button"
+                            onClick={() => setBoostTargetPost(post)}
+                            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-black transition cursor-pointer"
+                          >
+                            <Rocket className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">🚀 Boost this post - ₦500 / 24 hours</span>
+                            <span className="sm:hidden">Boost ₦500</span>
+                          </button>
+                        )}
                     </div>
 
                     <p className="text-sm sm:text-base text-slate-800 whitespace-pre-wrap leading-relaxed">
@@ -2320,6 +2500,93 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
             >
               Got It, Close Guide
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Door A: Floating Ask EFADO AI button (Nexus Hub only — never outside Nexus Hub) */}
+      <EfadoAiFloatingButton onClick={() => setShowEfadoAiSheet(true)} />
+
+      {showEfadoAiSheet && (
+        <React.Suspense fallback={null}>
+          <LazyEfadoAiChatSheet
+            open={showEfadoAiSheet}
+            userId={user.uid || 'guest-preview'}
+            userName={user.displayName}
+            onClose={() => setShowEfadoAiSheet(false)}
+          />
+        </React.Suspense>
+      )}
+
+      {showCoinsModal && (
+        <React.Suspense fallback={null}>
+          <LazyEfadoCoinsModal
+            open={showCoinsModal}
+            onClose={() => setShowCoinsModal(false)}
+            user={user}
+            coins={growthDashboard?.coins || null}
+            history={growthDashboard?.history || []}
+            inviteStats={
+              growthDashboard?.inviteStats || {
+                totalInvites: 0,
+                pendingInvites: 0,
+                completedInvites: 0,
+              }
+            }
+          />
+        </React.Suspense>
+      )}
+
+      {boostTargetPost && (
+        <div
+          className="fixed inset-0 z-[170] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !boostBusy && setBoostTargetPost(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                <Rocket className="w-5 h-5 text-amber-500" />
+                <span>Boost this post</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBoostTargetPost(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Pin your post near the top of the Nexus Hub Feed with a <b>Boosted</b> label for 24 hours.
+              Normal posting stays free forever.
+            </p>
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950 font-bold">
+              Cost: ₦500 OR 500 Available Coins · 24 hours
+              <div className="font-normal mt-0.5">
+                Your Available Coins: {Number(growthDashboard?.coins?.availableCoins || 0).toLocaleString()}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={boostBusy}
+                onClick={() => handleBoostPost('coins')}
+                className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition disabled:opacity-60"
+              >
+                {boostBusy ? 'Boosting...' : 'Pay with 500 Available Coins'}
+              </button>
+              <button
+                type="button"
+                disabled={boostBusy}
+                onClick={() => handleBoostPost('naira')}
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition disabled:opacity-60"
+              >
+                {boostBusy ? 'Boosting...' : 'Pay ₦500 from Naira Wallet'}
+              </button>
+            </div>
           </div>
         </div>
       )}
