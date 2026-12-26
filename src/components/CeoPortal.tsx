@@ -10,6 +10,7 @@ import { CeoLoginPanel } from './CeoLoginPanel';
 import { HubGuideNote } from './HubGuideNote';
 import { DiagnosticModal } from './DiagnosticModal';
 import { CeoDsjStatsCard } from './CeoDsjStatsCard';
+import { EfadoMasterAdminCard } from './admin/EfadoMasterAdminCard';
 import { 
   ShieldCheck, 
   Users, 
@@ -3533,6 +3534,7 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                 </div>
 
                 <CeoDsjStatsCard />
+                <EfadoMasterAdminCard />
               </div>
             )}
 

@@ -57,6 +57,7 @@ import { registerGistWorldRoutes } from './src/lib/gist-world-routes';
 import { registerNexusEduConnectRoutes } from './src/lib/nexus-edu-connect-routes';
 import { registerNexusAiRoutes } from './src/lib/nexus-ai-routes';
 import { registerNexusGrowthRoutes } from './src/lib/nexus-growth-routes';
+import { registerEfadoMasterRoutes } from './src/lib/efado-master-routes';
 import { registerCeoPortalRoutes } from './src/lib/ceo-portal-routes';
 import { registerCbtSyncRoutes, startCbtDailyAutoSyncScheduler } from './src/lib/cbt-sync-routes';
 import { registerSeminarManagerRoutes } from './src/lib/seminar-manager-routes';
@@ -585,6 +586,7 @@ registerGistWorldRoutes(app);
 registerNexusEduConnectRoutes(app);
 registerNexusAiRoutes(app);
 registerNexusGrowthRoutes(app);
+registerEfadoMasterRoutes(app);
 
 // ============================================================================
 // EFADO EXECUTIVE CEO PORTAL AUTH & OPERATIONS API

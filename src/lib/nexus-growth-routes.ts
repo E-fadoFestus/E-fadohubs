@@ -308,10 +308,18 @@ async function getCoinsAccountAndUnlock(userId: string, meta?: { displayName?: s
   };
 }
 
-async function creditCoinsServerSide(params: {
+export async function creditCoinsServerSide(params: {
   userId: string;
   amount: number;
-  category: 'daily_post' | 'daily_comments' | 'daily_moment' | 'daily_chats' | 'invite_inviter' | 'invite_new_user' | 'sponsored_task';
+  category:
+    | 'daily_post'
+    | 'daily_comments'
+    | 'daily_moment'
+    | 'daily_chats'
+    | 'invite_inviter'
+    | 'invite_new_user'
+    | 'sponsored_task'
+    | 'intention_step';
   label: string;
   pending: boolean;
   unlockDelayMs?: number;
@@ -330,6 +338,14 @@ async function creditCoinsServerSide(params: {
   }
 
   const db = getSafeDb();
+  if (params.historyId) {
+    const existingRef = db.collection('efado_coins').doc(safeUid).collection('history').doc(params.historyId);
+    const existingSnap = await existingRef.get().catch(() => null);
+    if (existingSnap?.exists) {
+      return { credited: false, amount: 0, reason: 'ALREADY_AWARDED', state };
+    }
+  }
+
   const dateKey = currentNigeriaDateKey();
   const dailyRef = db.collection('efado_earn_daily').doc(`${safeUid}_${dateKey}`);
   const dailySnap = await dailyRef.get().catch(() => null);

@@ -1132,6 +1132,36 @@ function AppContent() {
     return () => window.removeEventListener('efado:navigate-nexus-chat', onOpenNexusChat);
   });
 
+  useEffect(() => {
+    const onIntentionDeepLink = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ hubTarget?: string; deepLink?: string }>)?.detail;
+      const target = String(detail?.hubTarget || '').toUpperCase();
+      if (target === 'WALLET') {
+        openWalletWithTab('overview');
+      } else if (target === 'EDUCATION_HUB' || target === 'WAEC_PINS' || target === 'JAMB_PINS' || target === 'NECO_PINS') {
+        openEducationHubWithSection(target === 'WAEC_PINS' ? 'waec' : target === 'JAMB_PINS' ? 'jamb' : target === 'NECO_PINS' ? 'neco' : undefined);
+      } else if (target === 'MARKET_HUB') {
+        clearSubOverlays();
+        setShowModernMarket(true);
+      } else if (target === 'ADVERTISING_HUB') {
+        clearSubOverlays();
+        setShowAdvertisingHub(true);
+      } else if (target === 'GAME_HUB') {
+        clearSubOverlays();
+        setVerticalHubSlug(null);
+        setActiveHub('GAME' as any);
+      } else if (target === 'CONNECT_CHAT') {
+        navigateToVerticalHub('nexus-hub', false, 'connect');
+      } else if (target === 'MOMENTS') {
+        navigateToVerticalHub('nexus-hub', false, 'moments');
+      } else if (target === 'NEXUS_FEED' || target === 'SPONSORED_TASKS' || target === 'EARN_CARD') {
+        navigateToVerticalHub('nexus-hub', false, 'feed');
+      }
+    };
+    window.addEventListener('efado:intention-deep-link', onIntentionDeepLink);
+    return () => window.removeEventListener('efado:intention-deep-link', onIntentionDeepLink);
+  });
+
   const handleNavigateHome = () => {
     clearSubOverlays();
     setVerticalHubSlug(null);

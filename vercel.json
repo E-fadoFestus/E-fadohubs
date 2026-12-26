@@ -273,6 +273,14 @@
       "destination": "/api/payments-engine-router?__route=/api/webhook/paystack"
     },
     {
+      "source": "/api/efado/master/:path*",
+      "destination": "/api/efado-master-router?__route=/api/efado/master/:path*"
+    },
+    {
+      "source": "/api/efado/intention/:path*",
+      "destination": "/api/efado-master-router?__route=/api/efado/intention/:path*"
+    },
+    {
       "source": "/api/game/ledger",
       "destination": "/api/game/ledger"
     },

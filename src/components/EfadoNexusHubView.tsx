@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   Coins,
+  Compass,
   Film,
   Heart,
   Home,
@@ -77,6 +78,9 @@ const LazyEfadoEarnCard = React.lazy(() =>
 );
 const LazyEfadoCoinsModal = React.lazy(() =>
   import('./nexus/EfadoCoinsModal').then((m) => ({ default: m.EfadoCoinsModal }))
+);
+const LazyEfadoIntentionModal = React.lazy(() =>
+  import('./EfadoIntentionModal').then((m) => ({ default: m.EfadoIntentionModal }))
 );
 import {
   type EfadoGrowthDashboard,
@@ -202,6 +206,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   // EFADO Growth Engine state (lazy & non-blocking — never breaks Feed)
   const [growthDashboard, setGrowthDashboard] = useState<EfadoGrowthDashboard | null>(null);
   const [showCoinsModal, setShowCoinsModal] = useState(false);
+  const [showIntentionModal, setShowIntentionModal] = useState(false);
   const [boostTargetPost, setBoostTargetPost] = useState<any | null>(null);
   const [boostBusy, setBoostBusy] = useState(false);
   const [momentReplyTarget, setMomentReplyTarget] = useState<{
@@ -678,6 +683,15 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
               </span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowIntentionModal(true)}
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm flex items-center gap-1.5 shadow cursor-pointer whitespace-nowrap"
+            title="Open EFADO Life Companion & Intention Engine"
+          >
+            <Compass className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">My Goals</span>
+          </button>
           <HubPwaInstallButton hubId="nexus-hub" compact />
           <button
             onClick={() => setShowSearchBar((s) => !s)}
@@ -2533,6 +2547,31 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
                 completedInvites: 0,
               }
             }
+          />
+        </React.Suspense>
+      )}
+
+      {showIntentionModal && (
+        <React.Suspense fallback={null}>
+          <LazyEfadoIntentionModal
+            userDisplayName={user.displayName}
+            onClose={() => setShowIntentionModal(false)}
+            onOpenHubStep={(hubTarget, deepLink) => {
+              if (hubTarget === 'CONNECT_CHAT') {
+                setStage('SUBPAGE');
+                setActiveSubpage('connect');
+              } else if (hubTarget === 'MOMENTS') {
+                setStage('SUBPAGE');
+                setActiveSubpage('moments');
+              } else if (hubTarget === 'SPONSORED_TASKS' || hubTarget === 'EARN_CARD' || hubTarget === 'NEXUS_FEED') {
+                setStage('HUB');
+                setActiveSubpage(null);
+              } else {
+                window.dispatchEvent(
+                  new CustomEvent('efado:intention-deep-link', { detail: { hubTarget, deepLink } })
+                );
+              }
+            }}
           />
         </React.Suspense>
       )}
