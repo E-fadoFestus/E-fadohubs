@@ -390,7 +390,7 @@ const educationData: EducationSection[] = [
   }
 ];
 
-export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; initialSectionId?: string; initialSubHub?: 'JOB_CBT'; isStandaloneCbtMode?: boolean; onOpenLogin?: () => void; onOpenSuperApp?: () => void; onOpenNexusHub?: () => void; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null, subSector?: PostUtmeSubSector) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, initialSectionId, initialSubHub, isStandaloneCbtMode = false, onOpenLogin, onOpenSuperApp, onOpenNexusHub, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
+export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfile; onUpdateMining?: (amount: number) => void; onNavigate?: (hub: any, subview?: any, extraProps?: any) => void; onOpenMining?: () => void; onOpenIntention?: (initialText?: string, contextHint?: 'general' | 'education' | 'nexus') => void; initialSectionId?: string; initialSubHub?: 'JOB_CBT'; isStandaloneCbtMode?: boolean; onOpenLogin?: () => void; onOpenSuperApp?: () => void; onOpenNexusHub?: () => void; onOpenAdminPinGenerator?: () => void; onOpenBuyPinPage?: () => void; onOpenMyPinsPage?: () => void; onOpenWaecAdminPinGenerator?: () => void; onOpenWaecBuyPinPage?: () => void; onOpenWaecMyPinsPage?: () => void; onOpenNecoAdminPinGenerator?: () => void; onOpenNecoBuyPinPage?: () => void; onOpenNecoMyPinsPage?: () => void; onOpenPostUtmeAdminPinGenerator?: () => void; onOpenPostUtmeBuyPinPage?: (pkgId?: string, schoolScope?: { id: string; shortName: string; fullName: string } | null, subSector?: PostUtmeSubSector) => void; onOpenPostUtmeMyPinsPage?: () => void; onOpenJobBuyPinPage?: () => void; onOpenJobMyPinsPage?: () => void }> = ({ onClose, user, onUpdateMining, onNavigate, onOpenMining, onOpenIntention, initialSectionId, initialSubHub, isStandaloneCbtMode = false, onOpenLogin, onOpenSuperApp, onOpenNexusHub, onOpenAdminPinGenerator, onOpenBuyPinPage, onOpenMyPinsPage, onOpenWaecAdminPinGenerator, onOpenWaecBuyPinPage, onOpenWaecMyPinsPage, onOpenNecoAdminPinGenerator, onOpenNecoBuyPinPage, onOpenNecoMyPinsPage, onOpenPostUtmeAdminPinGenerator, onOpenPostUtmeBuyPinPage, onOpenPostUtmeMyPinsPage, onOpenJobBuyPinPage, onOpenJobMyPinsPage }) => {
   const [showGuide, setShowGuide] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeExam, setActiveExam] = useState<{ type: ExamCategory, view: 'mode' | 'seminar' | 'results' } | null>(null);
@@ -1140,6 +1140,63 @@ export const EfadoEducationHub: React.FC<{ onClose: () => void; user: UserProfil
             setActiveExam({ type: 'JAMB', view: 'mode' });
           }}
         />
+
+        {/* EFADO Intention for Students & Parents */}
+        <section className="w-full rounded-2xl bg-gradient-to-br from-indigo-700 via-blue-700 to-emerald-600 p-4 sm:p-5 text-white shadow-lg border border-indigo-300/40 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black leading-snug">
+                ✨ EFADO Intention for Students - Tell EFADO Your Exam Goal
+              </h2>
+              <p className="text-xs text-indigo-100 font-medium mt-0.5">
+                Type or speak in English or Pidgin to get your study plan &amp; exam steps
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenIntention) {
+                  onOpenIntention('', 'education');
+                } else if (onNavigate) {
+                  onNavigate('INTENTION', undefined, { contextHint: 'education' });
+                } else {
+                  window.location.assign('/efado/intention?context=education');
+                }
+              }}
+              className="self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Open Intention</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              'I wan pass WAEC this year',
+              'I wan pass JAMB, I get 2 months',
+              'Help me plan my study timetable',
+              'My pikin dey weak for Maths and English',
+            ].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => {
+                  if (onOpenIntention) {
+                    onOpenIntention(chip, 'education');
+                  } else if (onNavigate) {
+                    onNavigate('INTENTION', undefined, { initialText: chip, contextHint: 'education' });
+                  } else {
+                    window.location.assign(
+                      `/efado/intention?context=education&goal=${encodeURIComponent(chip)}`
+                    );
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold text-left transition-colors cursor-pointer"
+              >
+                “{chip}”
+              </button>
+            ))}
+          </div>
+        </section>
 
         {/* PIN Activation, Expiry Reminder, Free Demo & Centre/Admin Controls */}
         <section className="w-full space-y-2.5">

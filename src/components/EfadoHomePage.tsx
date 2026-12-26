@@ -35,6 +35,7 @@ import {
   HelpCircle,
   Plus,
   ChevronUp,
+  Sparkles,
 } from 'lucide-react';
 import { db, collection, query, onSnapshot } from '../firebase';
 import { EfadoLogo } from './EfadoLogo';
@@ -57,8 +58,9 @@ import bentoCommunityImg from '../assets/images/home_bento_community_17964952304
 
 interface EfadoHomePageProps {
   user: UserProfile;
-  onNavigate: (hub: any, subview?: string) => void;
+  onNavigate: (hub: any, subview?: string, extraProps?: any) => void;
   onOpenMining: () => void;
+  onOpenIntention?: (initialText?: string, contextHint?: 'general' | 'education' | 'nexus') => void;
 }
 
 type HubCategoryFilter =
@@ -696,6 +698,37 @@ export const EfadoHomePage: React.FC<EfadoHomePageProps> = ({ user, onNavigate }
             </div>
           </div>
         </div>
+      </section>
+
+      {/* 2b. EFADO Intention Entry Card — Direct Access from Home */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6">
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof (onNavigate as any) === 'function') {
+              onNavigate('INTENTION', undefined, { contextHint: 'general' });
+            }
+          }}
+          className="w-full text-left rounded-2xl bg-gradient-to-r from-indigo-700 via-violet-700 to-emerald-600 hover:from-indigo-600 hover:via-violet-600 hover:to-emerald-500 border border-white/25 px-5 py-4 sm:px-7 sm:py-5 shadow-xl transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group"
+        >
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-amber-200" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-white leading-snug">
+                ✨ EFADO Intention - Speak Your Goal, EFADO Will Do The Rest
+              </h2>
+              <p className="text-xs sm:text-sm text-indigo-100 font-medium mt-0.5">
+                Type or speak in English or Pidgin
+              </p>
+            </div>
+          </div>
+          <span className="self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow transition-colors whitespace-nowrap">
+            <span>Open Intention</span>
+            <ArrowRight className="w-4 h-4" />
+          </span>
+        </button>
       </section>
 
       {/* 3. Trust & Platform Capabilities Strip (Open Whitespace, Zero Clustering) */}

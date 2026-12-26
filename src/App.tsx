@@ -91,6 +91,9 @@ import { registerPendingInvite } from './services/efadoGrowthApi';
 const LazyEfadoInviteLanding = React.lazy(() =>
   import('./components/nexus/EfadoInviteLanding').then((m) => ({ default: m.EfadoInviteLanding }))
 );
+const LazyEfadoIntentionModal = React.lazy(() =>
+  import('./components/EfadoIntentionModal').then((m) => ({ default: m.EfadoIntentionModal }))
+);
 import { EfadoCosmicWelcome } from './components/EfadoCosmicWelcome';
 import { CompleteProfileModal } from './components/CompleteProfileModal';
 import {
@@ -166,7 +169,8 @@ import {
   Target,
   Compass,
   Waves,
-  Anchor
+  Anchor,
+  Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CurrencyProvider, useCurrency } from './lib/CurrencyContext';
@@ -520,6 +524,27 @@ function AppContent() {
   const [showCeoPortal, setShowCeoPortal] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.location.pathname.toLowerCase().replace(/\/+$/, '') === '/ceo-portal';
+  });
+  const [showIntentionPage, setShowIntentionPage] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    return p === '/efado/intention' || p === '/intention';
+  });
+  const [intentionInitialText, setIntentionInitialText] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return new URLSearchParams(window.location.search).get('goal') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [intentionContextHint, setIntentionContextHint] = useState<'general' | 'education' | 'nexus'>(() => {
+    if (typeof window === 'undefined') return 'general';
+    try {
+      const ctx = String(new URLSearchParams(window.location.search).get('context') || '').toLowerCase();
+      if (ctx === 'education' || ctx === 'nexus') return ctx;
+    } catch {}
+    return 'general';
   });
   const [showCeoVerification, setShowCeoVerification] = useState(false);
   const [isCeoVerified, setIsCeoVerified] = useState(false);
@@ -1060,6 +1085,7 @@ function AppContent() {
     setShowEfadoZoom(false);
     setShowCSCCRegistration(false);
     setShowWallet(false);
+    setShowIntentionPage(false);
   };
 
   const navigateToVerticalHub = (slug: string, inNewTab?: boolean, itemId?: string) => {
@@ -1149,18 +1175,40 @@ function AppContent() {
       } else if (target === 'GAME_HUB') {
         clearSubOverlays();
         setVerticalHubSlug(null);
-        setActiveHub('GAME' as any);
+        setActiveHub('GAMES' as any);
       } else if (target === 'CONNECT_CHAT') {
+        setShowIntentionPage(false);
         navigateToVerticalHub('nexus-hub', false, 'connect');
       } else if (target === 'MOMENTS') {
+        setShowIntentionPage(false);
         navigateToVerticalHub('nexus-hub', false, 'moments');
       } else if (target === 'NEXUS_FEED' || target === 'SPONSORED_TASKS' || target === 'EARN_CARD') {
+        setShowIntentionPage(false);
         navigateToVerticalHub('nexus-hub', false, 'feed');
       }
     };
     window.addEventListener('efado:intention-deep-link', onIntentionDeepLink);
     return () => window.removeEventListener('efado:intention-deep-link', onIntentionDeepLink);
   });
+
+  const openIntentionPage = (
+    initialText = '',
+    contextHint: 'general' | 'education' | 'nexus' = 'general'
+  ) => {
+    clearSubOverlays();
+    setVerticalHubSlug(null);
+    setHubItemId(null);
+    setShowVerticalHubsDirectory(false);
+    setIntentionInitialText(initialText);
+    setIntentionContextHint(contextHint);
+    setShowIntentionPage(true);
+    const params = new URLSearchParams();
+    if (contextHint && contextHint !== 'general') params.set('context', contextHint);
+    if (initialText && initialText.trim()) params.set('goal', initialText.trim().slice(0, 400));
+    const qs = params.toString();
+    navigate(`/efado/intention${qs ? `?${qs}` : ''}`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleNavigateHome = () => {
     clearSubOverlays();
@@ -1186,6 +1234,16 @@ function AppContent() {
 
     if (hub === 'USER_GUIDE') {
       setShowUserGuide(true);
+      return;
+    }
+
+    if (hub === 'INTENTION' || hub === 'intention' || hub === '/efado/intention') {
+      openIntentionPage(
+        typeof extraProps?.initialText === 'string' ? extraProps.initialText : '',
+        extraProps?.contextHint === 'education' || extraProps?.contextHint === 'nexus'
+          ? extraProps.contextHint
+          : 'general'
+      );
       return;
     }
 
@@ -1926,6 +1984,23 @@ function AppContent() {
           setShowCeoPortal(true);
           return;
         }
+        if (cleanCeoPath === '/efado/intention' || cleanCeoPath === '/intention') {
+          clearSubOverlays();
+          setVerticalHubSlug(null);
+          setHubItemId(null);
+          setShowVerticalHubsDirectory(false);
+          const ctx = String(searchParams.get('context') || '').toLowerCase();
+          setIntentionContextHint(ctx === 'education' || ctx === 'nexus' ? ctx : 'general');
+          const goalParam = searchParams.get('goal');
+          if (goalParam) setIntentionInitialText(goalParam);
+          setShowIntentionPage(true);
+          try {
+            if (!auth.currentUser) {
+              sessionStorage.setItem(PENDING_DEST_KEY, 'INTENTION');
+            }
+          } catch {}
+          return;
+        }
         isEduQuery =
           searchParams.get('hub')?.toUpperCase() === 'EDUCATION' ||
           appParam === 'jamb-cbt' ||
@@ -2329,6 +2404,13 @@ function AppContent() {
       }
     }
     setPendingDestination(null);
+
+    const curCleanPath =
+      typeof window !== 'undefined' ? window.location.pathname.toLowerCase().replace(/\/+$/, '') : '';
+    if (dest === 'INTENTION' || curCleanPath === '/efado/intention' || curCleanPath === '/intention') {
+      openIntentionPage(intentionInitialText, intentionContextHint);
+      return;
+    }
 
     if (dest === 'EDUCATION_CBT' || Capacitor.isNativePlatform()) {
       clearSubOverlays();
@@ -3830,6 +3912,7 @@ function AppContent() {
     return (
       <>
         <EfadoEducationHub
+        onOpenIntention={openIntentionPage}
         onClose={() => {
           setShowEducationHub(false);
           setEduSectionId(undefined);
@@ -3982,6 +4065,29 @@ function AppContent() {
         adminStats={adminStats}
         user={user}
       />
+    );
+  }
+
+  if (showIntentionPage && (user || DEVELOPMENT_MODE)) {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="min-h-screen w-full bg-slate-950 text-white flex items-center justify-center text-sm font-bold">
+            Loading EFADO Intention...
+          </div>
+        }
+      >
+        <LazyEfadoIntentionModal
+          mode="page"
+          userDisplayName={user?.displayName}
+          initialText={intentionInitialText}
+          contextHint={intentionContextHint}
+          onClose={() => {
+            setShowIntentionPage(false);
+            handleNavigateHome();
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -4397,6 +4503,7 @@ function AppContent() {
           >
             {[
               { id: 'HOME', label: 'HomeHub', icon: Home, gradient: 'from-emerald-500 via-emerald-600 to-emerald-700', border: 'border-emerald-800/80', ring: 'ring-emerald-400/40' },
+              { id: 'INTENTION', label: 'Intention', icon: Sparkles, gradient: 'from-indigo-500 via-violet-600 to-emerald-600', border: 'border-indigo-700/80', ring: 'ring-amber-300/50' },
               { id: 'DASHBOARD', label: 'Dashboard', icon: TrendingUp, gradient: 'from-purple-500 via-purple-600 to-purple-700', border: 'border-purple-800/80', ring: 'ring-purple-400/40' },
               { id: 'EDUCATION', label: 'Education Hub', icon: GraduationCap, gradient: 'from-sky-500 via-sky-600 to-blue-700', border: 'border-sky-800/80', ring: 'ring-sky-400/40' },
               { id: 'GAMES', label: 'GameArena', icon: Gamepad2, gradient: 'from-orange-500 via-orange-600 to-orange-700', border: 'border-orange-800/80', ring: 'ring-orange-400/40' },
@@ -4414,6 +4521,7 @@ function AppContent() {
               { id: 'DIGITAL_SERVICES_HUB', label: 'ServicesHub', icon: Coins, gradient: 'from-amber-500 via-amber-600 to-amber-700', border: 'border-amber-800/80', ring: 'ring-amber-400/40' },
             ].map((item) => {
               const isActive = (activeHub === item.id || 
+                               (item.id === 'INTENTION' && showIntentionPage) ||
                                (item.id === 'DASHBOARD' && verticalHubSlug === 'dashboard') ||
                                (item.id === 'EDUCATION' && (verticalHubSlug === 'education' || showEducationHub)) ||
                                (item.id === 'ADVERTISING' && showAdvertisingHub && adInitialType === 'ADVERT') ||
@@ -4433,10 +4541,11 @@ function AppContent() {
                                 item.id === 'DIGITAL_SERVICES_HUB' ? 'data-vending' :
                                 item.id === 'EDUCATION' ? 'education' :
                                 item.id.toLowerCase());
+              const itemHref = item.id === 'INTENTION' ? '/efado/intention' : `/hub/${itemSlug}`;
               return (
                 <motion.a 
                   key={item.id}
-                  href={`/hub/${itemSlug}`}
+                  href={itemHref}
                   whileHover={{ 
                     scale: 1.08, 
                     y: -4,
@@ -4448,6 +4557,10 @@ function AppContent() {
                       e.preventDefault();
                       if (item.id === 'HOME') {
                         handleNavigateHome();
+                        return;
+                      }
+                      if (item.id === 'INTENTION') {
+                        openIntentionPage('', 'general');
                         return;
                       }
                       if (item.id === 'GIST') {
@@ -4640,7 +4753,8 @@ function AppContent() {
           <EfadoHomePage 
             user={user} 
             onNavigate={handleNavigate} 
-            onOpenMining={() => setShowEfadoMining(true)} 
+            onOpenMining={() => setShowEfadoMining(true)}
+            onOpenIntention={openIntentionPage}
           />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -5533,6 +5647,7 @@ function AppContent() {
               onUpdateMining={handleMiningUpdate}
               onNavigate={handleNavigate}
               onOpenMining={() => setShowEfadoMining(true)}
+              onOpenIntention={openIntentionPage}
               initialSectionId={eduSectionId}
               initialSubHub={eduSubHub}
               isStandaloneCbtMode={isJambStandaloneLaunch}

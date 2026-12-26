@@ -1577,6 +1577,30 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
             ))}
           </div>
 
+          {/* EFADO Intention — Clearly visible at top of Nexus Feed */}
+          <button
+            type="button"
+            onClick={() => setShowIntentionModal(true)}
+            className="w-full text-left rounded-2xl bg-gradient-to-r from-indigo-700 via-violet-700 to-emerald-600 hover:from-indigo-600 hover:via-violet-600 hover:to-emerald-500 text-white px-4 py-3.5 shadow-lg border border-indigo-400/40 transition-all flex items-center justify-between gap-3 cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5 text-amber-200" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black leading-snug">
+                  ✨ EFADO Intention - Speak Your Goal, EFADO Will Do The Rest
+                </p>
+                <p className="text-[11px] sm:text-xs text-indigo-100 font-medium">
+                  Type or speak in English or Pidgin
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs whitespace-nowrap">
+              Open
+            </span>
+          </button>
+
           {/* EFADO Moments (24h, viewers, reply to Connect) + Daily Earn Card (lazy & resilient) */}
           <SilentEarnErrorBoundary>
             <React.Suspense fallback={null}>

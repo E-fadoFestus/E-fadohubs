@@ -32,22 +32,36 @@ export interface EfadoIntentionModalProps {
   onClose: () => void;
   onOpenHubStep?: (hubTarget: string, deepLink: string) => void;
   userDisplayName?: string;
+  mode?: 'modal' | 'page';
+  initialText?: string;
+  contextHint?: 'general' | 'education' | 'nexus';
 }
 
 const EXAMPLE_GOALS = [
-  'I wan make my pikin pass WAEC, I get only ₦5,000, and I dey find work wey I fit do from house.',
+  'I wan make my pikin pass WAEC, I get only ₦5,000, and I dey find work wey I fit do from house',
   'Help me prepare for JAMB next month with a study plan and save ₦10,000.',
   'I want to grow my small online business in Bonny and earn extra Coins daily.',
+];
+
+const EDUCATION_EXAMPLE_GOALS = [
+  'I wan pass WAEC this year',
+  'I wan pass JAMB, I get 2 months',
+  'Help me plan my study timetable',
+  'My pikin dey weak for Maths and English',
 ];
 
 export const EfadoIntentionModal: React.FC<EfadoIntentionModalProps> = ({
   onClose,
   onOpenHubStep,
   userDisplayName,
+  mode = 'modal',
+  initialText = '',
+  contextHint = 'general',
 }) => {
+  const isPage = mode === 'page';
   const [tab, setTab] = useState<'new' | 'plans' | 'family'>('new');
   const [featureEnabled, setFeatureEnabled] = useState(true);
-  const [intentionText, setIntentionText] = useState('');
+  const [intentionText, setIntentionText] = useState(initialText);
   const [language, setLanguage] = useState<'auto' | 'english' | 'pidgin' | 'yoruba' | 'igbo' | 'hausa'>('auto');
   const [inputMode, setInputMode] = useState<'text' | 'voice'>('text');
   const [submitting, setSubmitting] = useState(false);
@@ -85,6 +99,13 @@ export const EfadoIntentionModal: React.FC<EfadoIntentionModalProps> = ({
   useEffect(() => {
     void loadPlans();
   }, [loadPlans]);
+
+  useEffect(() => {
+    if (initialText && initialText.trim()) {
+      setIntentionText(initialText);
+      setTab('new');
+    }
+  }, [initialText]);
 
   // Auto-sync offline queue whenever device reconnects
   useEffect(() => {
@@ -241,29 +262,49 @@ export const EfadoIntentionModal: React.FC<EfadoIntentionModalProps> = ({
     if (res.synced > 0) void loadPlans();
   };
 
+  const exampleList = contextHint === 'education'
+    ? [...EDUCATION_EXAMPLE_GOALS, EXAMPLE_GOALS[0]]
+    : EXAMPLE_GOALS;
+
   return (
-    <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-indigo-200 overflow-hidden flex flex-col text-slate-900">
+    <div
+      className={
+        isPage
+          ? 'min-h-screen w-full bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col items-center justify-start p-3 sm:p-6'
+          : 'fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4'
+      }
+    >
+      <div
+        className={
+          isPage
+            ? 'w-full max-w-3xl min-h-[calc(100vh-3rem)] bg-white rounded-3xl shadow-2xl border border-indigo-200 overflow-hidden flex flex-col text-slate-900'
+            : 'w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-indigo-200 overflow-hidden flex flex-col text-slate-900'
+        }
+      >
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-700 via-indigo-600 to-emerald-600 px-5 py-4 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
-              <Compass className="w-5 h-5" />
+              <Sparkles className="w-5 h-5 text-amber-200" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-black truncate">EFADO Life Companion</h2>
+              <h2 className="text-base sm:text-lg font-black truncate">
+                {contextHint === 'education'
+                  ? 'EFADO Intention for Students'
+                  : 'EFADO Intention'}
+              </h2>
               <p className="text-[11px] sm:text-xs text-indigo-100 truncate">
-                One goal in English, Pidgin or Voice → Real steps across all Hubs
+                Speak or type your goal in English or Pidgin — EFADO will do the rest
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer shrink-0"
-            aria-label="Close Intention Engine"
+            className="px-3 h-9 rounded-xl bg-white/20 hover:bg-white/30 flex items-center justify-center gap-1.5 text-xs font-extrabold cursor-pointer shrink-0"
+            aria-label={isPage ? 'Back to Home' : 'Close Intention Engine'}
           >
-            <X className="w-5 h-5" />
+            {isPage ? <span>Back</span> : <X className="w-5 h-5" />}
           </button>
         </div>
 
@@ -344,14 +385,14 @@ export const EfadoIntentionModal: React.FC<EfadoIntentionModalProps> = ({
                       Speak or write in English, Nigerian Pidgin, Yorùbá, Igbo or Hausa. EFADO will organize real steps across your Hubs without touching your wallet money.
                     </p>
                     <textarea
-                      rows={4}
+                      rows={5}
                       value={intentionText}
                       onChange={(e) => {
                         setIntentionText(e.target.value);
                         setInputMode('text');
                       }}
-                      placeholder="e.g. I wan make my pikin pass WAEC, I get only ₦5,000, and I dey find work wey I fit do from house."
-                      className="w-full rounded-2xl border-2 border-slate-200 focus:border-indigo-500 focus:outline-none p-3.5 text-sm font-medium bg-slate-50"
+                      placeholder="e.g. I wan make my pikin pass WAEC, I get only ₦5,000, and I dey find work wey I fit do from house"
+                      className="w-full rounded-2xl border-2 border-slate-200 focus:border-indigo-500 focus:outline-none p-4 text-sm sm:text-base font-medium bg-slate-50 min-h-[130px]"
                     />
                   </div>
 
@@ -398,7 +439,7 @@ export const EfadoIntentionModal: React.FC<EfadoIntentionModalProps> = ({
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4" />
-                        Create My Action Plan
+                        Create My Plan
                       </>
                     )}
                   </button>
@@ -413,8 +454,10 @@ export const EfadoIntentionModal: React.FC<EfadoIntentionModalProps> = ({
 
                   {/* Examples */}
                   <div className="space-y-2">
-                    <p className="text-xs font-black text-slate-500 uppercase tracking-wider">Quick Examples</p>
-                    {EXAMPLE_GOALS.map((ex, i) => (
+                    <p className="text-xs font-black text-slate-500 uppercase tracking-wider">
+                      {contextHint === 'education' ? 'Student & Parent Examples' : 'Quick Examples'}
+                    </p>
+                    {exampleList.map((ex, i) => (
                       <button
                         key={i}
                         type="button"
