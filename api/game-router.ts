@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
+  GET_ADMIN_STATS as dsjAdminStatsGet,
+  GET_HISTORY as dsjHistoryGet,
   HANDLE_STATE as dsjStateHandler,
   POST_BET as dsjBetPost,
   POST_CASHOUT as dsjCashoutPost,
@@ -75,6 +77,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       else if (action === 'state' && (req.method === 'GET' || req.method === 'POST')) routeFn = dsjStateHandler;
       else if (action === 'cashout' && req.method === 'POST') routeFn = dsjCashoutPost;
       else if (action === 'crash' && req.method === 'POST') routeFn = dsjCrashPost;
+      else if (action === 'history' && req.method === 'GET') routeFn = dsjHistoryGet;
+      else if (action === 'admin-stats' && req.method === 'GET') routeFn = dsjAdminStatsGet;
     }
 
     if (!routeFn) {

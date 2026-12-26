@@ -1,7 +1,10 @@
 import { verifyGameCaller } from '../../../../lib/game-auth.js';
+import { verifyAnyBossAdminRequest } from '../../../../lib/boss-admin-session-registry.js';
 import {
   cashoutDsjHelm,
   crashDsjRound,
+  getDsjAdminStatsToday,
+  getDsjHistory,
   getDsjRoundState,
   startDsjRound,
   validateDsjBetPlacement
@@ -95,3 +98,48 @@ export async function POST_CRASH(req: Request) {
     return Response.json({ success: false, error: msg }, { status });
   }
 }
+
+export async function GET_HISTORY(req: Request) {
+  try {
+    const url = new URL(req.url);
+    const limitParam = Number(url.searchParams.get('limit') || 20);
+    const history = await getDsjHistory(Number.isFinite(limitParam) ? limitParam : 20);
+    return Response.json({ success: true, history });
+  } catch (err: any) {
+    return Response.json(
+      { success: false, error: err?.message || 'Failed to load Deep Sea Jet history.' },
+      { status: 500 }
+    );
+  }
+}
+
+function toExpressLikeAdminReq(req: Request): any {
+  const headers: Record<string, string> = {};
+  req.headers.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
+  return {
+    method: req.method,
+    url: req.url,
+    headers,
+    header: (name: string) => headers[String(name || '').toLowerCase()],
+    get: (name: string) => headers[String(name || '').toLowerCase()],
+  };
+}
+
+export async function GET_ADMIN_STATS(req: Request) {
+  try {
+    const admin = await verifyAnyBossAdminRequest(toExpressLikeAdminReq(req), false);
+    if (!admin) {
+      return Response.json({ success: false, error: 'Admin access required.' }, { status: 403 });
+    }
+    const stats = await getDsjAdminStatsToday();
+    return Response.json({ success: true, stats });
+  } catch (err: any) {
+    return Response.json(
+      { success: false, error: err?.message || 'Failed to load Deep Sea Jet stats.' },
+      { status: 500 }
+    );
+  }
+}
+

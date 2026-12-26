@@ -9,6 +9,7 @@ import { ceoApi } from '../lib/ceo-api';
 import { CeoLoginPanel } from './CeoLoginPanel';
 import { HubGuideNote } from './HubGuideNote';
 import { DiagnosticModal } from './DiagnosticModal';
+import { CeoDsjStatsCard } from './CeoDsjStatsCard';
 import { 
   ShieldCheck, 
   Users, 
@@ -3530,6 +3531,8 @@ const CeoPortalInner: React.FC<CeoPortalProps> = ({ onClose, adminStats, user })
                     </div>
                   </div>
                 </div>
+
+                <CeoDsjStatsCard />
               </div>
             )}
 

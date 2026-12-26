@@ -754,12 +754,12 @@ export const DeepSeaCanvas: React.FC<DeepSeaCanvasProps> = ({
           depthEl.innerText = `DEPTH: -${depthMeters}M • VELOCITY: ${knots} KTS`;
         }
       } else if (currentState === 'crashed') {
-        multEl.innerText = `FLEW AWAY AT ${(crashMult ?? 1.0).toFixed(2)}x`;
+        multEl.innerText = `Crashed @ ${(crashMult ?? 1.0).toFixed(2)}x`;
         multEl.className =
           'text-rose-500 text-3xl sm:text-5xl md:text-6xl font-black drop-shadow-[0_0_45px_rgba(244,63,94,0.95)] tracking-tight text-center select-none font-mono animate-pulse';
 
         if (subEl) {
-          subEl.innerText = 'DEEP SEA JET FLEW INTO THE ABYSS';
+          subEl.innerText = (crashMult ?? 1.0) <= 1.0 ? 'INSTANT CRASH ON TAKEOFF' : 'DEEP SEA JET CRASHED';
           subEl.className =
             'text-xs sm:text-sm font-black text-rose-400 tracking-[0.25em] uppercase drop-shadow-[0_0_15px_rgba(244,63,94,0.8)]';
         }

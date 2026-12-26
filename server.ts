@@ -22,6 +22,8 @@ import {
   HANDLE_STATE as dsjStateRoute,
   POST_CASHOUT as dsjCashoutRoute,
   POST_CRASH as dsjCrashRoute,
+  GET_HISTORY as dsjHistoryRoute,
+  GET_ADMIN_STATS as dsjAdminStatsRoute,
 } from './src/app/api/game/dsj/route';
 import paymentsInitializeHandler from './api/payments/initialize';
 import paymentsVerifyHandler from './api/payments/verify';
@@ -1278,6 +1280,12 @@ app.post(['/game/cashout', '/api/game/cashout', '/api/game/dsj/cashout'], (req: 
 );
 app.post(['/game/crash', '/api/game/crash', '/api/game/dsj/crash'], (req: express.Request, res: express.Response) =>
   handleAppRoute(dsjCrashRoute, req, res)
+);
+app.get(['/game/history', '/api/game/history', '/api/game/dsj/history'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjHistoryRoute, req, res)
+);
+app.get(['/game/admin-stats', '/api/game/admin-stats', '/api/game/dsj/admin-stats'], (req: express.Request, res: express.Response) =>
+  handleAppRoute(dsjAdminStatsRoute, req, res)
 );
 app.post(['/api/game/ledger', '/api/game/ledger/'], (req: express.Request, res: express.Response) => handleAppRoute(gameLedgerRoute, req, res));
 

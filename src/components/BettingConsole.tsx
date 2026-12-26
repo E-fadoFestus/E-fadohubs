@@ -41,19 +41,18 @@ export const BettingConsole: React.FC<BettingConsoleProps> = ({
   const isBetActive = bet.status === 'placed';
   const isCashedOut = bet.status === 'cashed_out';
 
-  const MIN_STAKE = 100;
-  const MAX_STAKE = 20000;
-  const MAX_WIN = 500000;
+  const MIN_STAKE = 50;
+  const MAX_STAKE = 10000;
+  const MAX_WIN = 100000;
 
-  // Live cashout potential capped at Max Win: NGN 500,000 per round
+  // Live cashout potential capped at Max Win: NGN 100,000 per round
   const liveWinValue = Math.min(MAX_WIN, bet.betAmount * currentMultiplier);
 
   const quickChips = currencySymbol === '₦' ? [
-    { label: '+100', val: 100 },
+    { label: '+50', val: 50 },
     { label: '+500', val: 500 },
     { label: '+1K', val: 1000 },
     { label: '+5K', val: 5000 },
-    { label: '+10K', val: 10000 },
   ] : [
     { label: '+10', val: 10 },
     { label: '+50', val: 50 },
@@ -91,7 +90,7 @@ export const BettingConsole: React.FC<BettingConsoleProps> = ({
             Consolidated Helm {consoleId === 1 ? 'Alpha' : 'Beta'}
           </span>
           <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-black uppercase tracking-wider">
-            Max Win: NGN 500,000 per round
+            Max Win: NGN 100,000 per round
           </span>
         </div>
 
@@ -192,13 +191,15 @@ export const BettingConsole: React.FC<BettingConsoleProps> = ({
             <div className="flex items-center gap-1.5">
               <input
                 type="number"
-                step="0.1"
-                min="1.05"
-                max="1000"
+                step="0.01"
+                min="1.01"
+                max="100"
                 disabled={!bet.isAutoCashout || (gameState === 'diving' && isBetActive)}
                 value={bet.autoCashoutMultiplier || 2.0}
                 onChange={(e) =>
-                  onUpdateBet({ autoCashoutMultiplier: Math.max(1.05, Number(e.target.value) || 1.05) })
+                  onUpdateBet({
+                    autoCashoutMultiplier: Math.min(100, Math.max(1.01, Number(e.target.value) || 1.01))
+                  })
                 }
                 className={`w-20 bg-slate-950 border ${
                   bet.isAutoCashout ? 'border-cyan-500/60 text-cyan-300' : 'border-slate-800 text-slate-500'

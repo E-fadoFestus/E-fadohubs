@@ -9,9 +9,11 @@ import {
 } from './server-firestore.js';
 import { applyServerGameLedgerDelta, roundNgn, VerifiedGameCaller } from './game-auth.js';
 
-export const DSJ_MIN_STAKE = 100;
-export const DSJ_MAX_STAKE = 20000;
-export const DSJ_MAX_WIN_CAP = 500000;
+export const DSJ_MIN_STAKE = 50;
+export const DSJ_MAX_STAKE = 10000;
+export const DSJ_MAX_WIN_CAP = 100000;
+export const DSJ_MAX_CRASH = 100.0;
+export const DSJ_MIN_AUTO_CASHOUT = 1.01;
 export const DSJ_GROWTH_RATE = 0.14;
 
 export interface DsjBetInput {
@@ -61,36 +63,33 @@ export function generateProvablyFairCrash(serverSeed: string, clientSeed: string
   const hash = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}`).digest('hex');
   const h = parseInt(hash.slice(0, 13), 16);
   const e = Math.pow(2, 52);
-  const random = Math.min(0.999, Math.max(0, h / e));
+  const randomNumber = Math.min(0.999999, Math.max(0, h / e));
 
-  const hashEdge = crypto.createHmac('sha256', serverSeed).update(`${clientSeed}:${nonce}:edge`).digest('hex');
-  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
-  const houseEdgeRoll = hEdge / e;
-
-  // Formula: Crash = 0.99 / (1 - random), min 1.00x, 3% House Edge / 97% RTP
-  let crashPoint = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
-  if (crashPoint < 1.00) crashPoint = 1.00;
-  if (crashPoint > 1000.0) crashPoint = 1000.0;
-  return Number(crashPoint.toFixed(2));
+  // Exact 97% RTP formula: crashPoint = max(1.00, 0.97 / (1 - randomNumber)), capped at 100.00x
+  // Flooring to 2 decimals yields ~3.96% instant 1.00x crashes (inside 3%-5%) and preserves 97% RTP.
+  let crashPoint = Math.max(1.00, 0.97 / (1.0 - randomNumber));
+  if (crashPoint > DSJ_MAX_CRASH) crashPoint = DSJ_MAX_CRASH;
+  return Math.floor(crashPoint * 100) / 100;
 }
 
 export function computeDsjDurationMs(crashMultiplier: number): number {
-  if (crashMultiplier <= 1.00) return 180;
+  // Instant 1.00x crash has strictly 0ms duration so nobody can cash out on takeoff
+  if (crashMultiplier <= 1.00) return 0;
   const sec = Math.max(0.08, Math.log(crashMultiplier) / DSJ_GROWTH_RATE);
   return Math.round(sec * 1000);
 }
 
 export function computeAutoCashoutAtMs(startTime: number, targetMult: number): number {
-  const safeMult = Math.min(1000, Math.max(1.05, targetMult));
+  const safeMult = Math.min(DSJ_MAX_CRASH, Math.max(DSJ_MIN_AUTO_CASHOUT, targetMult));
   const sec = Math.log(safeMult) / DSJ_GROWTH_RATE;
   return startTime + Math.round(sec * 1000);
 }
 
 export function computeDsjMultiplierAt(nowMs: number, startTimeMs: number, crashMultiplier: number): number {
+  if (crashMultiplier <= 1.00 || nowMs <= startTimeMs) return 1.00;
   const elapsedSec = Math.max(0, (nowMs - startTimeMs) / 1000);
   const raw = Math.exp(DSJ_GROWTH_RATE * elapsedSec);
   const rounded = Math.max(1.00, Number(raw.toFixed(2)));
-  if (crashMultiplier <= 1.00) return 1.00;
   return Math.min(rounded, Number(Math.max(1.00, crashMultiplier - 0.01).toFixed(2)));
 }
 
@@ -117,7 +116,7 @@ function sanitizeBetsInput(rawBets: any): DsjBetInput[] {
     const isAutoCashout = Boolean(item?.isAutoCashout);
     const rawAuto = Number(item?.autoCashoutMultiplier ?? 2.0);
     const autoCashoutMultiplier = isAutoCashout
-      ? Number(Math.min(1000, Math.max(1.05, Number.isFinite(rawAuto) ? rawAuto : 2.0)).toFixed(2))
+      ? Number(Math.min(DSJ_MAX_CRASH, Math.max(DSJ_MIN_AUTO_CASHOUT, Number.isFinite(rawAuto) ? rawAuto : 2.0)).toFixed(2))
       : 2.0;
 
     clean.push({
@@ -178,6 +177,20 @@ export async function validateDsjBetPlacement(
   autoCashoutMultiplier: number;
 }> {
   const consoleId = Number(body?.consoleId) === 2 ? 2 : 1;
+  const rawRoundId = typeof body?.roundId === 'string' ? body.roundId.trim() : '';
+  if (rawRoundId) {
+    const roundSnap = await authedDocGet(`game_rounds/${rawRoundId}`, caller.idToken);
+    if (roundSnap?.exists) {
+      const rData = roundSnap.data() || {};
+      if (rData.status === 'flying' || rData.status === 'crashed' || Date.now() >= Number(rData.startTime || 0)) {
+        throw new Error('Betting is closed once takeoff has started.');
+      }
+    }
+  }
+  if (body?.phase === 'flying' || body?.phase === 'diving' || body?.phase === 'crashed') {
+    throw new Error('Betting is only allowed before takeoff.');
+  }
+
   const rawAmt = roundNgn(Number(body?.betAmount));
   if (!Number.isFinite(rawAmt) || rawAmt < DSJ_MIN_STAKE || rawAmt > DSJ_MAX_STAKE) {
     throw new Error(`Stake must be between ₦${DSJ_MIN_STAKE.toLocaleString()} and ₦${DSJ_MAX_STAKE.toLocaleString()}.`);
@@ -202,7 +215,7 @@ export async function validateDsjBetPlacement(
 
   const isAutoCashout = Boolean(body?.isAutoCashout);
   const autoMult = Number(body?.autoCashoutMultiplier ?? 2.0);
-  const safeAutoMult = Number(Math.min(1000, Math.max(1.05, Number.isFinite(autoMult) ? autoMult : 2.0)).toFixed(2));
+  const safeAutoMult = Number(Math.min(DSJ_MAX_CRASH, Math.max(DSJ_MIN_AUTO_CASHOUT, Number.isFinite(autoMult) ? autoMult : 2.0)).toFixed(2));
 
   return {
     success: true,
@@ -223,6 +236,9 @@ export async function validateDsjBetPlacement(
  * - NEVER returns crashMultiplier or serverSeed while flying.
  */
 export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
+  if (body?.phase === 'flying' || body?.phase === 'diving' || body?.phase === 'crashed') {
+    throw new Error('Bets are only accepted before takeoff.');
+  }
   const betsInput = sanitizeBetsInput(body?.bets);
   const clientSeedRaw = typeof body?.clientSeed === 'string' ? body.clientSeed.trim() : '';
   const clientSeed = (clientSeedRaw || `pilot_${caller.canonicalUid.slice(0, 8)}`).slice(0, 64);
@@ -311,8 +327,8 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
         : Number(userData.depositWallet || 0) || 0;
       const curPlayer = Number(userData.playerWallet || 0) || 0;
 
-      // Capture startTime right before writes (+100ms commit cushion) so shallow crashes render cleanly
-      const startTime = Date.now() + 100;
+      // Instant 1.00x crashes start immediately with zero cushion so no cashout can beat takeoff
+      const startTime = crashMultiplier <= 1.00 ? Date.now() : Date.now() + 100;
       finalStartTime = startTime;
       const { betsMap, roundDoc, nowIso } = buildBetsAndRound(startTime, serverTs);
       finalBetsMap = betsMap;
@@ -431,7 +447,7 @@ export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
       throw new Error('INSUFFICIENT FUNDS in NGN Wallet');
     }
 
-    const startTime = Date.now() + 120;
+    const startTime = crashMultiplier <= 1.00 ? Date.now() : Date.now() + 120;
     finalStartTime = startTime;
     const { betsMap, roundDoc, nowIso } = buildBetsAndRound(startTime, nowDate);
     finalBetsMap = betsMap;
@@ -582,7 +598,12 @@ function evaluateRoundTransition(
     if (target.status === 'cashed_out') {
       manualAlreadySettled = true;
       manualSettledBet = target;
-    } else if (target.status === 'crashed' || now >= round.crashAtMs || round.status === 'crashed') {
+    } else if (
+      target.status === 'crashed' ||
+      round.crashMultiplier <= 1.00 ||
+      now >= round.crashAtMs ||
+      round.status === 'crashed'
+    ) {
       manualMissedCrash = true;
     } else {
       const serverMult = computeDsjMultiplierAt(now, round.startTime, round.crashMultiplier);
@@ -609,9 +630,9 @@ function evaluateRoundTransition(
     }
   }
 
-  // 3. Transition round to crashed if server time passed crashAtMs
+  // 3. Transition round to crashed immediately on instant 1.00x or once server time passes crashAtMs
   let nextStatus = round.status;
-  if (now >= round.crashAtMs && round.status !== 'crashed') {
+  if ((round.crashMultiplier <= 1.00 || now >= round.crashAtMs) && round.status !== 'crashed') {
     nextStatus = 'crashed';
     for (const key of Object.keys(updatedBets)) {
       if (updatedBets[key].status === 'diving') {
@@ -918,8 +939,13 @@ export async function getDsjRoundState(caller: VerifiedGameCaller, roundId: stri
       now >= b.autoCashoutAtMs
   );
 
-  // Fast read-only path while still flying with no due auto-cashouts
-  if (preRound.status !== 'crashed' && now < preRound.crashAtMs && !hasDueAutoCashout) {
+  // Fast read-only path while still flying with no due auto-cashouts and not an instant 1.00x crash
+  if (
+    preRound.status !== 'crashed' &&
+    preRound.crashMultiplier > 1.00 &&
+    now < preRound.crashAtMs &&
+    !hasDueAutoCashout
+  ) {
     const serverMultiplier = computeDsjMultiplierAt(now, preRound.startTime, preRound.crashMultiplier);
     return {
       success: true,
@@ -1092,3 +1118,139 @@ export async function crashDsjRound(caller: VerifiedGameCaller, roundId: string)
     serverTime: now
   };
 }
+
+export interface DsjPublicHistoryItem {
+  roundId: string;
+  crashMultiplier: number;
+  serverSeed: string;
+  serverSeedHash: string;
+  hash: string;
+  clientSeed: string;
+  nonce: number;
+  timestamp: number;
+}
+
+/**
+ * Returns the last N (default 20) real crashed Deep Sea Jet rounds from Firestore.
+ * NEVER returns flying rounds, serverSeed, or crashMultiplier for unsettled rounds.
+ */
+export async function getDsjHistory(limitCount = 20): Promise<DsjPublicHistoryItem[]> {
+  const safeLimit = Math.min(50, Math.max(1, Math.floor(Number(limitCount) || 20)));
+  const db = getServerDb();
+  const snap = await db.collection('game_rounds').where('gameId', '==', 'deepSeaJet').get();
+  const crashed: DsjPublicHistoryItem[] = [];
+
+  for (const docSnap of snap?.docs || []) {
+    const data = docSnap?.data ? docSnap.data() : {};
+    if (data?.status !== 'crashed') continue;
+    const crashMult = Number(data.crashMultiplier);
+    if (!Number.isFinite(crashMult) || crashMult < 1.0) continue;
+    const ts = Number(data.startTime || Date.parse(data.createdAtIso || '') || 0);
+    const seedHash = String(data.serverSeedHash || '');
+    crashed.push({
+      roundId: String(data.roundId || docSnap.id),
+      crashMultiplier: Number(crashMult.toFixed(2)),
+      serverSeed: String(data.serverSeed || ''),
+      serverSeedHash: seedHash,
+      hash: seedHash,
+      clientSeed: String(data.clientSeed || ''),
+      nonce: Number(data.nonce || 0),
+      timestamp: ts
+    });
+  }
+
+  crashed.sort((a, b) => b.timestamp - a.timestamp);
+  return crashed.slice(0, safeLimit);
+}
+
+export function getLagosDateKey(ms = Date.now()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Lagos',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date(ms));
+}
+
+export interface DsjAdminStatsToday {
+  dateLagos: string;
+  totalBetToday: number;
+  totalPayoutToday: number;
+  ceoProfitToday: number;
+  actualRtpToday: number;
+  roundsCount: number;
+  crashedRoundsCount: number;
+  instantCrashCount: number;
+  biggestWin: number;
+  rtpTargetPercent: number;
+  minStake: number;
+  maxStake: number;
+  maxWinCap: number;
+  maxCrashMultiplier: number;
+}
+
+/**
+ * Read-only today's Deep Sea Jet analytics (Africa/Lagos day) for Admin/CEO Portal.
+ * Provides zero controls to modify or manually crash any round.
+ */
+export async function getDsjAdminStatsToday(): Promise<DsjAdminStatsToday> {
+  const todayKey = getLagosDateKey();
+  const db = getServerDb();
+  const snap = await db.collection('game_rounds').where('gameId', '==', 'deepSeaJet').get();
+
+  let totalBetToday = 0;
+  let totalPayoutToday = 0;
+  let roundsCount = 0;
+  let crashedRoundsCount = 0;
+  let instantCrashCount = 0;
+  let biggestWin = 0;
+
+  for (const docSnap of snap?.docs || []) {
+    const data = docSnap?.data ? docSnap.data() : {};
+    const roundMs = Number(data.startTime || Date.parse(data.createdAtIso || '') || 0);
+    if (!Number.isFinite(roundMs) || roundMs <= 0) continue;
+    if (getLagosDateKey(roundMs) !== todayKey) continue;
+
+    roundsCount += 1;
+    totalBetToday = roundNgn(totalBetToday + (Number(data.totalStake) || 0));
+    const roundPayout = Number(data.totalPayout) || 0;
+    totalPayoutToday = roundNgn(totalPayoutToday + roundPayout);
+
+    if (data.status === 'crashed') {
+      crashedRoundsCount += 1;
+      if (Number(data.crashMultiplier) <= 1.0) {
+        instantCrashCount += 1;
+      }
+    }
+
+    const betsObj = data.bets && typeof data.bets === 'object' ? data.bets : {};
+    let roundMaxBetWin = 0;
+    for (const bet of Object.values(betsObj) as any[]) {
+      const w = Number(bet?.winAmount || 0);
+      if (w > roundMaxBetWin) roundMaxBetWin = w;
+    }
+    const candidateWin = Math.max(roundMaxBetWin, roundPayout);
+    if (candidateWin > biggestWin) biggestWin = roundNgn(candidateWin);
+  }
+
+  const ceoProfitToday = roundNgn(totalBetToday - totalPayoutToday);
+  const actualRtpToday = totalBetToday > 0 ? Number(((totalPayoutToday / totalBetToday) * 100).toFixed(2)) : 0;
+
+  return {
+    dateLagos: todayKey,
+    totalBetToday,
+    totalPayoutToday,
+    ceoProfitToday,
+    actualRtpToday,
+    roundsCount,
+    crashedRoundsCount,
+    instantCrashCount,
+    biggestWin,
+    rtpTargetPercent: 97,
+    minStake: DSJ_MIN_STAKE,
+    maxStake: DSJ_MAX_STAKE,
+    maxWinCap: DSJ_MAX_WIN_CAP,
+    maxCrashMultiplier: DSJ_MAX_CRASH
+  };
+}
+

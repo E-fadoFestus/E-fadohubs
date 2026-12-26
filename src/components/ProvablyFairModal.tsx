@@ -38,16 +38,11 @@ async function computeProvablyFairCrashClient(serverSeed: string, clientSeed: st
   const hash = await hmacSha256Hex(serverSeed, `${clientSeed}:${nonce}`);
   const h = parseInt(hash.slice(0, 13), 16);
   const e = Math.pow(2, 52);
-  const random = Math.min(0.999, Math.max(0, h / e));
+  const randomNumber = Math.min(0.999999, Math.max(0, h / e));
 
-  const hashEdge = await hmacSha256Hex(serverSeed, `${clientSeed}:${nonce}:edge`);
-  const hEdge = parseInt(hashEdge.slice(0, 13), 16);
-  const houseEdgeRoll = hEdge / e;
-
-  let crashPoint = houseEdgeRoll < 0.02 ? 1.00 : 0.99 / (1.0 - random);
-  if (crashPoint < 1.00) crashPoint = 1.00;
-  if (crashPoint > 1000.0) crashPoint = 1000.0;
-  return Number(crashPoint.toFixed(2));
+  let crashPoint = Math.max(1.00, 0.97 / (1.0 - randomNumber));
+  if (crashPoint > 100.0) crashPoint = 100.0;
+  return Math.floor(crashPoint * 100) / 100;
 }
 
 export const ProvablyFairModal: React.FC<ProvablyFairModalProps> = ({
