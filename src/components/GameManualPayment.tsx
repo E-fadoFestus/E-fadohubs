@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { 
   Copy, 
   Check, 
@@ -155,37 +156,8 @@ export const GameManualPayment: React.FC<GameManualPaymentProps> = ({ user, onSu
         return;
       }
 
-      const creditAmount = pinData.amount || 1000;
-
-      // Update user wallet balance & write transaction record in Firestore
-      const userRef = doc(db, 'users', user.uid);
-      
-      await updateDoc(userRef, {
-        depositWallet: increment(creditAmount)
-      });
-
-      // Update PIN status to completed
-      await updateDoc(pinRef, {
-        status: 'completed',
-        activatedAt: serverTimestamp()
-      }).catch(() => {});
-
-      // Add Completed Transaction record
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        userEmail: user.email,
-        type: 'deposit',
-        amount: creditAmount,
-        fee: 0,
-        currency: 'NGN',
-        status: 'completed',
-        method: 'Manual Game PIN',
-        hub: 'GAMES',
-        purpose: 'Manual Game Arena Funding Code Activation',
-        reference: trimmedCode,
-        description: `Manual Deposit Code ${trimmedCode} activated successfully. Wallet funded.`,
-        timestamp: serverTimestamp()
-      });
+      const res = await walletOpsApi.redeemPin(trimmedCode);
+      const creditAmount = Number(res.creditAmount || 0);
 
       setVerificationSuccess(`Success! Wallet credited with ₦${creditAmount.toLocaleString()}.`);
       setGeneratedCode(null);

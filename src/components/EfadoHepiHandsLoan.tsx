@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { openSupportHelpForm } from '../utils/helpSupport';
 import { 
   LayoutDashboard, 
@@ -324,42 +325,8 @@ export const EfadoHepiHandsLoan: React.FC<EfadoHepiHandsLoanProps> = ({ user }) 
         createdAt: serverTimestamp()
       });
 
-      // 3. Update application status to 'approved'
-      await updateDoc(doc(db, 'loan_applications', app.id!), {
-        status: 'approved',
-        fundedBy: myVendorProfile.businessName,
-        fundedAt: serverTimestamp()
-      });
-
-      // 4. Adjust Player Wallets (Lender is debited, Borrower is credited)
-      await updateDoc(doc(db, 'users', user.uid), {
-        playerWallet: increment(-app.amount)
-      });
-
-      await updateDoc(doc(db, 'users', app.userId), {
-        playerWallet: increment(app.amount)
-      });
-
-      // 5. Add transactions to both users
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        userName: user.displayName || user.email,
-        amount: -app.amount,
-        type: 'loan_funded',
-        category: 'Lending',
-        description: `Disbursed loan funding to borrower ${app.userName}`,
-        timestamp: serverTimestamp()
-      });
-
-      await addDoc(collection(db, 'transactions'), {
-        userId: app.userId,
-        userName: app.userName,
-        amount: app.amount,
-        type: 'loan_received',
-        category: 'Borrowing',
-        description: `Disbursed loan principal funded by ${myVendorProfile.businessName}`,
-        timestamp: serverTimestamp()
-      });
+      // 3. Atomically approve, debit lender, credit borrower & log both transactions on the server
+      await walletOpsApi.loanFund(app.id!, myVendorProfile.businessName);
 
       alert(`Success! You have successfully funded the loan request of ${formatPrice(app.amount)} for ${app.userName}. The loan is now active!`);
     } catch (err) {
@@ -401,8 +368,13 @@ export const EfadoHepiHandsLoan: React.FC<EfadoHepiHandsLoanProps> = ({ user }) 
           return;
         }
         
-        await updateDoc(doc(db, 'users', user.uid), {
-          playerWallet: increment(-amountToPay)
+        await walletOpsApi.debit({
+          amount: amountToPay,
+          currency: selectedCurrency.code,
+          sourceWallet: 'playerWallet',
+          type: 'payment',
+          purpose: 'Loan Repayment',
+          description: `Installment repayment successfully settled via EFADO Wallet.`
         });
       }
       
@@ -421,16 +393,16 @@ export const EfadoHepiHandsLoan: React.FC<EfadoHepiHandsLoanProps> = ({ user }) 
         status: isClosed ? 'closed' : activeLoan.status
       });
       
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'payment',
-        amount: amountToPay,
-        currency: selectedCurrency.code,
-        status: 'completed',
-        purpose: 'Loan Repayment',
-        description: `Installment repayment successfully settled via ${selectedRepaymentMethod === 'wallet' ? 'EFADO Wallet' : 'Flutterwave Core'}.`,
-        timestamp: serverTimestamp()
-      });
+      if (selectedRepaymentMethod !== 'wallet') {
+        await walletOpsApi.logTx({
+          type: 'payment',
+          amount: amountToPay,
+          currency: selectedCurrency.code,
+          status: 'completed',
+          purpose: 'Loan Repayment',
+          description: `Installment repayment successfully settled via Flutterwave Core.`
+        });
+      }
       
       await addDoc(collection(db, 'repayments'), {
         userId: user.uid,

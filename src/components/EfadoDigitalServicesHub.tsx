@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import {
   Zap,
   Coins,
@@ -1107,52 +1108,16 @@ export const EfadoDigitalServicesHub: React.FC<EfadoDigitalServicesHubProps> = (
     }
 
     try {
-      await runTransaction(db, async (tx) => {
-        if (vendingPayMethod === 'deposit_wallet') {
-          const pocketRef = doc(db, 'wallets', user.uid, 'NGN', 'depositWallet');
-          const pocketSnap = await tx.get(pocketRef);
-          const oldBal = pocketSnap.exists()
-            ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-            : 0;
-          if (oldBal < purchaseCostNGN) {
-            throw new Error('Insufficient funds in your Deposit Wallet.');
-          }
-          const newBal = oldBal - purchaseCostNGN;
-          tx.set(
-            pocketRef,
-            {
-              balance: newBal,
-              depositWallet: newBal,
-              currency: 'NGN',
-              updatedAt: serverTimestamp()
-            },
-            { merge: true }
-          );
-        } else {
-          const userRef = doc(db, 'users', user.uid);
-          const userSnap = await tx.get(userRef);
-          const oldWin = userSnap.exists() ? Number(userSnap.data()?.playerWallet ?? 0) || 0 : 0;
-          if (oldWin < purchaseCostNGN) {
-            throw new Error('Insufficient funds in your Win Wallet.');
-          }
-          tx.update(userRef, {
-            playerWallet: oldWin - purchaseCostNGN
-          });
-        }
-      });
-
       const planObj =
         vendingType === 'data' ? opObj.plans.find((p) => p.id === vendingSelectedDataPlanId) : undefined;
 
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'payment',
+      await walletOpsApi.debit({
         amount: purchaseCostNGN,
         currency: 'NGN',
-        status: 'completed',
+        sourceWallet: vendingPayMethod === 'deposit_wallet' ? 'depositWallet' : 'playerWallet',
+        type: 'payment',
         purpose: `VTU Refill - ${opObj.name}`,
-        description: `Vended ${vendingType === 'airtime' ? '₦' + purchaseCostNGN + ' Airtime' : 'Data Bundle'} to ${vendingPhone}.`,
-        timestamp: serverTimestamp()
+        description: `Vended ${vendingType === 'airtime' ? '₦' + purchaseCostNGN + ' Airtime' : 'Data Bundle'} to ${vendingPhone}.`
       });
 
       await addDoc(collection(db, 'vending_purchases'), {

@@ -31,10 +31,11 @@ import confetti from 'canvas-confetti';
 import { UserProfile, AdminStats, Transaction } from '../types';
 import { useCurrency } from '../lib/CurrencyContext';
 import { CurrencySelector } from './CurrencySelector';
+import { arenaGameApi } from '../services/arenaGameApi';
 
 interface Card {
   id: number;
-  value: number;
+  value: number | null;
   color: string;
   isBigWin: boolean;
 }
@@ -42,16 +43,18 @@ interface Card {
 interface EfadoMoneyCardProps {
   onClose: () => void;
   user: UserProfile;
-  onResult: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium', payoutOverride?: number) => Promise<void>;
+  onResult?: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium', payoutOverride?: number) => Promise<void>;
+  onBalanceRefresh?: () => void;
   onUpdateBalance?: (amount: number, type: 'deposit' | 'withdrawal', accountDetails?: any) => Promise<void>;
   onOpenWallet?: (tab: 'deposit' | 'withdraw') => void;
 }
 
-export const EfadoMoneyCard: React.FC<EfadoMoneyCardProps> = ({ onClose, user, onResult, onUpdateBalance, onOpenWallet }) => {
+export const EfadoMoneyCard: React.FC<EfadoMoneyCardProps> = ({ onClose, user, onBalanceRefresh, onOpenWallet }) => {
   const { formatPrice, selectedCurrency } = useCurrency();
   const [currentStage, setCurrentStage] = useState(0);
   const [cards, setCards] = useState<Card[]>([]);
   const [shuffling, setShuffling] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [revealedCardId, setRevealedCardId] = useState<number | null>(null);
   const [gameState, setGameState] = useState<'IDLE' | 'PLAYING' | 'REVEALED'>('IDLE');
   const [isMuted, setIsMuted] = useState(false);
@@ -92,14 +95,14 @@ export const EfadoMoneyCard: React.FC<EfadoMoneyCardProps> = ({ onClose, user, o
   ];
 
   const initializeCards = useCallback(() => {
-    const allValues = [...baseValues, bigWinValue];
-    const newCards = allValues.map((val, index) => ({
+    const newCards: Card[] = cardColors.map((color, index) => ({
       id: index,
-      value: val,
-      color: cardColors[index],
-      isBigWin: index === 5
+      value: null,
+      color,
+      isBigWin: false
     }));
     setCards(newCards);
+    setSessionId(null);
   }, [currentStage]);
 
   useEffect(() => {
@@ -134,126 +137,136 @@ export const EfadoMoneyCard: React.FC<EfadoMoneyCardProps> = ({ onClose, user, o
     window.speechSynthesis.speak(utterance);
   };
 
-  const handleStart = () => {
-    if (balance < stake) {
+  const handleStart = async () => {
+    if (balance + (winWallet || 0) < stake) {
       setMessage("Insufficient Funds / Balance");
       openShadowWallet('deposit');
       setTimeout(() => setMessage(null), 4000);
       return;
     }
 
-    setGameState('PLAYING');
+    setMessage(null);
     setRevealedCardId(null);
     setShuffling(true);
+    setGameState('PLAYING');
     playSound('shuffle');
     narrate("Shuffling the cards. Keep your eyes on the prize!");
 
-    // Shuffle the cards array AND randomize values across colors
-    setTimeout(() => {
-      const allValues = [...baseValues, bigWinValue];
-      // Shuffle the values independently of the card objects
-      const shuffledValues = [...allValues].sort(() => Math.random() - 0.5);
-      
-      setCards(prev => {
-        // Reassign shuffled values to existing card objects (which have fixed colors)
-        const updatedCards = prev.map((card, index) => ({
-          ...card,
-          value: shuffledValues[index],
-          isBigWin: shuffledValues[index] === bigWinValue
-        }));
-        // Then shuffle the positions of the cards themselves
-        return [...updatedCards].sort(() => Math.random() - 0.5);
-      });
-      
+    try {
+      // Server shuffles card values with CSPRNG and returns face-down cards ONLY
+      const startRes = await arenaGameApi.cardStart({ stageIdx: currentStage });
+      setSessionId(startRes.sessionId);
+      onBalanceRefresh?.();
+
+      setTimeout(() => {
+        const faceDownCards: Card[] = (startRes.cards || [0, 1, 2, 3, 4, 5].map((id: number) => ({ id }))).map(
+          (c: { id: number }, idx: number) => ({
+            id: c.id,
+            value: null,
+            color: cardColors[idx % cardColors.length],
+            isBigWin: false
+          })
+        );
+        setCards(faceDownCards);
+        setShuffling(false);
+        narrate("Cards are set. Pick your lucky card now!");
+      }, 1500);
+    } catch (err: any) {
       setShuffling(false);
-      narrate("Cards are set. Pick your lucky card now!");
-    }, 1500);
+      setGameState('IDLE');
+      setMessage(err?.message || 'Unable to start Money Card round.');
+      setTimeout(() => setMessage(null), 4000);
+    }
   };
 
-  const handleCardClick = (card: Card) => {
+  const handleCardClick = async (card: Card) => {
     if (shuffling || revealedCardId !== null) return;
 
     if (gameState === 'IDLE') {
-      handleStart();
+      void handleStart();
       return;
     }
 
-    if (gameState !== 'PLAYING') return;
+    if (gameState !== 'PLAYING' || !sessionId) return;
 
     setRevealedCardId(card.id);
     setGameState('REVEALED');
     playSound('click');
 
-    const isWin = card.value >= stake;
-    const isBigWin = card.isBigWin;
+    try {
+      // Server reveals selected card value & credits winnings idempotently
+      const pickRes = await arenaGameApi.cardPick(sessionId, card.id);
+      const revealedVal = Number(pickRes.cardValue ?? 0);
+      const isWin = Boolean(pickRes.isWin);
+      const isBigWin = Boolean(pickRes.isBigWin);
 
-    setTimeout(async () => {
-      if (isWin) {
-        setWinAmount(card.value);
-        setIsBigWinCelebration(isBigWin);
-        setShowWinOverlay(true);
-        playSound('win');
-        playSound('applause');
-
-        if (isBigWin) {
-          // Massive champion sprays for Big Win
-          const duration = 7 * 1000;
-          const animationEnd = Date.now() + duration;
-          const defaults = { startVelocity: 45, spread: 360, ticks: 100, zIndex: 1000 };
-
-          const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
-
-          const interval: any = setInterval(function() {
-            const timeLeft = animationEnd - Date.now();
-
-            if (timeLeft <= 0) {
-              return clearInterval(interval);
-            }
-
-            const particleCount = 150 * (timeLeft / duration);
-            // Champion sprays from multiple points
-            confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 }, colors: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF'] });
-            confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 }, colors: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF'] });
-            confetti({ ...defaults, particleCount, origin: { x: 0.5, y: 0.5 }, colors: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF'] });
-          }, 250);
-
-          narrate(`UNBELIEVABLE! BIG WIN! You found the EFADO Ultimate Card worth ${formatPrice(card.value)} ${selectedCurrency.name}! You are a champion!`);
-        } else {
-          // Standard champion sprays
-          const count = 200;
-          const defaults = {
-            origin: { y: 0.7 },
-            zIndex: 1000
-          };
-
-          function fire(particleRatio: number, opts: any) {
-            confetti({
-              ...defaults,
-              ...opts,
-              particleCount: Math.floor(count * particleRatio)
-            });
-          }
-
-          fire(0.25, { spread: 26, startVelocity: 55 });
-          fire(0.2, { spread: 60 });
-          fire(0.35, { spread: 100, decay: 0.91, scalar: 0.8 });
-          fire(0.1, { spread: 120, startVelocity: 25, decay: 0.92, scalar: 1.2 });
-          fire(0.1, { spread: 120, startVelocity: 45 });
-
-          narrate(`Excellent! You won ${formatPrice(card.value)} ${selectedCurrency.name}. Great choice!`);
-        }
-        
-        // Hide overlay after some time
-        setTimeout(() => setShowWinOverlay(false), 5000);
+      if (Array.isArray(pickRes.allCards)) {
+        setCards((prev) =>
+          prev.map((c) => {
+            const match = pickRes.allCards.find((ac: any) => ac.id === c.id);
+            return match ? { ...c, value: Number(match.value), isBigWin: Boolean(match.isBigWin) } : c;
+          })
+        );
       } else {
-        playSound('loss');
-        narrate(`Not quite the big one. You got ${formatPrice(card.value)} ${selectedCurrency.name}. Try again to hit the jackpot!`);
+        setCards((prev) =>
+          prev.map((c) => (c.id === card.id ? { ...c, value: revealedVal, isBigWin } : c))
+        );
       }
 
-      // Sync with Firestore
-      const multiplier = card.value / stake;
-      await onResult(multiplier, stake, 'moneyCard');
-    }, 500);
+      onBalanceRefresh?.();
+
+      setTimeout(() => {
+        if (isWin) {
+          setWinAmount(revealedVal);
+          setIsBigWinCelebration(isBigWin);
+          setShowWinOverlay(true);
+          playSound('win');
+          playSound('applause');
+
+          if (isBigWin) {
+            const duration = 7 * 1000;
+            const animationEnd = Date.now() + duration;
+            const defaults = { startVelocity: 45, spread: 360, ticks: 100, zIndex: 1000 };
+            const randomInRange = (min: number, max: number) => Math.random() * (max - min) + min;
+
+            const interval: any = setInterval(function () {
+              const timeLeft = animationEnd - Date.now();
+              if (timeLeft <= 0) {
+                return clearInterval(interval);
+              }
+              const particleCount = 150 * (timeLeft / duration);
+              confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 }, colors: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF'] });
+              confetti({ ...defaults, particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 }, colors: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF'] });
+              confetti({ ...defaults, particleCount, origin: { x: 0.5, y: 0.5 }, colors: ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF'] });
+            }, 250);
+
+            narrate(`UNBELIEVABLE! BIG WIN! You found the EFADO Ultimate Card worth ${formatPrice(revealedVal)} ${selectedCurrency.name}! You are a champion!`);
+          } else {
+            const count = 200;
+            const defaults = { origin: { y: 0.7 }, zIndex: 1000 };
+            function fire(particleRatio: number, opts: any) {
+              confetti({ ...defaults, ...opts, particleCount: Math.floor(count * particleRatio) });
+            }
+            fire(0.25, { spread: 26, startVelocity: 55 });
+            fire(0.2, { spread: 60 });
+            fire(0.35, { spread: 100, decay: 0.91, scalar: 0.8 });
+            fire(0.1, { spread: 120, startVelocity: 25, decay: 0.92, scalar: 1.2 });
+            fire(0.1, { spread: 120, startVelocity: 45 });
+
+            narrate(`Excellent! You won ${formatPrice(revealedVal)} ${selectedCurrency.name}. Great choice!`);
+          }
+          setTimeout(() => setShowWinOverlay(false), 5000);
+        } else {
+          playSound('loss');
+          narrate(`Not quite the big one. You got ${formatPrice(revealedVal)} ${selectedCurrency.name}. Try again to hit the jackpot!`);
+        }
+      }, 450);
+    } catch (err: any) {
+      setRevealedCardId(null);
+      setGameState('PLAYING');
+      setMessage(err?.message || 'Unable to reveal card.');
+      setTimeout(() => setMessage(null), 4000);
+    }
   };
 
   const resetGame = () => {
@@ -503,7 +516,9 @@ export const EfadoMoneyCard: React.FC<EfadoMoneyCardProps> = ({ onClose, user, o
                       <div className="text-center relative z-10 w-full h-full flex flex-col items-center justify-center">
                         <p className="text-[8px] font-black text-white/70 uppercase tracking-[0.4em] mb-2">EFADO</p>
                         <div className="relative inline-block">
-                          <p className="text-4xl md:text-5xl font-display font-black text-white drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]">{formatPrice(card.value)}</p>
+                          <p className="text-4xl md:text-5xl font-display font-black text-white drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]">
+                            {card.value !== null ? formatPrice(card.value) : '—'}
+                          </p>
                           <div className="absolute -inset-6 bg-white/10 blur-3xl rounded-full -z-10" />
                         </div>
                         {card.isBigWin && (

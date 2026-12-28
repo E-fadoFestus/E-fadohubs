@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { openSupportHelpForm } from '../utils/helpSupport';
 import { 
   Users, 
@@ -435,23 +436,18 @@ export const EfadoCommunityHubs: React.FC<EfadoCommunityHubsProps> = ({ user, on
     const penaltyAmount = selectedGroup.contributionAmount * 0.03;
     
     try {
-      // In a real app, we'd deduct from user wallet and add to CEO wallet
-      // For now, we update the membership to mark penalty as paid
+      await walletOpsApi.debit({
+        amount: penaltyAmount,
+        currency: selectedGroup.currency,
+        sourceWallet: 'depositWallet',
+        type: 'payment',
+        purpose: 'CSCC Late Penalty',
+        description: `Late Penalty for ${selectedGroup.name} - Cycle ${selectedGroup.currentCycleIndex + 1}`
+      });
+
       const updatedPenalties = { ...membership.penaltiesPaid, [selectedGroup.currentCycleIndex]: true };
       await updateDoc(doc(db, 'cscc_memberships', membership.id!), {
         penaltiesPaid: updatedPenalties
-      });
-      
-      // Also log transaction to CEO account (simulated)
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'payment',
-        amount: penaltyAmount,
-        currency: selectedGroup.currency,
-        status: 'completed',
-        description: `Late Penalty for ${selectedGroup.name} - Cycle ${selectedGroup.currentCycleIndex + 1}`,
-        timestamp: serverTimestamp(),
-        recipient: 'CEO_ACCOUNT'
       });
 
       alert(`Penalty of ${formatPrice(penaltyAmount)} paid successfully!`);
@@ -689,47 +685,11 @@ export const EfadoCommunityHubs: React.FC<EfadoCommunityHubsProps> = ({ user, on
         return;
       }
 
-      // Execute transaction batch write
-      const senderRef = doc(db, 'users', user.uid);
-      const recipientRef = doc(db, 'users', targetId);
-
-      await runTransaction(db, async (tx) => {
-        const currencyField = transferCurrency === 'NGN' ? 'depositWallet' : `${transferCurrency.toLowerCase()}_balance`;
-        
-        // update sender
-        tx.update(senderRef, {
-          [currencyField]: increment(-amt)
-        });
-
-        // update receiver
-        tx.update(recipientRef, {
-          [currencyField]: increment(amt)
-        });
-      });
-
-      // Log transaction records on Firestore under transactions collection for record keeping (master ledger)
-      // Log for Sender
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'payment',
+      await walletOpsApi.p2pTransfer({
+        targetUserId: targetId,
         amount: amt,
         currency: transferCurrency,
-        status: 'completed',
-        description: `Instant peer-to-peer transfer to ${targetData.displayName || targetData.fullName || transferTargetEmail}`,
-        timestamp: serverTimestamp(),
-        reference: `TX-TRF-SEN-${Math.random().toString(36).substring(2, 10).toUpperCase()}`
-      });
-
-      // Log for Receiver
-      await addDoc(collection(db, 'transactions'), {
-        userId: targetId,
-        type: 'deposit',
-        amount: amt,
-        currency: transferCurrency,
-        status: 'completed',
-        description: `Instant peer-to-peer transfer from ${user.displayName || user.fullName || user.email}`,
-        timestamp: serverTimestamp(),
-        reference: `TX-TRF-REC-${Math.random().toString(36).substring(2, 10).toUpperCase()}`
+        description: `Instant peer-to-peer transfer to ${targetData.displayName || targetData.fullName || transferTargetEmail}`
       });
 
       alert(`Successfully transferred ${amt.toLocaleString()} ${transferCurrency} to ${targetData.displayName || targetData.fullName || transferTargetEmail}!`);
@@ -798,15 +758,13 @@ export const EfadoCommunityHubs: React.FC<EfadoCommunityHubsProps> = ({ user, on
         }
       });
 
-      // Write a pending transaction log as well
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
+      // Write a pending transaction log via server ledger endpoint
+      await walletOpsApi.logTx({
         type: 'withdrawal',
         amount: amt,
         currency: withdrawCur,
         status: 'pending',
         description: `Strategic withdrawal of ${amt.toLocaleString()} ${withdrawCur} to ${withdrawSelBank === 'Other' ? withdrawCustBank : withdrawSelBank} (${withdrawAccNum})`,
-        timestamp: serverTimestamp(),
         reference: `TX-WD-PEN-${Math.random().toString(36).substring(2, 10).toUpperCase()}`
       });
 
@@ -2037,15 +1995,13 @@ export const EfadoCommunityHubs: React.FC<EfadoCommunityHubsProps> = ({ user, on
         status: isFinished ? 'completed' : 'active'
       });
       
-      // Log transaction for audit
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
+      // Log milestone via server ledger endpoint
+      await walletOpsApi.logTx({
         type: 'payment',
         amount: group.contributionAmount,
         currency: group.currency,
         status: 'completed',
-        description: `Operational milestone: Advanced ${group.name} to Cycle #${nextIndex + 1}`,
-        timestamp: serverTimestamp()
+        description: `Operational milestone: Advanced ${group.name} to Cycle #${nextIndex + 1}`
       });
 
       alert(isFinished ? 'Group Savings Cycle completed successfully!' : `Successfully advanced to Cycle #${nextIndex + 1}!`);
@@ -2056,37 +2012,7 @@ export const EfadoCommunityHubs: React.FC<EfadoCommunityHubsProps> = ({ user, on
   };
 
   const handleDeposit = async () => {
-    const amt = parseFloat(depositAmount);
-    if (isNaN(amt) || amt <= 0) {
-      alert('Please enter a valid amount.');
-      return;
-    }
-    setIsDepositing(true);
-    try {
-      const userDocRef = doc(db, 'users', user.uid);
-      await updateDoc(userDocRef, {
-        depositWallet: (user.depositWallet || 0) + amt
-      });
-      
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'deposit',
-        amount: amt,
-        currency: 'NGN',
-        status: 'completed',
-        description: `Strategic deposit to Investment Capital via ${depositMethod.toUpperCase()}`,
-        timestamp: serverTimestamp(),
-        method: depositMethod
-      });
-      
-      alert(`Deposit of ${formatPrice(amt)} credited successfully to your Deposit Wallet!`);
-      setDepositAmount('');
-    } catch (err) {
-      console.error(err);
-      alert('Deposit transaction failed.');
-    } finally {
-      setIsDepositing(false);
-    }
+    alert('Deposits must be completed through the verified EFADO Wallet Cashier (Paystack / Bank Transfer). Direct browser wallet credits are disabled.');
   };
 
   const handleWithdraw = async () => {
@@ -2101,26 +2027,15 @@ export const EfadoCommunityHubs: React.FC<EfadoCommunityHubsProps> = ({ user, on
     }
     setIsWithdrawing(true);
     try {
-      const userDocRef = doc(db, 'users', user.uid);
-      if (amt <= (user.cashOutWallet || 0)) {
-        await updateDoc(userDocRef, {
-          cashOutWallet: Math.max(0, (user.cashOutWallet || 0) - amt)
-        });
-      } else {
-        await updateDoc(userDocRef, {
-          playerWallet: Math.max(0, (user.playerWallet || 0) - amt)
-        });
-      }
-
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'withdrawal',
+      const sourceWallet = amt <= (user.cashOutWallet || 0) ? 'cashOutWallet' : 'playerWallet';
+      await walletOpsApi.withdrawalRequest({
         amount: amt,
         currency: 'NGN',
-        status: 'completed',
+        sourceWallet,
+        feeRate: 0,
+        method: withdrawMethod,
         description: `Strategic withdraw of ${formatPrice(amt)} to ${withdrawBankName || 'External Crypto Node'} (${withdrawAccount})`,
-        timestamp: serverTimestamp(),
-        method: withdrawMethod
+        accountDetails: { method: withdrawMethod, bankName: withdrawBankName, accountNumber: withdrawAccount, beneficiary: withdrawBeneficiary }
       });
       
       alert(`Strategic Drawdown of ${formatPrice(amt)} initiated successfully!`);

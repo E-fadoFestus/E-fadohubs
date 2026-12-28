@@ -51,6 +51,7 @@ interface UniversalHubPageProps {
   onLogin?: () => void;
   onResult: (winAmount: number, gameId: string, stake: number, metadata?: any) => void;
   onStakeDeduction?: (amount: number, gameId: string) => Promise<void>;
+  onBalanceRefresh?: () => void;
   onUpdateBalance?: (amount: number) => void;
   onWalletUpdate?: (amount: number, type: 'deposit' | 'withdrawal' | 'game_bet' | 'game_win', accountDetails?: any) => Promise<void>;
 }
@@ -66,6 +67,7 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
   onLogin,
   onResult,
   onStakeDeduction,
+  onBalanceRefresh,
   onUpdateBalance,
   onWalletUpdate
 }) => {
@@ -153,6 +155,7 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
         wallet={wallet}
         onResult={onResult}
         onStakeDeduction={onStakeDeduction}
+        onBalanceRefresh={onBalanceRefresh}
         onOpenCashier={onOpenCashier}
         onLogin={onLogin}
         onNavigateHome={onNavigateHome}
@@ -169,6 +172,7 @@ export const UniversalHubPage: React.FC<UniversalHubPageProps> = ({
             wallet={wallet}
             onResult={onResult}
             onStakeDeduction={onStakeDeduction}
+            onBalanceRefresh={onBalanceRefresh}
             onOpenCashier={onOpenCashier}
             onLogin={onLogin}
             onNavigateHome={onNavigateHome}

@@ -33,12 +33,14 @@ import { UserProfile, AdminStats, Transaction } from '../types';
 import { db, doc, onSnapshot, updateDoc, increment } from '../firebase';
 import { useCurrency } from '../lib/CurrencyContext';
 import { CurrencySelector } from './CurrencySelector';
+import { arenaGameApi } from '../services/arenaGameApi';
 
 interface LuckySpinWheelProps {
   onClose: () => void;
   initialStageIdx?: number;
   user: UserProfile;
-  onResult: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame') => Promise<void>;
+  onResult?: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame') => Promise<void>;
+  onBalanceRefresh?: () => void;
   onOpenWallet?: (tab: 'deposit' | 'withdraw') => void;
 }
 
@@ -71,7 +73,7 @@ const ELITE_TIERS = [
   { name: 'MASTER', multiplier: 50, color: '#FF0000', glow: 'shadow-[0_0_20px_rgba(255,0,0,0.5)]' },
 ];
 
-export const LuckySpinWheel: React.FC<LuckySpinWheelProps> = ({ onClose, initialStageIdx = 0, user, onResult, onOpenWallet }) => {
+export const LuckySpinWheel: React.FC<LuckySpinWheelProps> = ({ onClose, initialStageIdx = 0, user, onBalanceRefresh, onOpenWallet }) => {
   const { formatPrice, selectedCurrency } = useCurrency();
   const [gameMode, setGameMode] = useState<'standard' | 'elite'>('standard');
   const [eliteTierIdx, setEliteTierIdx] = useState(0);
@@ -82,6 +84,9 @@ export const LuckySpinWheel: React.FC<LuckySpinWheelProps> = ({ onClose, initial
   const [currentStageIdx, setCurrentStageIdx] = useState(initialStageIdx);
   const [showStageDropdown, setShowStageDropdown] = useState(false);
   const [currentView, setCurrentView] = useState<'game' | 'wallets'>('game');
+  const [spinError, setSpinError] = useState<string | null>(null);
+  const [isGamePaused, setIsGamePaused] = useState(false);
+  const [fairProof, setFairProof] = useState<{ serverSeedHash: string; serverSeed?: string } | null>(null);
 
   const openShadowWallet = (tab: 'deposit' | 'withdraw') => {
     if (onOpenWallet) {
@@ -104,11 +109,21 @@ export const LuckySpinWheel: React.FC<LuckySpinWheelProps> = ({ onClose, initial
   const userId = user.uid.slice(0, 5).toUpperCase();
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, 'adminStats', 'settings'), (snap) => {
-      if (snap.exists()) {
-        setSystemSettings(snap.data() as any);
+    const unsub = onSnapshot(
+      doc(db, 'adminStats', 'settings'),
+      (snap) => {
+        if (snap.exists()) {
+          setSystemSettings(snap.data() as any);
+        }
+      },
+      (err) => {
+        console.warn('LuckySpin settings listener warning:', err?.message || err);
       }
-    });
+    );
+    arenaGameApi
+      .getStatus()
+      .then((res) => setIsGamePaused(Boolean(res?.pausedGames?.spinGame)))
+      .catch(() => {});
     return () => unsub();
   }, []);
   
@@ -168,145 +183,155 @@ export const LuckySpinWheel: React.FC<LuckySpinWheelProps> = ({ onClose, initial
 
   const spinWheel = async () => {
     if (isSpinning) return;
-    if (systemSettings.maintenanceMode) {
+    if (systemSettings.maintenanceMode || isGamePaused) {
       setMaintenanceError(true);
       setTimeout(() => setMaintenanceError(false), 3000);
       return;
     }
 
     const stakeAmount = gameMode === 'standard' ? currentStage.stake : customStake;
-    if (user.depositWallet < stakeAmount) {
+    if (user.depositWallet + (user.playerWallet || 0) < stakeAmount) {
       setInsufficientFundsError(true);
       setTimeout(() => setInsufficientFundsError(false), 4000);
       openShadowWallet('deposit');
       return;
     }
 
+    setSpinError(null);
     setIsSpinning(true);
     setWinner(null);
+    setFairProof(null);
 
-    const extraDegrees = Math.floor(Math.random() * 360);
-    const totalDegrees = 1800 + extraDegrees;
+    try {
+      // Server decides segment via CSPRNG & deducts stake atomically before wheel spins
+      const startRes = await arenaGameApi.spinStart({
+        gameMode,
+        stageIdx: currentStageIdx,
+        eliteTierIdx,
+        customStake
+      });
+      setFairProof({ serverSeedHash: startRes.serverSeedHash });
+      onBalanceRefresh?.();
 
-    await controls.start({
-      rotate: totalDegrees,
-      transition: {
-        duration: 5,
-        ease: [0.15, 0, 0.15, 1],
-      },
-    });
+      const totalDegrees = Number(startRes.totalDegrees || 1800);
+      await controls.set({ rotate: 0 });
+      await controls.start({
+        rotate: totalDegrees,
+        transition: {
+          duration: 5,
+          ease: [0.15, 0, 0.15, 1],
+        },
+      });
 
-    const actualDegrees = totalDegrees % 360;
-    const segmentAngle = 360 / segments.length;
-    const winningIndex = Math.floor(((360 - actualDegrees) % 360) / segmentAngle);
-    const winningLabel = segments[winningIndex].label;
-    
-    const isTarget = gameMode === 'standard' 
-      ? winningLabel === currentStage.target.toString()
-      : parseInt(winningLabel) > 0; // In Elite mode, only non-zero wins are champion wins
-    
-    setWinner(winningLabel);
-    setIsTargetWin(isTarget);
-    setIsSpinning(false);
+      // Server reveals outcome & credits winnings idempotently
+      const revealRes = await arenaGameApi.spinReveal(startRes.sessionId);
+      const winningLabel = String(revealRes.winningLabel ?? '0');
+      const isTarget = Boolean(revealRes.isTargetWin);
 
-    // Celebration Effects
-    if (parseInt(winningLabel) > 0) {
-      const applause = new Audio('https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3');
-      applause.play().catch(e => console.log('Audio play failed:', e));
+      setFairProof({ serverSeedHash: revealRes.serverSeedHash, serverSeed: revealRes.serverSeed });
+      setWinner(winningLabel);
+      setIsTargetWin(isTarget);
+      setIsSpinning(false);
+      onBalanceRefresh?.();
 
-      // Voice Announcement
-      if ('speechSynthesis' in window) {
-        const announcement = new SpeechSynthesisUtterance();
-        announcement.text = isTarget 
-          ? `Champion Win! You have won ${winningLabel} ${selectedCurrency.name}!` 
-          : `Congratulations! You won ${winningLabel} ${selectedCurrency.name}!`;
-        announcement.rate = 1;
-        announcement.pitch = 1.1;
-        window.speechSynthesis.speak(announcement);
-      }
+      // Celebration Effects
+      if (parseFloat(winningLabel) > 0) {
+        const applause = new Audio('https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3');
+        applause.play().catch(e => console.log('Audio play failed:', e));
 
-      if (isTarget) {
-        // Massive champion celebration spray - Multi-burst
-        const end = Date.now() + 4000; // Increased duration
-        const colors = ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF', '#00FFFF'];
+        if ('speechSynthesis' in window) {
+          const announcement = new SpeechSynthesisUtterance();
+          announcement.text = isTarget
+            ? `Champion Win! You have won ${winningLabel} ${selectedCurrency.name}!`
+            : `Congratulations! You won ${winningLabel} ${selectedCurrency.name}!`;
+          announcement.rate = 1;
+          announcement.pitch = 1.1;
+          window.speechSynthesis.speak(announcement);
+        }
 
-        (function frame() {
+        if (isTarget) {
+          const end = Date.now() + 4000;
+          const colors = ['#FFD700', '#FFA500', '#FF4500', '#FFFFFF', '#00FFFF'];
+
+          (function frame() {
+            confetti({
+              particleCount: 6,
+              angle: 60,
+              spread: 80,
+              origin: { x: 0, y: 0.6 },
+              colors: colors,
+              scalar: 1.5
+            });
+            confetti({
+              particleCount: 6,
+              angle: 120,
+              spread: 80,
+              origin: { x: 1, y: 0.6 },
+              colors: colors,
+              scalar: 1.5
+            });
+
+            if (Date.now() < end) {
+              requestAnimationFrame(frame);
+            }
+          }());
+
           confetti({
-            particleCount: 6, // Doubled
-            angle: 60,
-            spread: 80, // Increased spread
-            origin: { x: 0, y: 0.6 },
+            particleCount: 400,
+            spread: 150,
+            origin: { y: 0.5 },
             colors: colors,
-            scalar: 1.5 // Larger particles
+            scalar: 2.5,
+            drift: 0,
+            ticks: 300
           });
+        } else {
           confetti({
-            particleCount: 6, // Doubled
-            angle: 120,
-            spread: 80, // Increased spread
-            origin: { x: 1, y: 0.6 },
-            colors: colors,
-            scalar: 1.5 // Larger particles
+            particleCount: 200,
+            spread: 100,
+            origin: { y: 0.6 },
+            colors: ['#3B82F6', '#F97316', '#22C55E', '#FFFFFF'],
+            scalar: 1.8,
+            ticks: 200
           });
 
-          if (Date.now() < end) {
-            requestAnimationFrame(frame);
-          }
-        }());
-
-        confetti({
-          particleCount: 400, // Significantly increased
-          spread: 150, // Wider spread
-          origin: { y: 0.5 }, // Higher origin
-          colors: colors,
-          scalar: 2.5, // Much larger particles
-          drift: 0,
-          ticks: 300
-        });
+          setTimeout(() => {
+            confetti({
+              particleCount: 100,
+              spread: 70,
+              origin: { y: 0.7 },
+              colors: ['#3B82F6', '#F97316', '#22C55E'],
+              scalar: 1.2
+            });
+          }, 300);
+        }
       } else {
-        // Large sprays for regular wins
-        confetti({
-          particleCount: 200, // Increased from 60
-          spread: 100, // Increased from 50
-          origin: { y: 0.6 },
-          colors: ['#3B82F6', '#F97316', '#22C55E', '#FFFFFF'],
-          scalar: 1.8, // Larger particles
-          ticks: 200
-        });
-        
-        // Add a secondary burst for regular wins
-        setTimeout(() => {
-          confetti({
-            particleCount: 100,
-            spread: 70,
-            origin: { y: 0.7 },
-            colors: ['#3B82F6', '#F97316', '#22C55E'],
-            scalar: 1.2
-          });
-        }, 300);
+        if ('speechSynthesis' in window) {
+          const announcement = new SpeechSynthesisUtterance();
+          announcement.text = "Better luck next time! You won 0 dollars.";
+          announcement.rate = 1;
+          announcement.pitch = 0.9;
+          window.speechSynthesis.speak(announcement);
+        }
       }
-    } else {
-      // Loss announcement
-      if ('speechSynthesis' in window) {
-        const announcement = new SpeechSynthesisUtterance();
-        announcement.text = "Better luck next time! You won 0 dollars.";
-        announcement.rate = 1;
-        announcement.pitch = 0.9;
-        window.speechSynthesis.speak(announcement);
+    } catch (err: any) {
+      setIsSpinning(false);
+      if (err?.paused) {
+        setIsGamePaused(true);
+        setMaintenanceError(true);
+        setTimeout(() => setMaintenanceError(false), 3500);
+      } else {
+        setSpinError(err?.message || 'Unable to complete spin.');
+        setTimeout(() => setSpinError(null), 4000);
       }
     }
-
-    // Update Player Win Wallet on win
-    const winAmount = parseInt(winningLabel);
-    const stake = gameMode === 'standard' ? currentStage.stake : customStake;
-    const multiplier = winAmount / stake;
-    
-    await onResult(multiplier, stake, 'spinGame');
   };
 
   const resetWheel = () => {
     controls.set({ rotate: 0 });
     setWinner(null);
     setIsTargetWin(false);
+    setFairProof(null);
   };
 
   const handleCopyCode = (code: string) => {
@@ -788,8 +813,18 @@ export const LuckySpinWheel: React.FC<LuckySpinWheelProps> = ({ onClose, initial
                           <span>Insufficient Funds — Click to Fund Wallet</span>
                         </motion.button>
                       )}
+                      {spinError && (
+                        <div className="px-4 py-2 bg-rose-500/20 border border-rose-500/30 rounded-xl text-rose-300 text-xs font-bold">
+                          {spinError}
+                        </div>
+                      )}
+                      {fairProof?.serverSeedHash && !winner && (
+                        <div className="text-[10px] font-mono text-slate-400">
+                          Hash: {fairProof.serverSeedHash.slice(0, 14)}…
+                        </div>
+                      )}
                       <button
-                        disabled={isSpinning || systemSettings.maintenanceMode}
+                        disabled={isSpinning || systemSettings.maintenanceMode || isGamePaused}
                         onClick={spinWheel}
                         className={`
                           px-20 py-6 rounded-2xl font-display font-extrabold text-2xl tracking-tight transition-all

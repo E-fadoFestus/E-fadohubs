@@ -25,6 +25,29 @@ import {
   GET_HISTORY as dsjHistoryRoute,
   GET_ADMIN_STATS as dsjAdminStatsRoute,
 } from './src/app/api/game/dsj/route';
+import {
+  POST_SPIN_START as spinStartRoute,
+  POST_SPIN_REVEAL as spinRevealRoute,
+  GET_SPIN_HISTORY as spinHistoryRoute,
+  POST_CARD_START as cardStartRoute,
+  POST_CARD_PICK as cardPickRoute,
+  GET_CARD_HISTORY as cardHistoryRoute,
+  POST_TRADING_START as tradingStartRoute,
+  GET_TRADING_STATE as tradingStateRoute,
+  POST_TRADING_SETTLE as tradingSettleRoute,
+  GET_TRADING_HISTORY as tradingHistoryRoute,
+  POST_EQ_START as eqStartRoute,
+  POST_EQ_REVEAL as eqRevealRoute,
+  GET_EQ_HISTORY as eqHistoryRoute,
+  GET_QUIZ_CONFIG as quizConfigRoute,
+  POST_QUIZ_START as quizStartRoute,
+  POST_QUIZ_ANSWER as quizAnswerRoute,
+  POST_QUIZ_COMPLETE as quizCompleteRoute,
+  GET_QUIZ_HISTORY as quizHistoryRoute,
+  GET_GAMES_STATUS as gamesStatusRoute,
+  GET_ALL_GAMES_ADMIN_STATS as allGamesAdminStatsRoute,
+  POST_ADMIN_PAUSE_GAME as adminPauseGameRoute,
+} from './src/app/api/game/arena/route';
 import paymentsInitializeHandler from './api/payments/initialize';
 import paymentsVerifyHandler from './api/payments/verify';
 import paymentsBanksHandler from './api/payments/banks';
@@ -40,6 +63,7 @@ import {
   injectAdvertMetaIntoHtml,
 } from './src/app/api/adverts/service';
 import { registerWalletRoutes } from './src/lib/wallet-routes';
+import { registerWalletOpsRoutes } from './src/lib/wallet-ops-routes';
 import { registerMarketplaceRoutes } from './src/lib/marketplace-routes';
 import { registerFairlyUsedRoutes } from './src/lib/fairly-used-routes';
 import { registerServiceCorpsRoutes } from './src/lib/service-corps-routes';
@@ -524,6 +548,7 @@ registerServiceCorpsRoutes(app);
 // UNIFIED WALLET ENDPOINTS
 // ============================================================================
 registerWalletRoutes(app);
+registerWalletOpsRoutes(app);
 
 // ============================================================================
 // LIVE CLASS ROOM, YOUTUBE LINK, ATTENDANCE & CHAT ENDPOINTS
@@ -1290,6 +1315,34 @@ app.get(['/game/admin-stats', '/api/game/admin-stats', '/api/game/dsj/admin-stat
   handleAppRoute(dsjAdminStatsRoute, req, res)
 );
 app.post(['/api/game/ledger', '/api/game/ledger/'], (req: express.Request, res: express.Response) => handleAppRoute(gameLedgerRoute, req, res));
+
+// Server-authoritative routes for Lucky Spin, Money Card, Trading, Equilibrium, Quiz
+app.post('/api/game/spin/start', (req: express.Request, res: express.Response) => handleAppRoute(spinStartRoute, req, res));
+app.post('/api/game/spin/reveal', (req: express.Request, res: express.Response) => handleAppRoute(spinRevealRoute, req, res));
+app.get('/api/game/spin/history', (req: express.Request, res: express.Response) => handleAppRoute(spinHistoryRoute, req, res));
+
+app.post('/api/game/money-card/start', (req: express.Request, res: express.Response) => handleAppRoute(cardStartRoute, req, res));
+app.post('/api/game/money-card/pick', (req: express.Request, res: express.Response) => handleAppRoute(cardPickRoute, req, res));
+app.get('/api/game/money-card/history', (req: express.Request, res: express.Response) => handleAppRoute(cardHistoryRoute, req, res));
+
+app.post('/api/game/trading/start', (req: express.Request, res: express.Response) => handleAppRoute(tradingStartRoute, req, res));
+app.all('/api/game/trading/state', (req: express.Request, res: express.Response) => handleAppRoute(tradingStateRoute, req, res));
+app.post('/api/game/trading/settle', (req: express.Request, res: express.Response) => handleAppRoute(tradingSettleRoute, req, res));
+app.get('/api/game/trading/history', (req: express.Request, res: express.Response) => handleAppRoute(tradingHistoryRoute, req, res));
+
+app.post('/api/game/equilibrium/start', (req: express.Request, res: express.Response) => handleAppRoute(eqStartRoute, req, res));
+app.post('/api/game/equilibrium/reveal', (req: express.Request, res: express.Response) => handleAppRoute(eqRevealRoute, req, res));
+app.get('/api/game/equilibrium/history', (req: express.Request, res: express.Response) => handleAppRoute(eqHistoryRoute, req, res));
+
+app.get('/api/game/quiz/config', (req: express.Request, res: express.Response) => handleAppRoute(quizConfigRoute, req, res));
+app.post('/api/game/quiz/start', (req: express.Request, res: express.Response) => handleAppRoute(quizStartRoute, req, res));
+app.post('/api/game/quiz/answer', (req: express.Request, res: express.Response) => handleAppRoute(quizAnswerRoute, req, res));
+app.post('/api/game/quiz/complete', (req: express.Request, res: express.Response) => handleAppRoute(quizCompleteRoute, req, res));
+app.get('/api/game/quiz/history', (req: express.Request, res: express.Response) => handleAppRoute(quizHistoryRoute, req, res));
+
+app.get('/api/game/status', (req: express.Request, res: express.Response) => handleAppRoute(gamesStatusRoute, req, res));
+app.get('/api/game/admin/stats', (req: express.Request, res: express.Response) => handleAppRoute(allGamesAdminStatsRoute, req, res));
+app.post('/api/game/admin/pause', (req: express.Request, res: express.Response) => handleAppRoute(adminPauseGameRoute, req, res));
 
 // ============================================================================
 // EFADO NEXUS HUB - CENTRALIZED BACKEND APIS (v2.0 SPEC)

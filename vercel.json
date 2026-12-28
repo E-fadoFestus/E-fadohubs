@@ -289,6 +289,10 @@
       "destination": "/api/game-router?game=dsj&action=:action"
     },
     {
+      "source": "/api/game/:game/:action",
+      "destination": "/api/game-router?game=:game&action=:action"
+    },
+    {
       "source": "/api/game/:action",
       "destination": "/api/game-router?action=:action"
     },

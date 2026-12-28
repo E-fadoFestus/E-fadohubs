@@ -21,12 +21,14 @@ import confetti from 'canvas-confetti';
 import { UserProfile, Transaction } from '../types';
 import { useCurrency } from '../lib/CurrencyContext';
 import { CurrencySelector } from './CurrencySelector';
+import { arenaGameApi } from '../services/arenaGameApi';
 
 interface EfadoEquilibriumProps {
   user: UserProfile;
   onClose: () => void;
-  onResult: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium', payoutOverride?: number) => Promise<void>;
+  onResult?: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium', payoutOverride?: number) => Promise<void>;
   onGameStart?: (bet: number, gameId: string) => Promise<void>;
+  onBalanceRefresh?: () => void;
   onUpdateBalance: (amount: number, type: 'deposit' | 'withdrawal') => Promise<void>;
   onAddTransaction: (transaction: Omit<Transaction, 'id' | 'timestamp'>) => Promise<void>;
   onOpenWallet?: (tab: 'deposit' | 'withdraw') => void;
@@ -42,13 +44,11 @@ const VALUE_MAP: Record<number, number> = {
 export const EfadoEquilibrium: React.FC<EfadoEquilibriumProps> = ({ 
   user, 
   onClose, 
-  onResult, 
-  onGameStart,
-  onUpdateBalance,
-  onAddTransaction,
+  onBalanceRefresh,
   onOpenWallet
 }) => {
   const { formatPrice } = useCurrency();
+  const [eqError, setEqError] = useState<string | null>(null);
   const [isSpinning, setIsSpinning] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
   const [slots, setSlots] = useState<number[]>([1, 2, 3]);
@@ -115,22 +115,35 @@ export const EfadoEquilibrium: React.FC<EfadoEquilibriumProps> = ({
   };
 
   const rollSlots = async () => {
-    if (isSpinning || user.depositWallet < stakeAmount) return;
+    if (isSpinning || user.depositWallet + (user.playerWallet || 0) < stakeAmount) return;
 
+    setEqError(null);
     setIsSpinning(true);
     isSpinningRef.current = true;
     setResult(null);
     setTimeLeft(30);
 
-    // Deduct stake upfront to ensure Admin always gets it
-    if (onGameStart) {
-      await onGameStart(stakeAmount, 'equilibrium');
+    let sessionId = '';
+    let revealAtMs = Date.now() + 29000;
+    try {
+      // Server locks entry fee atomically and generates secret CSPRNG slots
+      const startRes = await arenaGameApi.equilibriumStart({ stageIdx: currentStage });
+      sessionId = startRes.sessionId;
+      revealAtMs = Number(startRes.revealAtMs || Date.now() + 29000);
+      onBalanceRefresh?.();
+    } catch (err: any) {
+      setIsSpinning(false);
+      isSpinningRef.current = false;
+      setTimeLeft(0);
+      setEqError(err?.message || 'Unable to start round.');
+      setTimeout(() => setEqError(null), 4000);
+      return;
     }
 
     // Initial sound
     playCountingSound(880, 0.2, 'triangle');
 
-    // Rapidly update slots for visual "spin" effect
+    // Visual-only jitter while server countdown elapses (real slots are hidden on server!)
     const spinInterval = setInterval(() => {
       if (!isSpinningRef.current) {
         clearInterval(spinInterval);
@@ -143,121 +156,98 @@ export const EfadoEquilibrium: React.FC<EfadoEquilibriumProps> = ({
       ]);
     }, 100);
 
-    // Continuous sound and countdown logic
     const countdownInterval = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(countdownInterval);
-          isSpinningRef.current = false;
-          return 0;
-        }
-        
-        // Rhythmic "sweet" chime every second
-        const freq = prev % 2 === 0 ? 523.25 : 659.25; // C5 and E5
+      const remaining = Math.max(0, Math.ceil((revealAtMs - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(countdownInterval);
+        isSpinningRef.current = false;
+      } else {
+        const freq = remaining % 2 === 0 ? 523.25 : 659.25;
         playCountingSound(freq, 0.1, 'sine');
-        
-        return prev - 1;
-      });
+      }
     }, 1000);
 
-    const newSlots = [
-      Math.floor(Math.random() * 3) + 1,
-      Math.floor(Math.random() * 3) + 1,
-      Math.floor(Math.random() * 3) + 1
-    ];
-
-    // Animation sequences - adjusted for 30 seconds
-    const animateSlot = async (controls: any, index: number, finalValue: number) => {
-      // Fast jitter spin
-      await controls.start({
+    const spinJitter = (controls: any) =>
+      controls.start({
         y: [-15, 15],
-        transition: { 
-          duration: 0.15, 
-          repeat: Infinity, 
-          ease: "linear" 
-        }
+        transition: { duration: 0.15, repeat: Infinity, ease: "linear" }
       });
 
-      // Wait for the 30 second countdown to finish
-      while (isSpinningRef.current) {
-        await new Promise(resolve => setTimeout(resolve, 50));
+    void spinJitter(controls1);
+    void spinJitter(controls2);
+    void spinJitter(controls3);
+
+    // Wait until server reveal time passes
+    while (Date.now() < revealAtMs + 200) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    clearInterval(spinInterval);
+    clearInterval(countdownInterval);
+    isSpinningRef.current = false;
+    setTimeLeft(0);
+
+    try {
+      const revealRes = await arenaGameApi.equilibriumReveal(sessionId);
+      const serverSlots: number[] = Array.isArray(revealRes.slots) ? revealRes.slots : [1, 2, 3];
+      const winType: 'none' | 'pair' | 'triple' = (revealRes.winType || 'none') as 'none' | 'pair' | 'triple';
+      const payout = Number(revealRes.payout || 0);
+
+      await Promise.all(
+        [controls1, controls2, controls3].map(async (controls, index) => {
+          await controls.stop();
+          setSlots((prev) => {
+            const next = [...prev];
+            next[index] = serverSlots[index];
+            return next;
+          });
+          await controls.start({
+            y: [20, 0],
+            scale: [1.2, 1],
+            transition: { duration: 0.5, type: "spring" }
+          });
+        })
+      );
+
+      playCountingSound(1046.5, 0.4, 'triangle');
+
+      if (winType === 'triple') {
+        setShake(true);
+        machineControls.start({
+          scale: [1, 1.1, 1],
+          x: [0, -10, 10, -10, 10, 0],
+          y: [0, 5, -5, 5, -5, 0],
+          transition: { duration: 0.5, times: [0, 0.2, 0.4, 0.6, 0.8, 1] }
+        });
+        confetti({
+          particleCount: 200,
+          spread: 100,
+          origin: { y: 0.6 },
+          colors: ['#FACC15', '#F59E0B', '#FFFFFF']
+        });
+      } else if (winType === 'pair') {
+        setShake(true);
+        machineControls.start({
+          scale: [1, 1.05, 1],
+          x: [0, -5, 5, -5, 5, 0],
+          transition: { duration: 0.4 }
+        });
+        confetti({
+          particleCount: 80,
+          spread: 60,
+          origin: { y: 0.7 }
+        });
       }
 
-      // Stop and land
-      await controls.stop();
-      setSlots(prev => {
-        const next = [...prev];
-        next[index] = finalValue;
-        return next;
-      });
-      
-      await controls.start({
-        y: [20, 0],
-        scale: [1.2, 1],
-        transition: { duration: 0.5, type: "spring" }
-      });
-    };
-
-    // Start all slots
-    await Promise.all([
-      animateSlot(controls1, 0, newSlots[0]),
-      animateSlot(controls2, 1, newSlots[1]),
-      animateSlot(controls3, 2, newSlots[2])
-    ]);
-
-    // Final "success" sound
-    playCountingSound(1046.50, 0.4, 'triangle'); // C6 Chime
-
-    // Calculate outcomes
-    const uniqueValues = new Set(newSlots).size;
-    let winType: 'none' | 'pair' | 'triple' = 'none';
-    let multiplier = 0;
-    let payout = 0;
-
-    if (uniqueValues === 1) {
-      winType = 'triple';
-      multiplier = 3; 
-      payout = bigWinAmount;
-      setShake(true);
-      machineControls.start({
-        scale: [1, 1.1, 1],
-        x: [0, -10, 10, -10, 10, 0],
-        y: [0, 5, -5, 5, -5, 0],
-        transition: { duration: 0.5, times: [0, 0.2, 0.4, 0.6, 0.8, 1] }
-      });
-      confetti({
-        particleCount: 200,
-        spread: 100,
-        origin: { y: 0.6 },
-        colors: ['#FACC15', '#F59E0B', '#FFFFFF']
-      });
-    } else if (uniqueValues === 2) {
-      winType = 'pair';
-      multiplier = 0.5;
-      payout = smallWinAmount;
-      setShake(true);
-      machineControls.start({
-        scale: [1, 1.05, 1],
-        x: [0, -5, 5, -5, 5, 0],
-        transition: { duration: 0.4 }
-      });
-      confetti({
-        particleCount: 80,
-        spread: 60,
-        origin: { y: 0.7 }
-      });
+      setResult({ type: winType, payout });
+      setTimeout(() => setShake(false), 1000);
+      onBalanceRefresh?.();
+    } catch (err: any) {
+      setEqError(err?.message || 'Unable to reveal round result.');
+      setTimeout(() => setEqError(null), 4000);
+    } finally {
+      setIsSpinning(false);
     }
-
-    setResult({ type: winType, payout });
-    setTimeout(() => setShake(false), 1000);
-
-    // Update Wallets via App's central logic
-    // Using 'equilibrium' ID to track stats accurately.
-    // We pass multiplier=0 and bet=0 because the stake was already deducted upfront.
-    // The payout is passed as the 4th parameter (payoutOverride) to credit it directly.
-    await onResult(0, 0, 'equilibrium', payout);
-    
-    setIsSpinning(false);
   };
 
   return (
@@ -639,7 +629,13 @@ export const EfadoEquilibrium: React.FC<EfadoEquilibriumProps> = ({
                 )}
               </button>
 
-              {user.depositWallet < stakeAmount && !isSpinning && (
+              {eqError && (
+                <div className="w-full py-2.5 px-4 bg-rose-600/20 border border-rose-500/40 rounded-xl text-rose-300 text-xs font-bold text-center">
+                  {eqError}
+                </div>
+              )}
+
+              {user.depositWallet + (user.playerWallet || 0) < stakeAmount && !isSpinning && (
                 <button
                   type="button"
                   onClick={() => openShadowWallet('deposit')}

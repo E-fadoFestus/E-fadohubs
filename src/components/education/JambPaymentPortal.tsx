@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { walletOpsApi } from '../../services/walletOpsApi';
 import { InternalScrollController } from './InternalScrollController';
 import { 
   X, 
@@ -2181,26 +2182,17 @@ const JambAgentPortalInner: React.FC<{ onClose: () => void; user: UserProfile }>
     
     try {
       if (auth.currentUser && user.depositWallet !== undefined) {
-        const { increment } = await import('firebase/firestore');
-        const userRef = doc(db, 'users', auth.currentUser.uid);
-        await updateDoc(userRef, {
-          depositWallet: increment(-amount)
-        });
-        
-        await addDoc(collection(db, 'transactions'), {
-          userId: auth.currentUser.uid,
-          type: 'jamb_fee',
-          amount: amount,
+        await walletOpsApi.debit({
+          amount,
           currency: 'NGN',
-          status: 'completed',
+          sourceWallet: 'depositWallet',
+          type: 'jamb_fee',
           purpose: 'JAMB Service Payment',
-          description: `Paid ₦${amount.toLocaleString()} for online JAMB processing services.`,
-          timestamp: new Date()
+          description: `Paid ₦${amount.toLocaleString()} for online JAMB processing services.`
         });
       } else {
-        const newBal = walletBalance - amount;
-        setWalletBalance(newBal);
-        localStorage.setItem('efado_simulated_balance', String(newBal));
+        setError('Please sign in and fund your EFADO Wallet to pay JAMB fees.');
+        return false;
       }
       return true;
     } catch (err: any) {
@@ -2372,23 +2364,12 @@ const JambAgentPortalInner: React.FC<{ onClose: () => void; user: UserProfile }>
                   </div>
                   <div className="mt-4 flex gap-2">
                     <button 
-                      onClick={async () => {
-                        if (auth.currentUser && user.depositWallet !== undefined) {
-                          const { increment } = await import('firebase/firestore');
-                          await updateDoc(doc(db, 'users', auth.currentUser.uid), {
-                            depositWallet: increment(25000)
-                          });
-                          setSuccessMsg("₦25,000 successfully deposited to your Efado Wallet!");
-                        } else {
-                          const newBal = walletBalance + 25000;
-                          setWalletBalance(newBal);
-                          localStorage.setItem('efado_simulated_balance', String(newBal));
-                          setSuccessMsg("₦25,000 successfully loaded to your Processing Wallet!");
-                        }
+                      onClick={() => {
+                        setError('To fund your wallet, please use the verified EFADO Wallet Deposit flow (Paystack / Bank Transfer).');
                       }}
                       className="flex-1 py-1.5 bg-white/5 hover:bg-white/10 text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border border-white/5 hover:border-white/10 cursor-pointer"
                     >
-                      Refill Balance
+                      Fund via Wallet
                     </button>
                   </div>
                 </div>

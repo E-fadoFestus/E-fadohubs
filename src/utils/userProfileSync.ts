@@ -13,6 +13,7 @@ import {
 } from '../firebase';
 import { limit } from 'firebase/firestore';
 import { UserProfile } from '../types';
+import { walletOpsApi } from '../services/walletOpsApi';
 
 export interface ResolvedProfileResult {
   profile: UserProfile;
@@ -54,19 +55,8 @@ async function ensureNgnWalletPocketInitialized(canonicalUid: string): Promise<n
       const data = snap.data() || {};
       return Number(data.balance ?? data.depositWallet ?? 0) || 0;
     }
-    await setDoc(
-      ngnPocketRef,
-      {
-        balance: 0,
-        depositWallet: 0,
-        currency: 'NGN',
-        userId: canonicalUid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      },
-      { merge: true }
-    );
-    return 0;
+    const res = await walletOpsApi.initPocket();
+    return Number(res?.balance || 0);
   } catch (err) {
     console.warn('[userProfileSync] Pocket init notice:', err);
     return 0;

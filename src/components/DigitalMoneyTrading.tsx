@@ -48,8 +48,8 @@ import confetti from 'canvas-confetti';
 
 import { UserProfile, AdminStats, Transaction } from '../types';
 import { useCurrency } from '../lib/CurrencyContext';
-import { db, doc, updateDoc, increment } from '../firebase';
 import { CurrencySelector } from './CurrencySelector';
+import { arenaGameApi } from '../services/arenaGameApi';
 
 function randomGauss(mean = 0, stdDev = 1): number {
   let u = 0, v = 0;
@@ -60,6 +60,7 @@ function randomGauss(mean = 0, stdDev = 1): number {
 
 interface Trade {
   id: string;
+  sessionId?: string;
   type: 'BUY' | 'SELL';
   entryPrice: number;
   exitPrice?: number;
@@ -73,11 +74,12 @@ interface Trade {
 interface DigitalMoneyTradingProps {
   onClose: () => void;
   user: UserProfile;
-  onResult: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame') => Promise<void>;
+  onResult?: (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame') => Promise<void>;
+  onBalanceRefresh?: () => void;
   onOpenWallet?: (tab: 'deposit' | 'withdraw') => void;
 }
 
-export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClose, user, onResult, onOpenWallet }) => {
+export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClose, user, onBalanceRefresh, onOpenWallet }) => {
   const { formatPrice, selectedCurrency } = useCurrency();
   const [stake, setStake] = useState(100);
   const [expiry, setExpiry] = useState(60); // seconds
@@ -105,6 +107,8 @@ export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClos
   const priceRef = useRef(currentPrice);
   const chartDataRef = useRef<{ time: number; price: number }[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeSessionRef = useRef<Trade | null>(null);
+  const settlingIdsRef = useRef<Set<string>>(new Set());
 
   // High-Level Market Dynamics State
   const marketState = useRef({
@@ -257,12 +261,109 @@ export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClos
     }
   ];
 
-  // Price Simulation - Chaos-Enhanced Stochastic Engine
+  // Price Feed: polls real server CSPRNG ticks during active trade; ambient preview curve when idle
   useEffect(() => {
-    const interval = setInterval(() => {
-      const state = marketState.current;
+    let cancelled = false;
 
-      // Update Market Regime (Bull, Bear, Sideways) for visual decoration
+    const finalizeServerTrade = async (trade: Trade) => {
+      const sid = trade.sessionId || trade.id;
+      if (!sid || settlingIdsRef.current.has(sid)) return;
+      settlingIdsRef.current.add(sid);
+      try {
+        const res = await arenaGameApi.tradingSettle(sid);
+        if (cancelled) return;
+        const isWin = Boolean(res.isWin);
+        const payout = Number(res.payout || 0);
+        const exitPrice = Number(res.exitPrice || priceRef.current);
+
+        priceRef.current = exitPrice;
+        setCurrentPrice(exitPrice);
+
+        setTrades((prev) =>
+          prev.map((t) =>
+            t.id === trade.id
+              ? { ...t, exitPrice, status: isWin ? 'WON' : 'LOST', payout }
+              : t
+          )
+        );
+        activeSessionRef.current = null;
+
+        setLastResult({
+          status: isWin ? 'WON' : 'LOST',
+          amount: isWin ? payout : trade.stake,
+          type: trade.type
+        });
+
+        if (isWin) {
+          playSound('win');
+          narrate(`Incredible! You won ${formatPrice(payout)} ${selectedCurrency.name}. ${getPraise()}`);
+          confetti({
+            particleCount: 200,
+            spread: 120,
+            origin: { y: 0.6 },
+            colors: ['#3b82f6', '#22c55e', '#ffffff', '#eab308', '#ff00ff']
+          });
+          setTimeout(() => {
+            confetti({
+              particleCount: 80,
+              angle: 60,
+              spread: 80,
+              origin: { x: 0, y: 0.8 },
+              colors: ['#3b82f6', '#ffffff', '#22c55e']
+            });
+            confetti({
+              particleCount: 80,
+              angle: 120,
+              spread: 80,
+              origin: { x: 1, y: 0.8 },
+              colors: ['#3b82f6', '#ffffff', '#22c55e']
+            });
+          }, 250);
+        } else {
+          playSound('loss');
+          narrate(`Trade closed. Loss of ${trade.stake} ${selectedCurrency.name}. Stay focused, champion.`);
+        }
+
+        onBalanceRefresh?.();
+        setTimeout(() => setLastResult(null), 4000);
+      } catch (err: any) {
+        settlingIdsRef.current.delete(sid);
+        if (String(err?.message || '').toLowerCase().includes('not reached expiry')) {
+          return;
+        }
+        setError(err?.message || 'Unable to settle trade.');
+        setTimeout(() => setError(null), 3550);
+      }
+    };
+
+    const interval = setInterval(async () => {
+      const active = activeSessionRef.current;
+
+      if (active && active.sessionId) {
+        try {
+          const st = await arenaGameApi.tradingState(active.sessionId);
+          if (cancelled) return;
+          if (Array.isArray(st.visibleTicks) && st.visibleTicks.length > 0) {
+            const serverPrice = Number(st.currentPrice || st.visibleTicks[st.visibleTicks.length - 1].price);
+            priceRef.current = serverPrice;
+            setCurrentPrice(serverPrice);
+            const merged = [...chartDataRef.current.filter((p) => p.time < active.timestamp), ...st.visibleTicks].slice(-60);
+            chartDataRef.current = merged;
+            setPriceData(merged);
+          }
+          if (st.expired || Date.now() >= active.expiryTime) {
+            await finalizeServerTrade(active);
+          }
+        } catch {
+          if (Date.now() >= active.expiryTime) {
+            await finalizeServerTrade(active);
+          }
+        }
+        return;
+      }
+
+      // Idle visual-only chart animation (no real-money result is derived from this)
+      const state = marketState.current;
       if (state.regimeCountdown <= 0) {
         const regimes: ('BULL' | 'BEAR' | 'SIDEWAYS')[] = ['BULL', 'BEAR', 'SIDEWAYS', 'SIDEWAYS', 'SIDEWAYS'];
         state.regime = regimes[Math.floor(Math.random() * regimes.length)];
@@ -270,11 +371,8 @@ export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClos
       }
       state.regimeCountdown--;
 
-      // Zero-mean random walk with a tiny negative drift
-      const step = randomGauss(0, 1) - 0.005; // tiny negative drift
-      const totalChange = step * 5;
-      const newPrice = Number((priceRef.current + totalChange).toFixed(2));
-      
+      const step = randomGauss(0, 1) - 0.005;
+      const newPrice = Number((priceRef.current + step * 5).toFixed(2));
       priceRef.current = newPrice;
       setCurrentPrice(newPrice);
 
@@ -282,94 +380,23 @@ export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClos
       const newData = [...chartDataRef.current, { time: now, price: newPrice }].slice(-60);
       chartDataRef.current = newData;
       setPriceData(newData);
-
-      // Check for expired trades
-      setTrades(prev => {
-        let changed = false;
-        const updated = prev.map(trade => {
-          if (trade.status === 'OPEN' && now >= trade.expiryTime) {
-            changed = true;
-            const isWin = trade.type === 'BUY' 
-              ? newPrice > trade.entryPrice 
-              : newPrice < trade.entryPrice;
-            
-            const payout = isWin ? trade.stake * 1.85 : 0;
-            
-            // Trigger Result Celebration
-            setLastResult({ 
-              status: isWin ? 'WON' : 'LOST', 
-              amount: isWin ? payout : trade.stake,
-              type: trade.type
-            });
-            
-            if (isWin) {
-              playSound('win');
-              narrate(`Incredible! You won ${formatPrice(payout)} ${selectedCurrency.name}. ${getPraise()}`);
-              
-              // Champion Sprays (Intense Confetti)
-              confetti({
-                particleCount: 200,
-                spread: 120,
-                origin: { y: 0.6 },
-                colors: ['#3b82f6', '#22c55e', '#ffffff', '#eab308', '#ff00ff']
-              });
-              
-              // Side sprays
-              setTimeout(() => {
-                confetti({
-                  particleCount: 80,
-                  angle: 60,
-                  spread: 80,
-                  origin: { x: 0, y: 0.8 },
-                  colors: ['#3b82f6', '#ffffff', '#22c55e']
-                });
-                confetti({
-                  particleCount: 80,
-                  angle: 120,
-                  spread: 80,
-                  origin: { x: 1, y: 0.8 },
-                  colors: ['#3b82f6', '#ffffff', '#22c55e']
-                });
-              }, 250);
-            } else {
-              playSound('loss');
-              narrate(`Trade closed. Loss of ${trade.stake} ${selectedCurrency.name}. Stay focused, champion.`);
-            }
-
-            // Sync with Firestore
-            const multiplier = isWin ? 1.85 : 0;
-            onResult(multiplier, trade.stake, 'tradingGame');
-
-            // Auto-clear result overlay
-            setTimeout(() => setLastResult(null), 4000);
-
-            return {
-              ...trade,
-              exitPrice: newPrice,
-              status: (isWin ? 'WON' : 'LOST') as 'WON' | 'LOST',
-              payout
-            };
-          }
-          return trade;
-        });
-        return changed ? updated : prev;
-      });
     }, 1000);
 
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [isMuted]);
 
-  const handleTrade = (type: 'BUY' | 'SELL') => {
-    if (balance < stake) {
+  const handleTrade = async (type: 'BUY' | 'SELL') => {
+    if (balance + (user.playerWallet || 0) < stake) {
       setError("Insufficient Funds / Balance — Redirecting to Account Profile Wallet");
       openShadowWallet('deposit');
       setTimeout(() => setError(null), 3550);
       return;
     }
 
-    // Enforce "One active bet per player" - check both local state and Firestore (synced in real-time)
-    const activeDbBet = user?.activeTradingGameBet;
-    if (activeTrades.length > 0 || (activeDbBet && activeDbBet.expiry > Date.now())) {
+    if (activeTrades.length > 0 || activeSessionRef.current) {
       setError("Active round in progress. One active bet per player allowed.");
       setTimeout(() => setError(null), 3550);
       return;
@@ -377,29 +404,43 @@ export const DigitalMoneyTrading: React.FC<DigitalMoneyTradingProps> = ({ onClos
 
     playSound('trade');
     setIsProcessing(true);
-    
-    const expiryTimestamp = Date.now() + expiry * 1000;
+    setError(null);
 
-    // Sync bet lock to Firestore immediately to prevent multi-tab exploits
-    if (user?.uid) {
-      const userRef = doc(db, 'users', user.uid);
-      updateDoc(userRef, {
-        activeTradingGameBet: { expiry: expiryTimestamp }
-      }).catch(err => console.error('Failed to sync bet state:', err));
+    try {
+      // Server locks stake atomically, generates CSPRNG price ticks, and returns entryPrice ONLY
+      const res = await arenaGameApi.tradingStart({
+        type,
+        stake,
+        expirySeconds: expiry
+      });
+
+      const entryPrice = Number(res.entryPrice || priceRef.current);
+      const startTimeMs = Number(res.startTimeMs || Date.now());
+      const expiryAtMs = Number(res.expiryAtMs || startTimeMs + expiry * 1000);
+
+      priceRef.current = entryPrice;
+      setCurrentPrice(entryPrice);
+
+      const newTrade: Trade = {
+        id: res.sessionId,
+        sessionId: res.sessionId,
+        type,
+        entryPrice,
+        stake: Number(res.stake || stake),
+        status: 'OPEN',
+        timestamp: startTimeMs,
+        expiryTime: expiryAtMs
+      };
+
+      activeSessionRef.current = newTrade;
+      setTrades((prev) => [newTrade, ...prev]);
+      onBalanceRefresh?.();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to place trade.');
+      setTimeout(() => setError(null), 3550);
+    } finally {
+      setIsProcessing(false);
     }
-    
-    const newTrade: Trade = {
-      id: Math.random().toString(36).substring(7),
-      type,
-      entryPrice: currentPrice,
-      stake,
-      status: 'OPEN',
-      timestamp: Date.now(),
-      expiryTime: expiryTimestamp
-    };
-
-    setTrades(prev => [newTrade, ...prev]);
-    setTimeout(() => setIsProcessing(false), 500);
   };
 
   const activeTrades = useMemo(() => trades.filter(t => t.status === 'OPEN'), [trades]);

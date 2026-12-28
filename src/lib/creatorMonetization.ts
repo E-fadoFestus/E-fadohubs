@@ -1,4 +1,5 @@
 import { db, doc, getDoc, setDoc, updateDoc, serverTimestamp } from '../firebase';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { CreatorStats, WalletsDoc } from '../types';
 
 export const LAUNCH_BONUS_END_DATE = '2026-12-01';
@@ -179,14 +180,7 @@ export async function recordQualifiedView(userId: string): Promise<{
       lastUpdated: serverTimestamp()
     }, { merge: true }).catch(() => {});
 
-    const walletRef = doc(db, 'wallets', userId);
-    setDoc(walletRef, {
-      creatorWallet: {
-        available: updatedStats.availableBalance,
-        pending: newPending
-      },
-      lastUpdated: serverTimestamp()
-    }, { merge: true }).catch(() => {});
+    walletOpsApi.creatorSync(updatedStats.availableBalance, newPending).catch(() => {});
   } catch {}
 
   // Dispatch custom window event so UI counters animate in real-time
@@ -233,14 +227,7 @@ export async function releasePendingFunds(userId: string): Promise<CreatorStats>
 
   try {
     localStorage.setItem(localKey, JSON.stringify(updated));
-    const walletRef = doc(db, 'wallets', userId);
-    setDoc(walletRef, {
-      creatorWallet: {
-        available: newAvailable,
-        pending: 0
-      },
-      lastUpdated: serverTimestamp()
-    }, { merge: true }).catch(() => {});
+    walletOpsApi.creatorSync(newAvailable, 0).catch(() => {});
 
     const statRef = doc(db, 'creator_stats', userId);
     setDoc(statRef, {
@@ -300,14 +287,7 @@ export async function withdrawCreatorFunds(
       lastUpdated: serverTimestamp()
     }, { merge: true }).catch(() => {});
 
-    const walletRef = doc(db, 'wallets', userId);
-    setDoc(walletRef, {
-      creatorWallet: {
-        available: newAvailable,
-        pending: stats.pendingBalance || 0
-      },
-      lastUpdated: serverTimestamp()
-    }, { merge: true }).catch(() => {});
+    walletOpsApi.creatorSync(newAvailable, stats.pendingBalance || 0).catch(() => {});
   } catch {}
 
   window.dispatchEvent(new CustomEvent('creator-withdrawal-success', {

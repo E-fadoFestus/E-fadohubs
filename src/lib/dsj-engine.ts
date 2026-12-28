@@ -235,7 +235,53 @@ export async function validateDsjBetPlacement(
  * - Locks and deducts stake upfront (Admin SDK ACID tx in production; authenticated REST optimistic lock in preview).
  * - NEVER returns crashMultiplier or serverSeed while flying.
  */
+async function assertDsjNotPaused(idToken?: string): Promise<void> {
+  try {
+    if (hasAdminServiceAccount()) {
+      const snap = await getServerDb().doc('game_config/status').get();
+      if (snap?.exists && snap.data()?.paused?.deepSeaJet === true) {
+        throw new Error('GAME_PAUSED:Deep Sea Jet is temporarily paused by admin.');
+      }
+      return;
+    }
+    if (idToken) {
+      const snap = await authedDocGet('game_config/status', idToken);
+      if (snap?.exists && snap.data()?.paused?.deepSeaJet === true) {
+        throw new Error('GAME_PAUSED:Deep Sea Jet is temporarily paused by admin.');
+      }
+    }
+  } catch (err: any) {
+    if (String(err?.message || '').startsWith('GAME_PAUSED:')) throw err;
+  }
+}
+
+async function mirrorCrashedDsjPublicHistory(round: DsjRoundRecord, idToken?: string): Promise<void> {
+  if (round.status !== 'crashed') return;
+  const payload = {
+    roundId: round.roundId,
+    gameId: 'deepSeaJet',
+    crashMultiplier: Number(Number(round.crashMultiplier || 1.0).toFixed(2)),
+    serverSeed: String(round.serverSeed || ''),
+    serverSeedHash: String(round.serverSeedHash || ''),
+    hash: String(round.serverSeedHash || ''),
+    clientSeed: String(round.clientSeed || ''),
+    nonce: Number(round.nonce || 0),
+    timestamp: Number(round.startTime || Date.now()),
+    createdAtIso: round.createdAtIso || new Date().toISOString()
+  };
+  try {
+    if (hasAdminServiceAccount()) {
+      await getServerDb().doc(`game_public_history/${round.roundId}`).set(payload, { merge: true });
+    } else if (idToken) {
+      await authedDocPatch(`game_public_history/${round.roundId}`, payload, idToken);
+    }
+  } catch {
+    // Non-fatal in preview if rules lock game_public_history writes without service account
+  }
+}
+
 export async function startDsjRound(caller: VerifiedGameCaller, body: any) {
+  await assertDsjNotPaused(caller.idToken);
   if (body?.phase === 'flying' || body?.phase === 'diving' || body?.phase === 'crashed') {
     throw new Error('Bets are only accepted before takeoff.');
   }
@@ -798,7 +844,18 @@ async function syncAndEvaluateRound(
     if (!txResult) {
       throw new Error('Failed to evaluate Deep Sea Jet round state.');
     }
-    return txResult;
+    const finalTxResult = txResult as {
+      round: DsjRoundRecord;
+      manualSettledBet?: DsjStoredBet;
+      manualAlreadySettled?: boolean;
+      manualMissedCrash?: boolean;
+      newlyPaidOutTotal: number;
+      newPlayerWallet?: number;
+    };
+    if (finalTxResult.round.status === 'crashed') {
+      void mirrorCrashedDsjPublicHistory(finalTxResult.round);
+    }
+    return finalTxResult;
   }
 
   // Authenticated REST optimistic concurrency path (AI Studio preview without service account)
@@ -896,13 +953,18 @@ async function syncAndEvaluateRound(
       void applyServerGameLedgerDelta('deepSeaJet', 0, evalRes.newlyPaidOutTotal);
     }
 
+    const settledRound: DsjRoundRecord = {
+      ...round,
+      status: evalRes.nextStatus,
+      bets: evalRes.updatedBets,
+      totalPayout: evalRes.runningTotalPayout
+    };
+    if (settledRound.status === 'crashed' && evalRes.roundDirty) {
+      void mirrorCrashedDsjPublicHistory(settledRound, caller.idToken);
+    }
+
     return {
-      round: {
-        ...round,
-        status: evalRes.nextStatus,
-        bets: evalRes.updatedBets,
-        totalPayout: evalRes.runningTotalPayout
-      },
+      round: settledRound,
       manualSettledBet: evalRes.manualSettledBet,
       manualAlreadySettled: evalRes.manualAlreadySettled,
       manualMissedCrash: evalRes.manualMissedCrash,
@@ -1137,26 +1199,52 @@ export interface DsjPublicHistoryItem {
 export async function getDsjHistory(limitCount = 20): Promise<DsjPublicHistoryItem[]> {
   const safeLimit = Math.min(50, Math.max(1, Math.floor(Number(limitCount) || 20)));
   const db = getServerDb();
-  const snap = await db.collection('game_rounds').where('gameId', '==', 'deepSeaJet').get();
   const crashed: DsjPublicHistoryItem[] = [];
 
-  for (const docSnap of snap?.docs || []) {
-    const data = docSnap?.data ? docSnap.data() : {};
-    if (data?.status !== 'crashed') continue;
-    const crashMult = Number(data.crashMultiplier);
-    if (!Number.isFinite(crashMult) || crashMult < 1.0) continue;
-    const ts = Number(data.startTime || Date.parse(data.createdAtIso || '') || 0);
-    const seedHash = String(data.serverSeedHash || '');
-    crashed.push({
-      roundId: String(data.roundId || docSnap.id),
-      crashMultiplier: Number(crashMult.toFixed(2)),
-      serverSeed: String(data.serverSeed || ''),
-      serverSeedHash: seedHash,
-      hash: seedHash,
-      clientSeed: String(data.clientSeed || ''),
-      nonce: Number(data.nonce || 0),
-      timestamp: ts
-    });
+  try {
+    const publicSnap = await db.collection('game_public_history').where('gameId', '==', 'deepSeaJet').get();
+    for (const docSnap of publicSnap?.docs || []) {
+      const data = docSnap?.data ? docSnap.data() : {};
+      const crashMult = Number(data.crashMultiplier);
+      if (!Number.isFinite(crashMult) || crashMult < 1.0) continue;
+      const ts = Number(data.timestamp || Date.parse(data.createdAtIso || '') || 0);
+      const seedHash = String(data.serverSeedHash || data.hash || '');
+      crashed.push({
+        roundId: String(data.roundId || docSnap.id),
+        crashMultiplier: Number(crashMult.toFixed(2)),
+        serverSeed: String(data.serverSeed || ''),
+        serverSeedHash: seedHash,
+        hash: seedHash,
+        clientSeed: String(data.clientSeed || ''),
+        nonce: Number(data.nonce || 0),
+        timestamp: ts
+      });
+    }
+  } catch {
+    // Public history collection may be empty on first boot
+  }
+
+  // Fallback to game_rounds ONLY when server has Admin SDK service account (never unauthenticated browser reads)
+  if (crashed.length === 0 && hasAdminServiceAccount()) {
+    const snap = await db.collection('game_rounds').where('gameId', '==', 'deepSeaJet').get();
+    for (const docSnap of snap?.docs || []) {
+      const data = docSnap?.data ? docSnap.data() : {};
+      if (data?.status !== 'crashed') continue;
+      const crashMult = Number(data.crashMultiplier);
+      if (!Number.isFinite(crashMult) || crashMult < 1.0) continue;
+      const ts = Number(data.startTime || Date.parse(data.createdAtIso || '') || 0);
+      const seedHash = String(data.serverSeedHash || '');
+      crashed.push({
+        roundId: String(data.roundId || docSnap.id),
+        crashMultiplier: Number(crashMult.toFixed(2)),
+        serverSeed: String(data.serverSeed || ''),
+        serverSeedHash: seedHash,
+        hash: seedHash,
+        clientSeed: String(data.clientSeed || ''),
+        nonce: Number(data.nonce || 0),
+        timestamp: ts
+      });
+    }
   }
 
   crashed.sort((a, b) => b.timestamp - a.timestamp);

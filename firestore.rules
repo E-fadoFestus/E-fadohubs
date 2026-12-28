@@ -32,13 +32,38 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // User profiles & auth
+    // User profiles & auth — owner/admin read, block client edits to financial/privilege fields
     match /users/{userId} {
-      allow read, write: if true;
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAdmin() || (
+        isAuthenticated() &&
+        request.auth.uid == userId &&
+        request.resource.data.get('role', 'player') != 'admin' &&
+        request.resource.data.get('isAdmin', false) != true &&
+        request.resource.data.get('depositWallet', 0) == 0 &&
+        request.resource.data.get('playerWallet', 0) == 0 &&
+        request.resource.data.get('balance', 0) == 0
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'depositWallet',
+          'playerWallet',
+          'walletPockets',
+          'balance',
+          'role',
+          'isAdmin',
+          'activeTradingGameBet'
+        ])
+      );
+      allow delete: if isAdmin();
     }
 
+    // Immutable ledger transactions — owner/admin read, server Admin SDK write only
     match /transactions/{txId} {
-      allow read, write: if true;
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow write: if false;
     }
 
     match /deposits/{depId} {
@@ -280,12 +305,8 @@ service cloud.firestore {
       allow update: if isAdmin() && request.resource.data.status in ['New', 'Replied', 'Closed'];
       allow delete: if isAdmin();
     }
-    match /manual_game_pins/{id} { allow read, write: if isAuthenticated(); }
     match /admin_logs/{id} { allow read, write: if isAdmin(); }
-    match /cscc_groups/{id} { allow read: if true; allow write: if isAuthenticated(); }
-    match /quiz_sessions/{id} { allow read, write: if isAuthenticated(); }
-    match /email_accounts/{id} { allow read, write: if isAuthenticated(); }
-    match /incubator_ideas/{id} { allow read: if true; allow write: if isAuthenticated(); }
+    match /quiz_sessions/{id} { allow read: if isAdmin(); allow write: if false; }
     function isValidLiveClassId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
     }
@@ -440,13 +461,16 @@ service cloud.firestore {
     }
 
     match /creator_stats/{id} { allow read: if true; allow write: if isAuthenticated(); }
-    match /wallets/{id} { allow read, write: if true; }
-    match /wallets/{walletId}/{document=**} { allow read, write: if true; }
+    // Wallets & subcollection pockets — owner/admin read only, server Admin SDK write only
+    match /wallets/{id} {
+      allow read: if isAuthenticated() && (id == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+    match /wallets/{walletId}/{document=**} {
+      allow read: if isAuthenticated() && (walletId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
     match /pendingPayments/{paymentId} { allow read, write: if true; }
-    match /vending_purchases/{id} { allow read, write: if isAuthenticated(); }
-    match /zoom_subscriptions/{id} { allow read, write: if isAuthenticated(); }
-    match /jamb_candidates/{id} { allow read, write: if isAuthenticated(); }
-    match /waec_scratch_cards/{id} { allow read, write: if isAuthenticated(); }
 
     function isValidPinId(pinCode) {
       return pinCode is string
@@ -2998,10 +3022,44 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Fallback safe catch-all
-    match /{document=**} {
+    // =========================================================================
+    // SERVER-AUTHORITATIVE GAME LOCKS (ALL 6 GAMES)
+    // =========================================================================
+    // Deep Sea Jet active/settled secret rounds (crashMultiplier, serverSeed, bets)
+    match /game_rounds/{roundId} {
+      allow read, write: if false;
+    }
+    // Lucky Spin, Money Card, Trading, Equilibrium & Money Quiz secret sessions
+    match /game_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+    // Public sanitized history (only crashed DSJ rounds mirrored without secret pre-reveal data)
+    match /game_public_history/{roundId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if false;
+    }
+    // Per-game pause flags & runtime config (public read, server/admin write only)
+    match /game_config/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+    // Server webhook audit logs (admin only)
+    match /seerbit_webhook_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Explicit grouped rules for remaining non-game collections before closing catch-all
+    match /{col}/{id} {
+      allow read: if (col in ['blogs', 'cscc_groups', 'domain_catalog', 'efado_reviews', 'incubator_ideas', 'service_testimonies', 'telecom_vendors'])
+        || (isAuthenticated() && col in ['ai_enrollments', 'cscc_contributions', 'cscc_memberships', 'cscc_messages', 'email_accounts', 'email_messages', 'jamb_candidates', 'jamb_exam_results', 'manual_game_pins', 'money_exchanges', 'receipts', 'repayments', 'service_bargains', 'telecom_vendor_orders', 'vending_purchases', 'vendor_applications', 'waec_scratch_cards', 'zoom_subscriptions']);
+      allow write: if (isAdmin() && col == 'domain_catalog')
+        || (isAuthenticated() && col in ['ai_enrollments', 'blogs', 'cscc_contributions', 'cscc_groups', 'cscc_memberships', 'cscc_messages', 'efado_reviews', 'email_accounts', 'email_messages', 'incubator_ideas', 'jamb_candidates', 'jamb_exam_results', 'manual_game_pins', 'money_exchanges', 'receipts', 'repayments', 'service_bargains', 'service_testimonies', 'telecom_vendor_orders', 'telecom_vendors', 'vending_purchases', 'vendor_applications', 'waec_scratch_cards', 'zoom_subscriptions']);
+    }
+
+    // Default deny catch-all — unknown or server-only collections are strictly locked
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

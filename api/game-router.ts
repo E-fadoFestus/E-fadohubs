@@ -8,6 +8,29 @@ import {
   POST_CRASH as dsjCrashPost,
   POST_START as dsjStartPost
 } from '../src/app/api/game/dsj/route.js';
+import {
+  GET_ALL_GAMES_ADMIN_STATS,
+  GET_CARD_HISTORY,
+  GET_EQ_HISTORY,
+  GET_GAMES_STATUS,
+  GET_QUIZ_CONFIG,
+  GET_QUIZ_HISTORY,
+  GET_SPIN_HISTORY,
+  GET_TRADING_HISTORY,
+  GET_TRADING_STATE,
+  POST_ADMIN_PAUSE_GAME,
+  POST_CARD_PICK,
+  POST_CARD_START,
+  POST_EQ_REVEAL,
+  POST_EQ_START,
+  POST_QUIZ_ANSWER,
+  POST_QUIZ_COMPLETE,
+  POST_QUIZ_START,
+  POST_SPIN_REVEAL,
+  POST_SPIN_START,
+  POST_TRADING_SETTLE,
+  POST_TRADING_START
+} from '../src/app/api/game/arena/route.js';
 
 function getAllowedOrigin(origin: string | undefined): string | null {
   if (!origin) return null;
@@ -67,6 +90,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.query?.roundId && !reqUrl.searchParams.has('roundId')) {
       reqUrl.searchParams.set('roundId', String(req.query.roundId));
     }
+    if (req.query?.sessionId && !reqUrl.searchParams.has('sessionId')) {
+      reqUrl.searchParams.set('sessionId', String(req.query.sessionId));
+    }
     const action = String(req.query?.action || '').toLowerCase().trim();
     const game = String(req.query?.game || '').toLowerCase().trim();
 
@@ -79,6 +105,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       else if (action === 'crash' && req.method === 'POST') routeFn = dsjCrashPost;
       else if (action === 'history' && req.method === 'GET') routeFn = dsjHistoryGet;
       else if (action === 'admin-stats' && req.method === 'GET') routeFn = dsjAdminStatsGet;
+      else if (action === 'status' && req.method === 'GET') routeFn = GET_GAMES_STATUS;
+    } else if (game === 'spin') {
+      if (action === 'start' && req.method === 'POST') routeFn = POST_SPIN_START;
+      else if (action === 'reveal' && req.method === 'POST') routeFn = POST_SPIN_REVEAL;
+      else if (action === 'history' && req.method === 'GET') routeFn = GET_SPIN_HISTORY;
+    } else if (game === 'money-card') {
+      if (action === 'start' && req.method === 'POST') routeFn = POST_CARD_START;
+      else if (action === 'pick' && req.method === 'POST') routeFn = POST_CARD_PICK;
+      else if (action === 'history' && req.method === 'GET') routeFn = GET_CARD_HISTORY;
+    } else if (game === 'trading') {
+      if (action === 'start' && req.method === 'POST') routeFn = POST_TRADING_START;
+      else if (action === 'state' && (req.method === 'GET' || req.method === 'POST')) routeFn = GET_TRADING_STATE;
+      else if (action === 'settle' && req.method === 'POST') routeFn = POST_TRADING_SETTLE;
+      else if (action === 'history' && req.method === 'GET') routeFn = GET_TRADING_HISTORY;
+    } else if (game === 'equilibrium') {
+      if (action === 'start' && req.method === 'POST') routeFn = POST_EQ_START;
+      else if (action === 'reveal' && req.method === 'POST') routeFn = POST_EQ_REVEAL;
+      else if (action === 'history' && req.method === 'GET') routeFn = GET_EQ_HISTORY;
+    } else if (game === 'quiz') {
+      if (action === 'config' && req.method === 'GET') routeFn = GET_QUIZ_CONFIG;
+      else if (action === 'start' && req.method === 'POST') routeFn = POST_QUIZ_START;
+      else if (action === 'answer' && req.method === 'POST') routeFn = POST_QUIZ_ANSWER;
+      else if (action === 'complete' && req.method === 'POST') routeFn = POST_QUIZ_COMPLETE;
+      else if (action === 'history' && req.method === 'GET') routeFn = GET_QUIZ_HISTORY;
+    } else if (game === 'admin') {
+      if (action === 'stats' && req.method === 'GET') routeFn = GET_ALL_GAMES_ADMIN_STATS;
+      else if (action === 'pause' && req.method === 'POST') routeFn = POST_ADMIN_PAUSE_GAME;
     }
 
     if (!routeFn) {

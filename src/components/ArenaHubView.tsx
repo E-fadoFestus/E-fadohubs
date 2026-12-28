@@ -42,6 +42,7 @@ interface ArenaHubViewProps {
   wallet: number;
   onResult: (winAmount: number, gameId: string, stake: number, metadata?: any) => void;
   onStakeDeduction?: (amount: number, gameId: string) => Promise<void>;
+  onBalanceRefresh?: () => void;
   onOpenCashier?: (tab?: 'overview' | 'profile' | 'deposit' | 'withdraw' | 'history' | 'settings') => void;
   onLogin?: () => void;
   onNavigateHome?: () => void;
@@ -63,6 +64,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
   wallet,
   onResult,
   onStakeDeduction,
+  onBalanceRefresh,
   onOpenCashier,
   onLogin,
   onNavigateHome,
@@ -84,31 +86,39 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
       ? wallet
       : (user?.depositWallet || 0) + (user?.playerWallet || 0);
 
+  // All 6 games are strictly server-authoritative; client callbacks only refresh displayed balance.
+  const SERVER_LOCKED_GAMES = new Set([
+    'deepSeaJet',
+    'spinGame',
+    'moneyCard',
+    'tradingGame',
+    'equilibrium',
+    'moneyQuiz',
+  ]);
+
   const handleGameResult = async (multiplier: number, bet: number, gameId: any, payoutOverride?: number) => {
+    if (SERVER_LOCKED_GAMES.has(String(gameId))) {
+      onBalanceRefresh?.();
+      return;
+    }
     const winAmount = payoutOverride !== undefined ? payoutOverride : bet * multiplier;
     onResult(winAmount, String(gameId), bet, { multiplier });
   };
 
-  const handleUpdateBalance = async (amount: number, type?: any) => {
-    if (type === 'game_bet' && onStakeDeduction) {
-      await onStakeDeduction(amount, 'moneyQuiz');
-    } else if (type === 'game_win') {
-      onResult(amount, 'moneyQuiz', 0, { multiplier: 1 });
-    }
+  const handleUpdateBalance = async (_amount: number, _type?: any) => {
+    // Money Quiz & all 6 games mutate wallet strictly on the server.
+    onBalanceRefresh?.();
   };
 
-  const handleAddTransaction = async (tx: any) => {
-    try {
-      await addDoc(collection(db, 'transactions'), {
-        ...tx,
-        timestamp: serverTimestamp(),
-      });
-    } catch (err) {
-      console.warn('Arena transaction log warning:', err);
-    }
+  const handleAddTransaction = async (_tx: any) => {
+    // Server records immutable game transactions inside atomic settlement.
   };
 
   const handleGameStart = async (amount: number, gameId: string) => {
+    if (SERVER_LOCKED_GAMES.has(String(gameId))) {
+      onBalanceRefresh?.();
+      return;
+    }
     if (onStakeDeduction) {
       await onStakeDeduction(amount, gameId);
     }
@@ -332,6 +342,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
                     user={user}
                     onClose={() => setActiveGame('none')}
                     onResult={handleGameResult}
+                    onBalanceRefresh={onBalanceRefresh}
                     onOpenWallet={(tab) => onOpenCashier?.(tab)}
                   />
                 ) : (
@@ -360,6 +371,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
                     user={user}
                     onClose={() => setActiveGame('none')}
                     onResult={handleGameResult}
+                    onBalanceRefresh={onBalanceRefresh}
                     onOpenWallet={(tab) => onOpenCashier?.(tab)}
                   />
                 ) : (
@@ -388,6 +400,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
                     user={user}
                     onClose={() => setActiveGame('none')}
                     onResult={handleGameResult}
+                    onBalanceRefresh={onBalanceRefresh}
                     onOpenWallet={(tab) => onOpenCashier?.(tab)}
                   />
                 ) : (
@@ -413,6 +426,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
                     user={user}
                     onUpdateBalance={handleUpdateBalance}
                     onAddTransaction={handleAddTransaction}
+                    onBalanceRefresh={onBalanceRefresh}
                     onClose={() => setActiveGame('none')}
                     onOpenWallet={(tab) => onOpenCashier?.(tab)}
                   />
@@ -440,6 +454,7 @@ export const ArenaHubView: React.FC<ArenaHubViewProps> = ({
                     onClose={() => setActiveGame('none')}
                     onResult={handleGameResult}
                     onGameStart={handleGameStart}
+                    onBalanceRefresh={onBalanceRefresh}
                     onUpdateBalance={handleUpdateBalance}
                     onAddTransaction={handleAddTransaction}
                     onOpenWallet={(tab) => onOpenCashier?.(tab)}

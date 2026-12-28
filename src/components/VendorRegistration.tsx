@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { getFlutterwavePublicKey, createFlutterwavePaymentLink } from '../utils/flutterwave';
 import { 
   Building2,
@@ -218,17 +219,15 @@ export const VendorRegistration: React.FC<VendorRegistrationProps> = ({ user, on
         updatedAt: serverTimestamp()
       });
 
-      // Create transaction for registration
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
+      // Create transaction for registration via server ledger endpoint
+      await walletOpsApi.logTx({
         type: 'payment',
         amount: plan?.price || 0,
         currency: 'USD',
         status: paymentMethod === 'CARD' ? 'completed' : 'pending',
-        paymentMethod: paymentMethod,
+        paymentMethod: String(paymentMethod || ''),
         flwRef: flwRef || null,
         description: `Vendor Registration - ${plan?.name} Plan`,
-        timestamp: serverTimestamp()
       });
 
       // Create vendor application document

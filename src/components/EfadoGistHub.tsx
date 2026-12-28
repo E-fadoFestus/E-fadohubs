@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { motion, AnimatePresence } from 'motion/react';
 import { useCurrency } from '../lib/CurrencyContext';
 import { SUPPORT_EMAILS, PHONE_NUMBERS, OFFICE_ADDRESSES } from '../constants/businessProfile';
@@ -5697,14 +5698,18 @@ export const EfadoGistHub: React.FC<EfadoGistHubProps> = ({ user, onClose, initi
                             return;
                           }
                           try {
-                            await updateDoc(doc(db, 'users', user.uid), {
-                              depositWallet: increment(-amt)
+                            await walletOpsApi.debit({
+                              amount: amt,
+                              currency: 'NGN',
+                              sourceWallet: 'depositWallet',
+                              type: 'tip',
+                              purpose: 'Reel Creator Tip',
+                              description: `Tipped @${selectedReelForModal.authorName} on EFADO Nexus.`
                             });
-                            alert(`🎉 Success! You tipped ${formatPrice(amt)} to @${selectedReelForModal.authorName}!`);
+                            alert(`Success! You tipped ${formatPrice(amt)} to @${selectedReelForModal.authorName}!`);
                             setShowReelTipModal(false);
-                          } catch (err) {
-                            alert(`🎉 Tipped ${formatPrice(amt)} to @${selectedReelForModal.authorName}! Keep supporting creators!`);
-                            setShowReelTipModal(false);
+                          } catch (err: any) {
+                            alert(err?.message || 'Unable to process tip right now.');
                           }
                         }}
                         className="p-3 bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white rounded-xl font-black text-xs uppercase tracking-wider border border-white/10 transition-all flex flex-col items-center cursor-pointer"

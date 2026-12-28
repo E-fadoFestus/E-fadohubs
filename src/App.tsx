@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { walletOpsApi } from './services/walletOpsApi';
 import { BrowserRouter, useNavigate, useLocation } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { 
@@ -895,7 +896,6 @@ function AppContent() {
 
   const handleMiningUpdate = async (monetaryAmount: number) => {
     if (!user) return;
-    
     if (DEVELOPMENT_MODE) {
       setUser({
         ...user,
@@ -904,44 +904,60 @@ function AppContent() {
       });
       return;
     }
-
-    try {
-      const userRef = doc(db, 'users', user.uid);
-      await updateDoc(userRef, {
-        miningWallet: increment(monetaryAmount * 100),
-        cashOutWallet: increment(monetaryAmount)
-      });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.WRITE, 'mining_credit');
-    }
+    // Locked Firestore rules block direct client increments to cashOutWallet;
+    // mining rewards must be credited strictly by a server-verified mining endpoint.
+    await refreshGameWalletBalance();
   };
 
-  const syncServerGameLedger = async (
-    gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium' | 'deepSeaJet' | 'moneyQuiz',
-    stake: number,
-    payout: number
-  ) => {
-    if (DEVELOPMENT_MODE) return;
-    if (!Number.isFinite(stake) || !Number.isFinite(payout)) return;
-    if (stake === 0 && payout === 0) return;
+  const SERVER_LOCKED_GAME_IDS = new Set([
+    'spinGame',
+    'moneyCard',
+    'tradingGame',
+    'equilibrium',
+    'deepSeaJet',
+    'moneyQuiz'
+  ]);
+
+  const refreshGameWalletBalance = useCallback(async () => {
+    if (!user?.uid || DEVELOPMENT_MODE) return;
     try {
-      const currentUser = auth.currentUser;
-      const token = currentUser ? await currentUser.getIdToken() : null;
-      if (!token) return;
-      await fetch(getBackendUrl('/api/game/ledger'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ gameId, stake, payout })
-      });
-    } catch (err) {
-      console.warn('[Server Game Ledger Sync Warning]:', err);
+      const [uSnap, pSnap] = await Promise.all([
+        getDoc(doc(db, 'users', user.uid)),
+        getDoc(doc(db, 'wallets', user.uid, 'NGN', 'depositWallet'))
+      ]);
+      const uData = uSnap.exists() ? uSnap.data() : {};
+      const pData = pSnap.exists() ? pSnap.data() : {};
+      const ngnPocket = Number(pData?.balance ?? pData?.depositWallet ?? uData?.walletPockets?.NGN ?? uData?.depositWallet ?? 0) || 0;
+      const playerBal = Number(uData?.playerWallet ?? 0) || 0;
+      setUser((prev) =>
+        prev && prev.uid === user.uid
+          ? {
+              ...prev,
+              depositWallet: ngnPocket,
+              playerWallet: playerBal,
+              walletPockets: { ...(prev.walletPockets || {}), ...(uData?.walletPockets || {}), NGN: ngnPocket }
+            }
+          : prev
+      );
+    } catch {
+      // Non-fatal read refresh; Firestore snapshot listeners also sync balance.
     }
+  }, [user?.uid]);
+
+  const syncServerGameLedger = async (
+    _gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium' | 'deepSeaJet' | 'moneyQuiz',
+    _stake: number,
+    _payout: number
+  ) => {
+    // Deprecated client-trusted ledger sync disabled: all 6 games settle server-side atomically.
+    return;
   };
 
   const handleStakeDeduction = async (amount: number, gameId: string) => {
+    if (SERVER_LOCKED_GAME_IDS.has(String(gameId))) {
+      await refreshGameWalletBalance();
+      return;
+    }
     const ngnBal = user?.walletPockets?.NGN ?? user?.depositWallet ?? 0;
     if (!user || ngnBal < amount) return;
 
@@ -2713,48 +2729,10 @@ function AppContent() {
       ]);
       return;
     }
-    try {
-      await runTransaction(db, async (transaction) => {
-        const walletPocketRef = doc(db, 'wallets', user.uid, cur, 'depositWallet');
-        const userRef = doc(db, 'users', user.uid);
-        const txRef = doc(collection(db, 'transactions'));
-
-        const pocketSnap = await transaction.get(walletPocketRef);
-        const oldBal = pocketSnap.exists()
-          ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-          : 0;
-        const nextBal = oldBal + amount;
-
-        transaction.set(walletPocketRef, {
-          balance: nextBal,
-          depositWallet: nextBal,
-          currency: cur,
-          userId: user.uid,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-
-        if (bonusToApply > 0) {
-          transaction.update(userRef, {
-            playerWallet: increment(bonusToApply),
-            hasReceivedSignupBonus: true
-          });
-        }
-
-        transaction.set(txRef, {
-          userId: user.uid,
-          type: 'deposit',
-          amount,
-          currency: cur,
-          status: 'completed',
-          credited: true,
-          creditedPocket: `wallets/${user.uid}/${cur}/depositWallet`,
-          timestamp: serverTimestamp()
-        });
-      });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.WRITE, 'deposit_transaction');
-      throw e;
-    }
+    // Locked Firestore rules block direct client-side deposit credits;
+    // verified deposits are credited strictly by Paystack/Flutterwave/OPay server webhooks.
+    await refreshGameWalletBalance();
+    throw new Error('Deposits must be verified through the server payment gateway (Paystack / Flutterwave / OPay).');
   };
 
   const handleWalletUpdate = async (amount: number, type: 'deposit' | 'withdrawal' | 'game_bet' | 'game_win', withdrawalAccountDetails?: any) => {
@@ -2826,142 +2804,31 @@ function AppContent() {
       const walletPocketRef = doc(db, 'wallets', user.uid, cur, 'depositWallet');
 
       if (type === 'deposit') {
-        const bonusToApply = !user.hasReceivedSignupBonus && cur === 'NGN' ? 100 : 0;
-        const txRef = withdrawalAccountDetails?.reference
-          ? doc(db, 'transactions', String(withdrawalAccountDetails.reference))
-          : doc(collection(db, 'transactions'));
-        await runTransaction(db, async (transaction) => {
-          const existingTxSnap = await transaction.get(txRef);
-          if (existingTxSnap.exists() && existingTxSnap.data()?.credited === true) {
-            return;
-          }
-          const pocketSnap = await transaction.get(walletPocketRef);
-          const oldBal = pocketSnap.exists()
-            ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-            : 0;
-          const nextBal = oldBal + amount;
-          transaction.set(walletPocketRef, {
-            balance: nextBal,
-            depositWallet: nextBal,
-            currency: cur,
-            userId: user.uid,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-          if (cur === 'NGN') {
-            transaction.set(userRef, { depositWallet: nextBal }, { merge: true });
-          }
-          transaction.set(txRef, {
-            userId: user.uid,
-            type: 'deposit',
-            status: 'completed',
-            credited: true,
-            amount,
-            balanceAfter: nextBal,
-            currency: cur,
-            sourceWallet: 'depositWallet',
-            reference: txRef.id,
-            purpose: `Funded ${cur} Pocket`,
-            createdAtIso: new Date().toISOString(),
-            timestamp: serverTimestamp()
-          }, { merge: true });
-          if (bonusToApply > 0) {
-            transaction.update(userRef, {
-              playerWallet: increment(bonusToApply),
-              hasReceivedSignupBonus: true
-            });
-          }
-        });
+        // Verified deposits are credited strictly by server webhooks — never from browser.
+        await refreshGameWalletBalance();
       } else if (type === 'withdrawal') {
-        const withdrawalRef = doc(collection(db, 'withdrawals'));
-        const txRef = doc(db, 'transactions', withdrawalRef.id);
-        const fee = amount * 0.015;
-        const netAmount = amount - fee;
-
         const useUserField = sourceWallet === 'playerWallet' || sourceWallet === 'cashOutWallet';
-        const walletToDeductField = useUserField ? sourceWallet : 'depositWallet';
-
-        await runTransaction(db, async (transaction) => {
-          if (useUserField) {
-            const uSnap = await transaction.get(userRef);
-            const curFieldBal = uSnap.exists() ? Number(uSnap.data()?.[walletToDeductField] || 0) : 0;
-            if (curFieldBal < amount) {
-              throw new Error(`INSUFFICIENT FUNDS in ${walletToDeductField}`);
-            }
-            transaction.update(userRef, {
-              [walletToDeductField]: increment(-amount)
-            });
-          } else {
-            const pSnap = await transaction.get(walletPocketRef);
-            const oldBal = pSnap.exists()
-              ? Number(pSnap.data()?.balance ?? pSnap.data()?.depositWallet ?? 0) || 0
-              : 0;
-            if (oldBal < amount) {
-              throw new Error(`INSUFFICIENT FUNDS in ${cur} Deposit Pocket`);
-            }
-            const nextBal = oldBal - amount;
-            transaction.set(walletPocketRef, {
-              balance: nextBal,
-              depositWallet: nextBal,
-              currency: cur,
-              userId: user.uid,
-              updatedAt: serverTimestamp()
-            }, { merge: true });
+        const walletToDeductField = (useUserField ? sourceWallet : 'depositWallet') as
+          | 'depositWallet'
+          | 'playerWallet'
+          | 'cashOutWallet';
+        await walletOpsApi.withdrawalRequest({
+          amount,
+          currency: cur,
+          sourceWallet: walletToDeductField,
+          feeRate: 0.015,
+          method: withdrawalAccountDetails?.method || 'Wallet Payout',
+          description: `Cashout withdrawal of ${formatCurrencyAmount(amount, cur)} to ${withdrawalAccountDetails?.bankName || 'nominated account'}.`,
+          accountDetails: {
+            ...(withdrawalAccountDetails || { method: 'default' }),
+            currency: cur,
+            walletSource: walletToDeductField
           }
-
-          transaction.set(withdrawalRef, {
-            userId: user.uid,
-            userEmail: user.email,
-            amount: netAmount,
-            originalAmount: amount,
-            fee: fee,
-            currency: cur,
-            status: 'pending',
-            timestamp: serverTimestamp(),
-            accountDetails: {
-              ...(withdrawalAccountDetails || { method: 'default' }),
-              currency: cur,
-              walletSource: walletToDeductField
-            }
-          });
-
-          transaction.set(txRef, {
-            userId: user.uid,
-            userEmail: user.email,
-            type: 'withdrawal',
-            amount: netAmount,
-            fee: fee,
-            status: 'pending',
-            timestamp: serverTimestamp(),
-            currency: cur,
-            description: `Cashout withdrawal of ${formatCurrencyAmount(amount, cur)} to ${withdrawalAccountDetails?.bankName || 'nominated account'}.`,
-            method: withdrawalAccountDetails?.method || 'Wallet Payout'
-          });
         });
-      } else if (type === 'game_bet') {
-        await runTransaction(db, async (transaction) => {
-          const pSnap = await transaction.get(walletPocketRef);
-          const oldBal = pSnap.exists()
-            ? Number(pSnap.data()?.balance ?? pSnap.data()?.depositWallet ?? 0) || 0
-            : 0;
-          if (oldBal < amount) {
-            throw new Error(`INSUFFICIENT FUNDS in ${cur} Deposit Pocket`);
-          }
-
-          const nextBal = oldBal - amount;
-          transaction.set(walletPocketRef, {
-            balance: nextBal,
-            depositWallet: nextBal,
-            currency: cur,
-            userId: user.uid,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-        });
-        void syncServerGameLedger('moneyQuiz', amount, 0);
-      } else if (type === 'game_win') {
-        await updateDoc(userRef, {
-          playerWallet: increment(amount)
-        });
-        void syncServerGameLedger('moneyQuiz', 0, amount);
+        await refreshGameWalletBalance();
+      } else if (type === 'game_bet' || type === 'game_win') {
+        // Disabled client-side game mutations: all 6 games deduct/credit strictly on the server.
+        await refreshGameWalletBalance();
       }
     } catch (e) {
       handleFirestoreError(e, OperationType.WRITE, `wallet_${type}`);
@@ -2982,9 +2849,15 @@ function AppContent() {
     }
 
     try {
-      await addDoc(collection(db, 'transactions'), {
-        ...transactionData,
-        timestamp: serverTimestamp()
+      await walletOpsApi.logTx({
+        type: String(transactionData.type || 'payment'),
+        amount: Number(transactionData.amount || 0),
+        currency: transactionData.currency || 'NGN',
+        status: String(transactionData.status || 'pending'),
+        purpose: transactionData.purpose,
+        description: transactionData.description,
+        paymentMethod: transactionData.method,
+        reference: transactionData.reference
       });
     } catch (e) {
       handleFirestoreError(e, OperationType.WRITE, 'add_transaction');
@@ -3017,40 +2890,16 @@ function AppContent() {
       return;
     }
     try {
-      await runTransaction(db, async (transaction) => {
-        const userRef = doc(db, 'users', user.uid);
-        const withdrawalRef = doc(collection(db, 'withdrawals'));
-        const txRef = doc(db, 'transactions', withdrawalRef.id);
-
-        transaction.update(userRef, {
-          cashOutWallet: 0
-        });
-
-        const txData = {
-          userId: user.uid,
-          userEmail: user.email,
-          type: 'withdrawal' as const,
-          amount: netAmount,
-          fee: fee,
-          status: 'pending' as const,
-          timestamp: serverTimestamp(),
-          currency: 'USD',
-          description: 'Sovereign Account Wallet Cashout Request',
-          method: 'General Withdrawal'
-        };
-
-        transaction.set(txRef, txData);
-        transaction.set(withdrawalRef, {
-          userId: user.uid,
-          userEmail: user.email,
-          amount: netAmount,
-          originalAmount: amount,
-          fee: fee,
-          status: 'pending' as const,
-          timestamp: serverTimestamp(),
-          accountDetails: { method: 'General Cashout' }
-        });
+      await walletOpsApi.withdrawalRequest({
+        amount,
+        currency: 'USD',
+        sourceWallet: 'cashOutWallet',
+        feeRate: 0.03,
+        method: 'General Withdrawal',
+        description: 'Sovereign Account Wallet Cashout Request',
+        accountDetails: { method: 'General Cashout' }
       });
+      await refreshGameWalletBalance();
     } catch (e) {
       handleFirestoreError(e, OperationType.WRITE, 'cashout_transaction');
     }
@@ -3061,86 +2910,15 @@ function AppContent() {
     setError(null);
   };
 
-  const onResult = async (multiplier: number, bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium' | 'deepSeaJet' | 'moneyQuiz', payoutOverride?: number) => {
+  const onResult = async (_multiplier: number, _bet: number, gameId: 'spinGame' | 'moneyCard' | 'tradingGame' | 'equilibrium' | 'deepSeaJet' | 'moneyQuiz', _payoutOverride?: number) => {
     if (!user) return;
-    const winAmount = payoutOverride !== undefined ? payoutOverride : bet * multiplier;
-
-    if (DEVELOPMENT_MODE) {
-      setUser({
-        ...user,
-        depositWallet: Math.max(0, user.depositWallet - bet),
-        playerWallet: user.playerWallet + winAmount
-      });
-      
-      if (adminStats) {
-        setAdminStats({
-          ...adminStats,
-          adminWallet: adminStats.adminWallet + bet - winAmount,
-          totalHouseGain: adminStats.totalHouseGain + bet - winAmount,
-          gameWallets: {
-            ...adminStats.gameWallets,
-            [gameId]: ((adminStats.gameWallets as any)[gameId] || 0) + bet - winAmount
-          },
-          lastUpdated: new Date()
-        });
-      }
-      setTransactions([
-        { id: Math.random().toString(), userId: user.uid, type: winAmount > 0 ? 'game_win' : 'game_bet', amount: winAmount > 0 ? winAmount : bet, status: 'completed', timestamp: { toDate: () => new Date() } as any, currency: 'NGN' },
-        ...transactions
-      ]);
+    // All 6 games are strictly server-authoritative — never accept client-reported multipliers or payouts.
+    if (SERVER_LOCKED_GAME_IDS.has(String(gameId))) {
+      await refreshGameWalletBalance();
       setIsSpinning(false);
       return;
     }
-
-    try {
-      await runTransaction(db, async (transaction) => {
-        const userRef = doc(db, 'users', user.uid);
-        const walletPocketRef = doc(db, 'wallets', user.uid, 'NGN', 'depositWallet');
-        const txRef = doc(collection(db, 'transactions'));
-
-        const pocketSnap = bet > 0 ? await transaction.get(walletPocketRef) : null;
-
-        if (bet > 0) {
-          const oldBal = pocketSnap?.exists()
-            ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-            : 0;
-          if (oldBal < bet) {
-            throw new Error('INSUFFICIENT FUNDS in NGN Deposit Pocket');
-          }
-          const nextBal = oldBal - bet;
-          transaction.set(walletPocketRef, {
-            balance: nextBal,
-            depositWallet: nextBal,
-            currency: 'NGN',
-            userId: user.uid,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-        }
-
-        if (winAmount > 0) {
-          transaction.update(userRef, {
-            playerWallet: increment(winAmount)
-          });
-        }
-
-        if (winAmount > 0 || bet > 0) {
-          transaction.set(txRef, {
-            userId: user.uid,
-            type: winAmount > 0 ? 'game_win' : 'game_bet',
-            amount: winAmount > 0 ? winAmount : bet,
-            currency: 'NGN',
-            status: 'completed',
-            timestamp: serverTimestamp()
-          });
-        }
-      });
-
-      void syncServerGameLedger(gameId, bet, winAmount);
-    } catch (e) {
-      handleFirestoreError(e, OperationType.WRITE, 'game_result_pocket');
-    } finally {
-      setIsSpinning(false);
-    }
+    setIsSpinning(false);
   };
 
   if (loading) {
@@ -3268,46 +3046,15 @@ function AppContent() {
           onNavigateHome={handleNavigateHome}
           onOpenCashier={(tab) => openWalletWithTab(tab || 'overview')}
           onLogin={() => handleLogin()}
-          onResult={(winAmount, gameId, stake) => {
-            const mult = stake > 0 ? winAmount / stake : 0;
-            onResult(mult, stake, gameId as any, winAmount);
+          onBalanceRefresh={refreshGameWalletBalance}
+          onResult={(_winAmount, _gameId, _stake) => {
+            void refreshGameWalletBalance();
           }}
-          onStakeDeduction={async (amount, gameId) => {
-            if (!user) return;
-            try {
-              await runTransaction(db, async (tx) => {
-                const pocketRef = doc(db, 'wallets', user.uid, 'NGN', 'depositWallet');
-                const userRef = doc(db, 'users', user.uid);
-                const pocketSnap = await tx.get(pocketRef);
-                const pocketBal = pocketSnap.exists()
-                  ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-                  : 0;
-                if (pocketBal >= amount) {
-                  const nextBal = pocketBal - amount;
-                  tx.set(pocketRef, {
-                    balance: nextBal,
-                    depositWallet: nextBal,
-                    currency: 'NGN',
-                    userId: user.uid,
-                    updatedAt: serverTimestamp()
-                  }, { merge: true });
-                } else {
-                  tx.update(userRef, { playerWallet: increment(-amount) });
-                }
-              });
-              void syncServerGameLedger(gameId as any, amount, 0);
-            } catch (err) {
-              console.error('Stake deduction failed:', err);
-            }
+          onStakeDeduction={async () => {
+            await refreshGameWalletBalance();
           }}
-          onUpdateBalance={async (amount) => {
-            if (!user) return;
-            try {
-              const userRef = doc(db, 'users', user.uid);
-              await updateDoc(userRef, { playerWallet: increment(amount) });
-            } catch (err) {
-              console.error('Balance update failed:', err);
-            }
+          onUpdateBalance={async () => {
+            await refreshGameWalletBalance();
           }}
           onWalletUpdate={handleWalletUpdate}
         />
@@ -4169,81 +3916,8 @@ function AppContent() {
     if (!confirmBuy) return;
 
     try {
-      await runTransaction(db, async (tx) => {
-        const pocketRef = doc(db, 'wallets', user.uid, 'NGN', 'depositWallet');
-        const userRef = doc(db, 'users', user.uid);
-        const pocketSnap = await tx.get(pocketRef);
-        const pocketBal = pocketSnap.exists()
-          ? Number(pocketSnap.data()?.balance ?? pocketSnap.data()?.depositWallet ?? 0) || 0
-          : 0;
-        if (pocketBal >= itemPrice) {
-          const nextBal = pocketBal - itemPrice;
-          tx.set(pocketRef, {
-            balance: nextBal,
-            depositWallet: nextBal,
-            currency: 'NGN',
-            userId: user.uid,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-        } else {
-          tx.update(userRef, { playerWallet: increment(-itemPrice) });
-        }
-      });
-
-      const orderRef = await addDoc(collection(db, 'market_orders'), {
-        orderCode: `EFD-BUY-${Math.floor(100000 + Math.random() * 900000)}`,
-        userId: user.uid,
-        userEmail: user.email || 'Authorized Buyer',
-        vendorId: ad.vendorId || 'EFADO_SELLER',
-        items: [{
-          id: ad.id,
-          title: ad.title,
-          price: itemPrice,
-          quantity: 1,
-          image: ad.photos?.[0] || ''
-        }],
-        totalAmount: itemPrice,
-        status: 'paid_pending_delivery',
-        paymentMethod: 'EFADO_WALLET',
-        contact: ad.contact || {},
-        createdAt: serverTimestamp()
-      });
-
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        userEmail: user.email,
-        type: 'withdrawal',
-        amount: itemPrice,
-        status: 'completed',
-        reference: orderRef.id,
-        description: `Direct Purchase of Advertised Asset: "${ad.title}"`,
-        timestamp: serverTimestamp()
-      });
-
-      if (ad.vendorId) {
-        try {
-          const vendorRef = doc(db, 'users', ad.vendorId);
-          const vendorSnap = await getDoc(vendorRef);
-          if (vendorSnap.exists()) {
-            await updateDoc(vendorRef, {
-              playerWallet: increment(itemPrice),
-              cashOutWallet: increment(itemPrice)
-            });
-            await addDoc(collection(db, 'transactions'), {
-              userId: ad.vendorId,
-              userEmail: ad.contact?.email || 'Vendor',
-              type: 'deposit',
-              amount: itemPrice,
-              status: 'completed',
-              reference: orderRef.id,
-              description: `Product sale proceeds for "${ad.title}" from buyer ${user.email}`,
-              timestamp: serverTimestamp()
-            });
-          }
-        } catch (err) {
-          console.warn("Could not credit vendor user doc:", err);
-        }
-      }
+      await walletOpsApi.directBuyAd(ad.id);
+      await refreshGameWalletBalance();
 
       alert(`🎉 Purchase Successful! Your order for "${ad.title}" has been confirmed. Contact seller at ${ad.contact?.phone || ad.contact?.whatsapp || ad.contact?.email || 'EFADO Desk'}.`);
       setSelectedAdForDirectBuy(null);
@@ -5578,6 +5252,7 @@ function AppContent() {
               onClose={() => setShowSpinWheel(false)} 
               user={user}
               onResult={onResult}
+              onBalanceRefresh={refreshGameWalletBalance}
               onOpenWallet={openWalletWithTab}
             />
           )}
@@ -5587,6 +5262,7 @@ function AppContent() {
               onClose={() => setShowTradingGame(false)} 
               user={user}
               onResult={onResult}
+              onBalanceRefresh={refreshGameWalletBalance}
               onOpenWallet={openWalletWithTab}
             />
           )}
@@ -5596,6 +5272,7 @@ function AppContent() {
               onClose={() => setShowMoneyCard(false)} 
               user={user}
               onResult={onResult}
+              onBalanceRefresh={refreshGameWalletBalance}
               onUpdateBalance={handleWalletUpdate}
               onOpenWallet={openWalletWithTab}
             />
@@ -5839,6 +5516,7 @@ function AppContent() {
                   user={user}
                   onUpdateBalance={handleWalletUpdate}
                   onAddTransaction={handleAddTransaction}
+                  onBalanceRefresh={refreshGameWalletBalance}
                   onClose={() => setShowMoneyQuiz(false)}
                   onOpenWallet={openWalletWithTab}
                 />
@@ -5852,6 +5530,7 @@ function AppContent() {
               onClose={() => setShowEquilibrium(false)}
               onResult={onResult}
               onGameStart={handleStakeDeduction}
+              onBalanceRefresh={refreshGameWalletBalance}
               onUpdateBalance={handleWalletUpdate}
               onAddTransaction={handleAddTransaction}
               onOpenWallet={openWalletWithTab}

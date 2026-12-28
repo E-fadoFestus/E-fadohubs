@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import {
   Loader2,
   Copy,
@@ -183,24 +184,16 @@ export const DirectBankDeposit: React.FC<DirectBankDepositProps> = ({
         created_at: serverTimestamp()
       });
 
-      const txCustomId = `MAN_DEP_${reference}`;
-      await setDoc(doc(db, 'transactions', txCustomId), {
-        userId: user.uid,
-        type: 'deposit',
+      await walletOpsApi.manualDeposit({
         amount: numericAmount,
         currency,
-        status: 'pending',
         reference,
-        timestamp: serverTimestamp(),
         description: `Bank Transfer (Ref: ${reference}) • Sender: ${resolvedAccountName} (${actualBankName})`,
-        metadata: {
-          gateway: 'direct_bank_transfer',
-          depositDocId: depositDocRef.id,
-          senderBank: actualBankName,
-          senderAccountName: resolvedAccountName,
-          bankTransactionId: bankTransactionId.trim(),
-          proofFileName
-        }
+        depositDocId: depositDocRef.id,
+        senderBank: actualBankName,
+        senderAccountName: resolvedAccountName,
+        bankTransactionId: bankTransactionId.trim(),
+        proofFileName
       });
 
       setStatusMessage({

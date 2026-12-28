@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { 
   Globe, 
   Search, 
@@ -832,9 +833,14 @@ export const EfadoDomainHub: React.FC<EfadoDomainHubProps> = ({ user, initialSec
           return;
         }
         
-        // Deduct wallet balance in DB
-        await updateDoc(doc(db, 'users', user.uid), {
-          [walletField]: increment(-totalCostNGN)
+        // Deduct wallet balance & log transaction atomically on the server
+        await walletOpsApi.debit({
+          amount: totalCostNGN,
+          currency: 'NGN',
+          sourceWallet: walletField === 'playerWallet' ? 'playerWallet' : 'depositWallet',
+          type: 'payment',
+          purpose: `AI Course Enrollment (${courseName})`,
+          description: `Instant course login credentials enabled using ${paymentMethod === 'win_wallet' ? 'Win' : 'Deposit'} Wallet.`
         });
 
         // Save enrolment to database
@@ -848,18 +854,6 @@ export const EfadoDomainHub: React.FC<EfadoDomainHubProps> = ({ user, initialSec
           paymentMethod: paymentMethod,
           status: 'completed',
           createdAt: serverTimestamp()
-        });
-        
-        // Log transaction history log
-        await addDoc(collection(db, 'transactions'), {
-          userId: user.uid,
-          type: 'payment',
-          amount: totalCostNGN,
-          currency: 'NGN',
-          status: 'completed',
-          purpose: `AI Course Enrollment (${courseName})`,
-          description: `Instant course login credentials enabled using ${paymentMethod === 'win_wallet' ? 'Win' : 'Deposit'} Wallet.`,
-          timestamp: serverTimestamp()
         });
         
         setEnrollmentStatus({
@@ -884,15 +878,13 @@ export const EfadoDomainHub: React.FC<EfadoDomainHubProps> = ({ user, initialSec
               createdAt: serverTimestamp()
             });
 
-            await addDoc(collection(db, 'transactions'), {
-              userId: user.uid,
+            await walletOpsApi.logTx({
               type: 'payment',
               amount: totalCostNGN,
               currency: 'NGN',
               status: 'completed',
               purpose: `AI Course Enrollment (${courseName})`,
-              description: `Instant course seat activated after successful Flutterwave node authorization.`,
-              timestamp: serverTimestamp()
+              description: `Instant course seat activated after successful Flutterwave node authorization.`
             });
 
             setEnrollmentStatus({
@@ -992,29 +984,7 @@ export const EfadoDomainHub: React.FC<EfadoDomainHubProps> = ({ user, initialSec
     try {
       addVendingLog(`[Payout Ledger] Executing withdrawal of ₦${withdrawAmount.toLocaleString()}...`);
       
-      // Deduct from vendor wallet balance
-      const vendorRef = doc(db, 'telecom_vendors', user.uid);
-      await updateDoc(vendorRef, {
-        walletBalance: increment(-withdrawAmount)
-      });
-
-      // Credit to main user Deposit Wallet balance
-      const userRef = doc(db, 'users', user.uid);
-      await updateDoc(userRef, {
-        depositWallet: increment(withdrawAmount)
-      });
-
-      // Log transaction in db
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'refund', // Or payout credit
-        amount: withdrawAmount,
-        currency: 'NGN',
-        status: 'completed',
-        purpose: 'Vendor Wallet Withdrawal',
-        description: `Withdrew ₦${withdrawAmount.toLocaleString()} from telecom vendor earnings balance into main deposit wallet.`,
-        timestamp: serverTimestamp()
-      });
+      await walletOpsApi.vendorWithdraw(withdrawAmount);
 
       addVendingLog(`[Payout Ledger] Payout successful. ₦${withdrawAmount.toLocaleString()} transferred to your main deposit wallet.`);
       alert(`Withdrawal successful! ₦${withdrawAmount.toLocaleString()} has been added to your main deposit wallet.`);
@@ -1181,15 +1151,13 @@ export const EfadoDomainHub: React.FC<EfadoDomainHubProps> = ({ user, initialSec
               createdAt: serverTimestamp()
             });
 
-            await addDoc(collection(db, 'transactions'), {
-              userId: user.uid,
+            await walletOpsApi.logTx({
               type: 'payment',
               amount: clientChargedNGN,
               currency: 'NGN',
               status: 'completed',
               purpose: `Global Vending Refill (${vendingType.toUpperCase()})`,
-              description: `Successful Global Reloadly dispatch to mobile user: ${countryObj.phonePrefix} ${rawPhoneDigits} (${opObj.name}).`,
-              timestamp: serverTimestamp()
+              description: `Successful Global Reloadly dispatch to mobile user: ${countryObj.phonePrefix} ${rawPhoneDigits} (${opObj.name}).`
             });
 
             // Credit routed vendor wallet if applicable
@@ -1277,15 +1245,13 @@ export const EfadoDomainHub: React.FC<EfadoDomainHubProps> = ({ user, initialSec
               createdAt: serverTimestamp()
             });
 
-            await addDoc(collection(db, 'transactions'), {
-              userId: user.uid,
+            await walletOpsApi.logTx({
               type: 'payment',
               amount: clientChargedNGN,
               currency: 'NGN',
               status: 'completed',
               purpose: `Global Vending Refill (${vendingType.toUpperCase()})`,
-              description: `Successful online Reloadly dispatch to mobile user: ${countryObj.phonePrefix} ${rawPhoneDigits} (${opObj.name}).`,
-              timestamp: serverTimestamp()
+              description: `Successful online Reloadly dispatch to mobile user: ${countryObj.phonePrefix} ${rawPhoneDigits} (${opObj.name}).`
             });
 
             setVendingStatus('success');

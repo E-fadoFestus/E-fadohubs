@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { 
   Globe, 
   Phone, 
@@ -166,26 +167,7 @@ export const VendingMarketplace: React.FC<VendingMarketplaceProps> = ({
 
     try {
       addVendingLog(`[Payout Ledger] Executing withdrawal of ₦${withdrawAmount.toLocaleString()}...`);
-      const vendorRef = doc(db, 'telecom_vendors', user.uid);
-      await updateDoc(vendorRef, {
-        walletBalance: increment(-withdrawAmount)
-      });
-
-      const userRef = doc(db, 'users', user.uid);
-      await updateDoc(userRef, {
-        depositWallet: increment(withdrawAmount)
-      });
-
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'refund',
-        amount: withdrawAmount,
-        currency: 'NGN',
-        status: 'completed',
-        purpose: 'Vendor Wallet Withdrawal',
-        description: `Withdrew ₦${withdrawAmount.toLocaleString()} from telecom vendor wallet to main deposit wallet.`,
-        timestamp: serverTimestamp()
-      });
+      await walletOpsApi.vendorWithdraw(withdrawAmount);
 
       addVendingLog(`[Payout Ledger] Payout successful. ₦${withdrawAmount.toLocaleString()} transferred.`);
       alert(`Withdrawal successful! ₦${withdrawAmount.toLocaleString()} has been added to your deposit wallet.`);

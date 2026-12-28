@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { walletOpsApi } from '../services/walletOpsApi';
 import { 
   Building2, 
   FileText, 
@@ -284,10 +285,18 @@ export const LoanVendorRegistration: React.FC<LoanVendorRegistrationProps> = ({ 
 
       const subaccountId = String(subaccountRes?.data?.id || `FLW_SUB_${Math.floor(100000 + Math.random() * 900000)}`);
 
-      // 1. Deduct subscription fee from playerWallet dynamically for real integration!
+      // 1. Deduct subscription fee & log transaction atomically on the server
+      await walletOpsApi.debit({
+        amount: cost,
+        currency: selectedCurrency.code,
+        sourceWallet: 'playerWallet',
+        type: 'subscription',
+        purpose: 'Loan Vendor Subscription',
+        description: `Subscribed to ${tier?.name} to unlock lending capabilities. Payout escrow active.`,
+      });
+
       const userRef = doc(db, 'users', user.uid);
       await updateDoc(userRef, {
-        playerWallet: increment(-cost),
         subaccount_id: subaccountId,
         account_number: formData.settlementAccountNumber,
         bank_code: formData.bankCode,
@@ -344,17 +353,7 @@ export const LoanVendorRegistration: React.FC<LoanVendorRegistrationProps> = ({ 
         createdAt: serverTimestamp()
       });
 
-      // 3. Log transaction
-      await addDoc(collection(db, 'transactions'), {
-        userId: user.uid,
-        type: 'subscription',
-        amount: cost,
-        currency: selectedCurrency.code,
-        status: 'completed',
-        purpose: 'Loan Vendor Subscription',
-        description: `Subscribed to ${tier?.name} to unlock lending capabilities. Payout escrow active.`,
-        timestamp: serverTimestamp()
-      });
+      // Transaction already recorded atomically by walletOpsApi.debit above.
 
       setStep('SUCCESS');
     } catch (error) {
