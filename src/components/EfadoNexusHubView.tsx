@@ -2,18 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
   Bell,
   Bookmark,
   Brain,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Compass,
+  CreditCard,
   Film,
   Heart,
   Home,
   Image as ImageIcon,
   LayoutList,
+  Link2,
   Megaphone,
   MessageCircle,
   MessageSquare,
@@ -25,6 +30,7 @@ import {
   Share2,
   ShoppingBag,
   Sparkles,
+  Trophy,
   User as UserIcon,
   Users,
   Video,
@@ -65,6 +71,7 @@ import { EfadoVibesPage } from './nexus/EfadoVibesPage';
 import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
+import { DailyGistHeroCard } from './nexus/DailyGistHeroCard';
 import { EfadoAiFloatingButton } from './nexus/EfadoAiFloatingButton';
 import { EfadoAiHelpMeWrite } from './nexus/EfadoAiHelpMeWrite';
 import { HubPwaInstallButton } from './HubPwaInstallButton';
@@ -128,7 +135,8 @@ export interface EfadoNexusHubViewProps {
   onOpenProfile?: () => void;
 }
 
-type HubStage = 'DOOR' | 'HUB' | 'SUBPAGE';
+type HubStage = 'DOOR' | 'HUB' | 'SUBPAGE' | 'PANEL';
+type NexusPanelId = 'MILESTONES' | 'NOTIFICATIONS' | 'EARN_CARD' | 'TOP_EARNERS' | 'CONNECT_GROUPS';
 type FeedFilterTab = 'FOR_YOU' | 'FOLLOWING' | 'TRENDING' | 'MARKETPLACE' | 'LIVE_NOW';
 
 const SUBPAGE_IDS: NexusSubPageId[] = [
@@ -165,6 +173,13 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   const [stage, setStage] = useState<HubStage>(detectedSubpage ? 'SUBPAGE' : 'DOOR');
   const [returnStage, setReturnStage] = useState<'DOOR' | 'HUB'>('DOOR');
   const [activeSubpage, setActiveSubpage] = useState<NexusSubPageId | null>(detectedSubpage);
+  const [activePanel, setActivePanel] = useState<NexusPanelId | null>(null);
+  const [showMoreNexus, setShowMoreNexus] = useState(false);
+  const [creatorsPanelData, setCreatorsPanelData] = useState<any>(null);
+  const [loadingCreatorsPanel, setLoadingCreatorsPanel] = useState(false);
+  const [claimingMilestoneId, setClaimingMilestoneId] = useState<string | null>(null);
+  const [panelMsg, setPanelMsg] = useState<string | null>(null);
+  const [cameFromGistWorld, setCameFromGistWorld] = useState(false);
 
   // Top Bar interactive state (Door & Super Hub)
   const [showSearchBar, setShowSearchBar] = useState(false);
@@ -430,7 +445,27 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openDedicatedPanel = (panel: NexusPanelId) => {
+    setActivePanel(panel);
+    setStage('PANEL');
+    setPanelMsg(null);
+    if (panel === 'MILESTONES' || panel === 'TOP_EARNERS') {
+      setLoadingCreatorsPanel(true);
+      efadoNexusApi.gistWorld
+        .fetchCreators()
+        .then((data) => setCreatorsPanelData(data))
+        .catch(() => {})
+        .finally(() => setLoadingCreatorsPanel(false));
+    }
+    if (panel === 'EARN_CARD' || panel === 'TOP_EARNERS') {
+      void refreshGrowthDashboard();
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenMyHub = () => {
+    setCameFromGistWorld(false);
+    setActivePanel(null);
     setStage('HUB');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -441,8 +476,8 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
       return;
     }
     if (target === 'GIST') {
-      setActiveSubpage(null);
-      setStage('HUB');
+      setActivePanel(null);
+      openDedicatedSubpage('gist-world');
       return;
     }
     if (target === 'SELL') {
@@ -589,31 +624,88 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           onNavigate={onNavigate}
           onOpenProfile={onOpenProfile}
           onReplyMomentInConnect={handleReplyMomentInConnect}
+          onOpenShareGistFeed={() => {
+            setActiveSubpage(null);
+            setActivePanel(null);
+            setCameFromGistWorld(true);
+            setStage('HUB');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
         />
       );
     }
     if (activeSubpage === 'connect') {
       return (
-        <NexusErrorBoundary>
-          <EfadoConnectPage
-            user={user}
-            onBack={() => {
-              setMomentReplyTarget(null);
-              backToSuperHub();
-            }}
-            bargainContext={bargainContext}
-            initialRoomId={momentReplyTarget?.roomId || initialRoomId}
-            initialRoomName={momentReplyTarget?.roomName || initialRoomName}
-            initialMessage={momentReplyTarget?.message || initialMessage}
-          />
-        </NexusErrorBoundary>
+        <div className="min-h-screen flex flex-col bg-[#F6F4FA]">
+          <div className="bg-[#4B0082] text-white px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={backToSuperHub}
+                className="min-h-[40px] px-3 rounded-[10px] bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Nexus Hub</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-[10px] bg-white/15">
+              <span className="px-3 py-1 rounded-[8px] bg-[#FFC107] text-[#1E0E33] text-xs font-extrabold whitespace-nowrap">
+                My Chats
+              </span>
+              <button
+                type="button"
+                onClick={() => openDedicatedSubpage('assembly')}
+                className="px-3 py-1 rounded-[8px] text-white hover:bg-white/15 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Group Gist
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 min-h-0">
+            <NexusErrorBoundary>
+              <EfadoConnectPage
+                user={user}
+                onBack={() => {
+                  setMomentReplyTarget(null);
+                  backToSuperHub();
+                }}
+                bargainContext={bargainContext}
+                initialRoomId={momentReplyTarget?.roomId || initialRoomId}
+                initialRoomName={momentReplyTarget?.roomName || initialRoomName}
+                initialMessage={momentReplyTarget?.message || initialMessage}
+              />
+            </NexusErrorBoundary>
+          </div>
+        </div>
       );
     }
     if (activeSubpage === 'vibes') {
       return <EfadoVibesPage user={user} onBack={backToSuperHub} creatorStats={creatorStats} />;
     }
     if (activeSubpage === 'moments') {
-      return <EfadoMomentsPage user={user} onBack={backToSuperHub} />;
+      return (
+        <div className="min-h-screen flex flex-col bg-[#F6F4FA]">
+          <div className="bg-[#4B0082] text-white px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-extrabold tracking-wide">Moments &amp; Stories</span>
+            <button
+              type="button"
+              onClick={() => {
+                setActivePanel(null);
+                setReturnStage('DOOR');
+                setShowStoryModal(true);
+                setStage('DOOR');
+              }}
+              className="min-h-[36px] px-3 rounded-[10px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Story</span>
+            </button>
+          </div>
+          <div className="flex-1 min-h-0">
+            <EfadoMomentsPage user={user} onBack={backToSuperHub} />
+          </div>
+        </div>
+      );
     }
     if (activeSubpage === 'assembly') {
       return <EfadoAssemblyPage user={user} onBack={backToSuperHub} />;
@@ -926,7 +1018,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   const renderBottomNav = () => (
     <nav
       aria-label="Nexus Hub navigation"
-      className="fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF] border-t border-[#E5E7EB] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+      className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(75,0,130,0.08)] px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
     >
       <div className="max-w-4xl mx-auto grid grid-cols-5 gap-1">
         {[
@@ -942,10 +1034,10 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
               key={item.key}
               type="button"
               onClick={() => handleBottomNav(item.key)}
-              className={`min-h-[52px] py-1 px-1 rounded-[10px] flex flex-col items-center justify-center gap-0.5 text-[13px] font-bold transition-colors cursor-pointer ${
+              className={`min-h-[52px] py-1 px-1 rounded-[12px] flex flex-col items-center justify-center gap-0.5 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
                 item.active
-                  ? 'bg-[#EEF2FF] text-[#4F46E5]'
-                  : 'text-[#222222] hover:bg-[#F8F9FB]'
+                  ? 'bg-[#4B0082]/10 text-[#4B0082]'
+                  : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
               <Icon className="w-5 h-5 shrink-0" />
@@ -961,376 +1053,770 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   // FIRST PAGE — DOOR PAGE (EFADO Purple & White, 3 Full-Width Buttons + 2x3 Hub Integrations)
   // ============================================================================
   if (stage === 'DOOR') {
-    const doorIntegrations: Array<{
-      id: NexusSubPageId;
-      name: string;
-      desc: string;
-      logo: string;
-      logoScale: string;
-      fallbackGradient: string;
-      cardClass: string;
-      arrowClass: string;
+    const moreItems: Array<{
+      id: string;
+      label: string;
+      subtitle: string;
+      icon: React.FC<{ className?: string }>;
+      badge?: number;
+      onClick: () => void;
     }> = [
       {
-        id: 'gist-world',
-        name: 'EFADO Gist World',
-        desc: 'Posts, reactions, groups, live feed & more.',
-        logo: gistWorldLogoImg,
-        logoScale: 'scale-[1.18]',
-        fallbackGradient: 'from-[#2E1065] via-[#6D28D9] to-[#F59E0B]',
-        cardClass: 'bg-gradient-to-br from-[#F4F7FF] to-[#E8F0FF] border-[#C8DAFF] hover:border-[#7C3AED]/50',
-        arrowClass: 'bg-[#DCE8FF] text-[#2563EB]',
-      },
-      {
-        id: 'connect',
-        name: 'EFADO Connect',
-        desc: 'Direct chat, voice & video calls.',
-        logo: connectLogoImg,
-        logoScale: 'scale-[1.18]',
-        fallbackGradient: 'from-[#042F2E] via-[#0D9488] to-[#10B981]',
-        cardClass: 'bg-gradient-to-br from-[#EFFDF6] to-[#DCFCEB] border-[#A7F3D0] hover:border-[#059669]/50',
-        arrowClass: 'bg-[#CCFBF1] text-[#059669]',
-      },
-      {
-        id: 'vibes',
-        name: 'EFADO Vibes',
-        desc: 'Short videos, music, duets & live.',
-        logo: vibesLogoImg,
-        logoScale: 'scale-[1.18]',
-        fallbackGradient: 'from-[#4A044E] via-[#DB2777] to-[#9333EA]',
-        cardClass: 'bg-gradient-to-br from-[#FFF1F7] to-[#FFE4F1] border-[#FBCFE8] hover:border-[#DB2777]/50',
-        arrowClass: 'bg-[#FCE7F3] text-[#DB2777]',
-      },
-      {
         id: 'moments',
-        name: 'EFADO Moments',
-        desc: 'Photos, highlights, close friends.',
-        logo: momentsLogoImg,
-        logoScale: 'scale-[1.03]',
-        fallbackGradient: 'from-[#451A03] via-[#D97706] to-[#F59E0B]',
-        cardClass: 'bg-gradient-to-br from-[#FAF5FF] to-[#F3E8FF] border-[#E9D5FF] hover:border-[#7C3AED]/50',
-        arrowClass: 'bg-[#EDE9FE] text-[#7C3AED]',
+        label: 'Moments',
+        subtitle: 'Stories and 24-hour highlights',
+        icon: ImageIcon,
+        onClick: () => openDedicatedSubpage('moments'),
       },
       {
         id: 'assembly',
-        name: 'EFADO Assembly',
-        desc: 'Communities, polls & announcements.',
-        logo: assemblyLogoImg,
-        logoScale: 'scale-[1.18]',
-        fallbackGradient: 'from-[#0F172A] via-[#1D4ED8] to-[#38BDF8]',
-        cardClass: 'bg-gradient-to-br from-[#FFFDF0] to-[#FEF3C7] border-[#FDE68A] hover:border-[#D97706]/50',
-        arrowClass: 'bg-[#FDE68A]/80 text-[#D97706]',
+        label: 'Assembly',
+        subtitle: 'Communities, polls and announcements',
+        icon: Megaphone,
+        onClick: () => openDedicatedSubpage('assembly'),
       },
       {
         id: 'mind-pro',
-        name: 'EFADO Mind Pro',
-        desc: 'AI assistant, support & mind tools.',
-        logo: mindProLogoImg,
-        logoScale: 'scale-[1.03]',
-        fallbackGradient: 'from-[#1E1B4B] via-[#4F46E5] to-[#7C3AED]',
-        cardClass: 'bg-gradient-to-br from-[#F2F7FF] to-[#E2EEFF] border-[#BFDBFE] hover:border-[#4338CA]/50',
-        arrowClass: 'bg-[#DBEAFE] text-[#4338CA]',
+        label: 'Mind Pro',
+        subtitle: 'AI assistant, support and mind tools',
+        icon: Brain,
+        onClick: () => openDedicatedSubpage('mind-pro'),
+      },
+      {
+        id: 'milestones',
+        label: 'Milestones',
+        subtitle: 'Claimable rewards and progress',
+        icon: Award,
+        onClick: () => openDedicatedPanel('MILESTONES'),
+      },
+      {
+        id: 'notifications',
+        label: 'Notifications',
+        subtitle: 'Alerts, replies and group invites',
+        icon: Bell,
+        badge: unreadNotifs > 0 ? unreadNotifs : undefined,
+        onClick: () => openDedicatedPanel('NOTIFICATIONS'),
+      },
+      {
+        id: 'earn-card',
+        label: 'Earn Card',
+        subtitle: 'Daily tasks and streaks',
+        icon: CreditCard,
+        onClick: () => openDedicatedPanel('EARN_CARD'),
+      },
+      {
+        id: 'top-earners',
+        label: 'Top Earners',
+        subtitle: 'Weekly and global leaderboard',
+        icon: Trophy,
+        onClick: () => openDedicatedPanel('TOP_EARNERS'),
+      },
+      {
+        id: 'connect-groups',
+        label: 'Connect Groups',
+        subtitle: 'Sync contacts, WhatsApp and Facebook',
+        icon: Link2,
+        onClick: () => openDedicatedPanel('CONNECT_GROUPS'),
+      },
+      {
+        id: 'intention',
+        label: 'EFADO Intention',
+        subtitle: 'Speak your goal in English or Pidgin',
+        icon: Compass,
+        onClick: () => setShowIntentionModal(true),
+      },
+      {
+        id: 'guide',
+        label: 'Nexus Guide',
+        subtitle: 'How Nexus Hub works',
+        icon: Bookmark,
+        onClick: () => setShowGuidePopup(true),
       },
     ];
 
     return (
-      <div className="nexus-root min-h-screen bg-[#F8F9FB] text-[#111111] pb-24 flex flex-col">
-        {/* Top EFADO Royal Purple Header Banner */}
-        <header className="relative overflow-hidden bg-gradient-to-br from-[#190744] via-[#3A1096] to-[#5E21D6] text-white pt-[max(1rem,env(safe-area-inset-top))] pb-5 px-4 sm:px-6 rounded-b-[28px] shadow-[0_10px_30px_rgba(46,16,101,0.28)]">
-          {/* Luminous atmospheric radial glow */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-16 right-6 w-56 h-56 rounded-full bg-[#A855F7]/30 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-20 left-8 w-52 h-52 rounded-full bg-[#38BDF8]/20 blur-3xl"
-          />
+      <div className="nexus-root min-h-screen bg-[#F6F4FA] text-[#1E0E33] pb-24 flex flex-col">
+        {/* SCREEN 1: Deep Purple #4B0082 Header */}
+        <header className="sticky top-0 z-30 bg-[#4B0082] text-white px-4 py-3 shadow-[0_6px_20px_rgba(75,0,130,0.24)] pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Back to EFADO Home"
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+              </button>
+              <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-white truncate whitespace-nowrap">
+                EFADO NEXUS HUB
+              </h1>
+            </div>
 
-          <div className="relative z-10 max-w-4xl mx-auto space-y-3">
-            <div className="flex items-center justify-between gap-2.5 sm:gap-4">
-              {/* Left: Back Button + EFADO Nexus Hub Brand Lockup */}
-              <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {user?.uid && user.uid !== 'guest-preview' && (
                 <button
                   type="button"
-                  onClick={onClose}
-                  aria-label="Back to EFADO Home"
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/90 hover:bg-white text-[#2E1065] shadow-md flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer"
+                  onClick={() => setShowCoinsModal(true)}
+                  aria-label="EFADO Coins Wallet"
+                  className="min-h-[40px] px-2.5 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer tabular-nums"
                 >
-                  <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                  <Coins className="w-4 h-4 shrink-0" />
+                  <span>{Number(growthDashboard?.coins?.availableCoins || 0).toLocaleString()}</span>
                 </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowSearchBar((s) => !s)}
+                aria-label="Search Nexus Hub"
+                className="w-10 h-10 rounded-[12px] bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => openDedicatedPanel('NOTIFICATIONS')}
+                aria-label="Notifications"
+                className="relative w-10 h-10 rounded-[12px] bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifs > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFC107] text-[#1E0E33] text-[10px] font-black flex items-center justify-center tabular-nums">
+                    {unreadNotifs}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
 
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {/* Glowing EFADO E Emblem */}
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#0E7490] p-[2px] shadow-[0_0_18px_rgba(167,139,250,0.55)] shrink-0">
-                    <div className="w-full h-full rounded-[14px] bg-[#16073B] flex items-center justify-center">
-                      <svg viewBox="0 0 40 40" className="w-7 h-7" aria-hidden="true">
-                        <defs>
-                          <linearGradient id="nexusHeaderEGlow" x1="0%" y1="0%" x2="100%" y2="100%">
-                            <stop offset="0%" stopColor="#67E8F9" />
-                            <stop offset="50%" stopColor="#FFFFFF" />
-                            <stop offset="100%" stopColor="#C084FC" />
-                          </linearGradient>
-                        </defs>
-                        <rect
-                          x="4"
-                          y="4"
-                          width="32"
-                          height="32"
-                          rx="9"
-                          fill="none"
-                          stroke="url(#nexusHeaderEGlow)"
-                          strokeWidth="2.4"
-                          strokeOpacity="0.85"
-                        />
-                        <path
-                          d="M14 11.5H27.5M14 20H25M14 28.5H27.5M14 11.5V28.5"
-                          stroke="url(#nexusHeaderEGlow)"
-                          strokeWidth="3.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          fill="none"
-                        />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <div className="min-w-0">
-                    <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white leading-none truncate">
-                      EFADO
-                    </h1>
-                    <p className="text-xs sm:text-sm font-bold text-purple-200 leading-tight mt-0.5 truncate">
-                      Nexus Hub
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Clean OPEN HUB Button with inline circular arrow */}
+          {showSearchBar && (
+            <div className="max-w-3xl mx-auto mt-2.5 flex gap-2">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    handleOpenMyHub();
+                  }
+                }}
+                placeholder="Search posts, people, groups..."
+                className="flex-1 min-h-[42px] px-3.5 rounded-[12px] bg-white text-[#1E0E33] placeholder-slate-500 text-sm focus:outline-none"
+              />
               <button
                 type="button"
                 onClick={handleOpenMyHub}
-                className="min-h-[42px] sm:min-h-[44px] pl-4 pr-1.5 py-1.5 rounded-full bg-gradient-to-r from-white via-[#F5F3FF] to-[#EDE9FE] hover:brightness-105 text-[#2E1065] font-black text-xs sm:text-sm tracking-wide shadow-[0_6px_18px_rgba(15,23,42,0.28)] inline-flex items-center gap-2 shrink-0 whitespace-nowrap active:scale-[0.98] transition-all cursor-pointer"
+                className="min-h-[42px] px-4 rounded-[12px] bg-[#FFC107] text-[#1E0E33] text-xs font-extrabold cursor-pointer"
               >
-                <span>OPEN HUB</span>
-                <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#6D28D9] to-[#4C1D95] text-white flex items-center justify-center shadow-sm">
-                  <ArrowRight className="w-4 h-4 stroke-[2.6]" />
-                </span>
+                Go
               </button>
             </div>
+          )}
+        </header>
 
-            {/* Subtitle Divider Line */}
-            <div className="flex items-center justify-center gap-3 pt-0.5">
-              <span className="h-px w-8 sm:w-14 bg-white/25" />
-              <p className="text-xs sm:text-sm font-semibold text-purple-100/95 tracking-wide whitespace-nowrap">
-                Chat, Gist and Connect
-              </p>
-              <span className="h-px w-8 sm:w-14 bg-white/25" />
+        {/* Main Clean Landing Content */}
+        <main className="flex-1 max-w-3xl w-full mx-auto px-4 pt-4 pb-8 space-y-4">
+          {/* 1. Top Gold-Bordered Card: Today's Big Question (zero fake percentages) */}
+          <DailyGistHeroCard
+            variant="preview"
+            onJoin={() => openDedicatedSubpage('gist-world')}
+          />
+
+          {/* 2. Three Large Door Cards */}
+          <section aria-label="Core Nexus Doors" className="space-y-3">
+            {[
+              {
+                id: 'gist-world' as NexusSubPageId,
+                title: 'EFADO GIST',
+                subtitle: 'Daily Question, Vote and Win',
+                icon: Vote,
+                iconWrap: 'bg-[#FFC107] text-[#1E0E33]',
+              },
+              {
+                id: 'connect' as NexusSubPageId,
+                title: 'EFADO CONNECT',
+                subtitle: 'Chats, Groups and Calls',
+                icon: MessageCircle,
+                iconWrap: 'bg-[#4B0082] text-white',
+              },
+              {
+                id: 'vibes' as NexusSubPageId,
+                title: 'REELS',
+                subtitle: 'Short Videos',
+                icon: Film,
+                iconWrap: 'bg-[#4B0082] text-[#FFC107]',
+              },
+            ].map((door) => {
+              const Icon = door.icon;
+              return (
+                <button
+                  key={door.id}
+                  type="button"
+                  onClick={() => openDedicatedSubpage(door.id)}
+                  className="group w-full rounded-[16px] bg-white border border-slate-200 hover:border-[#FFC107] shadow-[0_6px_18px_rgba(75,0,130,0.08)] p-4 flex items-center gap-3.5 text-left active:scale-[0.99] transition cursor-pointer min-h-[76px]"
+                >
+                  <div
+                    className={`w-12 h-12 rounded-[14px] flex items-center justify-center shrink-0 shadow-sm ${door.iconWrap}`}
+                  >
+                    <Icon className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base sm:text-lg font-extrabold text-[#1E0E33] leading-tight">
+                      {door.title}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5">
+                      {door.subtitle}
+                    </p>
+                  </div>
+                  <span className="w-9 h-9 rounded-full bg-[#F6F4FA] group-hover:bg-[#FFC107] text-[#4B0082] group-hover:text-[#1E0E33] flex items-center justify-center shrink-0 transition">
+                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+
+          {/* 3. More in Nexus Hub Dropdown */}
+          <section aria-label="More in Nexus Hub" className="rounded-[16px] bg-white border border-slate-200 shadow-[0_6px_18px_rgba(75,0,130,0.06)] overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={showMoreNexus}
+              onClick={() => setShowMoreNexus((v) => !v)}
+              className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F6F4FA] transition cursor-pointer"
+            >
+              <div>
+                <p className="text-sm sm:text-base font-extrabold text-[#4B0082]">
+                  More in Nexus Hub
+                </p>
+                <p className="text-xs text-slate-600 font-medium">
+                  Moments, Assembly, Mind Pro, Milestones, Notifications, Earn Card, Top Earners
+                </p>
+              </div>
+              <span className="w-8 h-8 rounded-full bg-[#4B0082]/10 text-[#4B0082] flex items-center justify-center shrink-0">
+                {showMoreNexus ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+              </span>
+            </button>
+
+            {showMoreNexus && (
+              <div className="border-t border-slate-100 divide-y divide-slate-100">
+                {moreItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className="w-full min-h-[56px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[#F6F4FA] transition cursor-pointer"
+                    >
+                      <div className="w-10 h-10 rounded-[12px] bg-[#4B0082]/10 text-[#4B0082] flex items-center justify-center shrink-0">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-[#1E0E33] leading-tight">{item.label}</p>
+                        <p className="text-xs text-slate-600 leading-tight mt-0.5">{item.subtitle}</p>
+                      </div>
+                      {item.badge !== undefined && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#FFC107] text-[#1E0E33] text-xs font-extrabold tabular-nums">
+                          {item.badge}
+                        </span>
+                      )}
+                      <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+
+        {/* Preserved Quick Add Story Modal (used from Moments wrapper) */}
+        {showStoryModal && (
+          <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-md p-6 rounded-[16px] bg-white border border-slate-200 shadow-xl space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-extrabold text-[#1E0E33]">Share a Story</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowStoryModal(false)}
+                  className="p-1 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <input
+                type="text"
+                value={storyCaption}
+                onChange={(e) => setStoryCaption(e.target.value)}
+                placeholder="Write your story update..."
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-[12px] bg-slate-50 border border-slate-200 text-sm"
+              />
+              <label className="min-h-[44px] px-4 py-2 rounded-[12px] bg-[#F6F4FA] border border-[#4B0082]/25 text-[#4B0082] text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
+                <ImageIcon className="w-4 h-4" />
+                <span>{storyPhoto ? 'Photo Selected' : 'Add Photo (Optional)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setStoryPhoto(await compressNexusImage(f));
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await efadoNexusApi.stories.createStory(user, {
+                      caption: storyCaption,
+                      mediaUrl: storyPhoto,
+                    });
+                    setStoryCaption('');
+                    setStoryPhoto('');
+                    setShowStoryModal(false);
+                    setFeedActionMsg('Story shared!');
+                  } catch (err: any) {
+                    setFeedActionMsg(err?.message || 'Not sent, please try again.');
+                  }
+                }}
+                className="w-full min-h-[48px] rounded-[12px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-sm cursor-pointer"
+              >
+                Publish Story
+              </button>
             </div>
+          </div>
+        )}
+
+        {showCoinsModal && (
+          <React.Suspense fallback={null}>
+            <LazyEfadoCoinsModal
+              open={showCoinsModal}
+              onClose={() => setShowCoinsModal(false)}
+              user={user}
+              coins={growthDashboard?.coins || null}
+              history={growthDashboard?.history || []}
+              inviteStats={
+                growthDashboard?.inviteStats || {
+                  totalInvites: 0,
+                  pendingInvites: 0,
+                  completedInvites: 0,
+                }
+              }
+            />
+          </React.Suspense>
+        )}
+
+        {showIntentionModal && (
+          <React.Suspense fallback={null}>
+            <LazyEfadoIntentionModal
+              userDisplayName={user.displayName}
+              onClose={() => setShowIntentionModal(false)}
+              onOpenHubStep={(hubTarget, deepLink) => {
+                if (hubTarget === 'CONNECT_CHAT') {
+                  openDedicatedSubpage('connect');
+                } else if (hubTarget === 'MOMENTS') {
+                  openDedicatedSubpage('moments');
+                } else if (hubTarget === 'SPONSORED_TASKS' || hubTarget === 'EARN_CARD') {
+                  openDedicatedPanel('EARN_CARD');
+                } else if (hubTarget === 'NEXUS_FEED') {
+                  setStage('HUB');
+                  setActiveSubpage(null);
+                } else {
+                  window.dispatchEvent(
+                    new CustomEvent('efado:intention-deep-link', { detail: { hubTarget, deepLink } })
+                  );
+                }
+              }}
+            />
+          </React.Suspense>
+        )}
+
+        {showGuidePopup && HUB_GUIDES.nexus && (
+          <div
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setShowGuidePopup(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="EFADO Nexus Hub Guide"
+          >
+            <div
+              className="w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 rounded-[16px] bg-white shadow-2xl space-y-4 text-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <h3 className="text-lg font-extrabold text-[#4B0082]">{HUB_GUIDES.nexus.title}</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowGuidePopup(false)}
+                  className="w-9 h-9 rounded-[10px] bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+                  aria-label="Close guide"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-sm leading-relaxed">
+                <strong className="text-[#1E0E33]">What is this?</strong> {HUB_GUIDES.nexus.whatIsThis}
+              </p>
+              <ol className="space-y-2">
+                {HUB_GUIDES.nexus.steps.map((step, i) => (
+                  <li key={i} className="p-3 rounded-[12px] bg-[#F6F4FA] text-sm">
+                    <strong className="text-[#4B0082]">Step {i + 1}:</strong> {step}
+                  </li>
+                ))}
+              </ol>
+              <button
+                type="button"
+                onClick={() => setShowGuidePopup(false)}
+                className="w-full min-h-[48px] rounded-[12px] bg-[#4B0082] text-white font-bold text-sm cursor-pointer"
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        )}
+
+        {renderBottomNav()}
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // DEDICATED CLEAN PANEL PAGES (Milestones, Notifications, Earn Card, Top Earners, Connect Groups)
+  // ============================================================================
+  if (stage === 'PANEL' && activePanel) {
+    const panelTitleMap: Record<NexusPanelId, string> = {
+      MILESTONES: 'Milestones',
+      NOTIFICATIONS: 'Notifications',
+      EARN_CARD: 'Earn Card',
+      TOP_EARNERS: 'Top Earners',
+      CONNECT_GROUPS: 'Connect Groups',
+    };
+    const isSignedIn = Boolean(user?.uid && user.uid !== 'guest-preview');
+    const claimableMilestones: any[] = Array.isArray(creatorsPanelData?.tasks)
+      ? creatorsPanelData.tasks
+      : [];
+    const claimedIds: string[] = Array.isArray(creatorsPanelData?.myStats?.claimedMilestones)
+      ? creatorsPanelData.myStats.claimedMilestones
+      : [];
+    const weeklyLeaderboard: any[] = Array.isArray(growthDashboard?.leaderboard)
+      ? growthDashboard.leaderboard
+      : [];
+    const globalCreators: any[] = Array.isArray(creatorsPanelData?.leaderboard)
+      ? creatorsPanelData.leaderboard
+      : [];
+
+    return (
+      <div className="nexus-root min-h-screen bg-[#F6F4FA] text-[#1E0E33] pb-24 flex flex-col">
+        <header className="sticky top-0 z-30 bg-[#4B0082] text-white px-4 py-3 shadow-md pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="max-w-3xl mx-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setActivePanel(null);
+                setStage('DOOR');
+              }}
+              aria-label="Back to Nexus Hub"
+              className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+            </button>
+            <h1 className="text-lg font-extrabold tracking-tight truncate">
+              {panelTitleMap[activePanel]}
+            </h1>
           </div>
         </header>
 
-        {/* Main White Content Canvas */}
-        <main className="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-8 space-y-6 sm:space-y-8">
-          {/* TOP: 3 LARGE BOLD FULL-WIDTH BUTTONS (One per row, generous spacing) */}
-          <section aria-label="Core EFADO Nexus Actions" className="space-y-3.5 sm:space-y-4">
-            {/* Button 1: My Chats (Vibrant Royal Purple) */}
-            <button
-              type="button"
-              onClick={() => openDedicatedSubpage('connect')}
-              className="group relative w-full rounded-[22px] p-3.5 sm:p-5 bg-gradient-to-r from-[#5B1FD6] via-[#7C3AED] to-[#6D28D9] text-white text-left flex items-center justify-between gap-2.5 sm:gap-5 overflow-hidden shadow-[0_10px_24px_rgba(109,40,217,0.30)] hover:brightness-[1.04] active:scale-[0.99] transition-all cursor-pointer min-h-[100px] sm:min-h-[116px]"
-            >
-              {/* Subtle glowing EFADO E shape on right background */}
-              <svg
-                viewBox="0 0 120 120"
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-28 h-28 sm:w-36 sm:h-36 opacity-[0.14]"
-              >
-                <path
-                  d="M28 24H92M28 60H80M28 96H92M28 24V96"
-                  stroke="#FFFFFF"
-                  strokeWidth="16"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                />
-              </svg>
-
-              <div className="relative z-10 flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                {/* Large Luminous Glass Orb Icon */}
-                <div className="relative w-13 h-13 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-br from-[#C4B5FD]/55 via-[#8B5CF6]/70 to-[#4C1D95]/85 border border-white/45 shadow-[0_8px_18px_rgba(46,16,101,0.35),inset_0_2px_6px_rgba(255,255,255,0.55)] flex items-center justify-center shrink-0">
-                  <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white text-[#7C3AED] flex items-center justify-center shadow-sm">
-                    <MessageCircle className="w-4.5 h-4.5 sm:w-6 sm:h-6 fill-[#7C3AED]/15 stroke-[2.3]" />
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
-                    My Chats
-                  </h2>
-                  <p className="text-[11.5px] sm:text-sm text-purple-100 font-medium leading-snug mt-0.5">
-                    Private messages, voice notes and calls
-                  </p>
-                </div>
-              </div>
-
-              {/* Open Hub Pill + Arrow IN FRONT ON SAME BUTTON */}
-              <span className="relative z-10 shrink-0 pl-3 pr-1.5 py-1.5 min-h-[38px] sm:min-h-[42px] rounded-full bg-white text-[#5B21B6] font-extrabold text-[11px] sm:text-sm shadow-md inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
-                <span>Open Hub</span>
-                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#7C3AED] text-white flex items-center justify-center">
-                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
-                </span>
-              </span>
-            </button>
-
-            {/* Button 2: Group Gist (Vibrant Royal Blue) */}
-            <button
-              type="button"
-              onClick={() => openDedicatedSubpage('assembly')}
-              className="group relative w-full rounded-[22px] p-3.5 sm:p-5 bg-gradient-to-r from-[#1D4ED8] via-[#2563EB] to-[#3B82F6] text-white text-left flex items-center justify-between gap-2.5 sm:gap-5 overflow-hidden shadow-[0_10px_24px_rgba(37,99,235,0.28)] hover:brightness-[1.04] active:scale-[0.99] transition-all cursor-pointer min-h-[100px] sm:min-h-[116px]"
-            >
-              <svg
-                viewBox="0 0 120 120"
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-28 h-28 sm:w-36 sm:h-36 opacity-[0.14]"
-              >
-                <path
-                  d="M28 24H92M28 60H80M28 96H92M28 24V96"
-                  stroke="#FFFFFF"
-                  strokeWidth="16"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                />
-              </svg>
-
-              <div className="relative z-10 flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                <div className="relative w-13 h-13 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-br from-[#93C5FD]/60 via-[#3B82F6]/70 to-[#1E3A8A]/85 border border-white/45 shadow-[0_8px_18px_rgba(30,58,138,0.35),inset_0_2px_6px_rgba(255,255,255,0.55)] flex items-center justify-center shrink-0">
-                  <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-sm">
-                    <Users className="w-4.5 h-4.5 sm:w-6 sm:h-6 stroke-[2.3]" />
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
-                    Group Gist
-                  </h2>
-                  <p className="text-[11.5px] sm:text-sm text-blue-100 font-medium leading-snug mt-0.5">
-                    Channels, community groups and polls
-                  </p>
-                </div>
-              </div>
-
-              <span className="relative z-10 shrink-0 pl-3 pr-1.5 py-1.5 min-h-[38px] sm:min-h-[42px] rounded-full bg-white text-[#1D4ED8] font-extrabold text-[11px] sm:text-sm shadow-md inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
-                <span>Open Hub</span>
-                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#2563EB] text-white flex items-center justify-center">
-                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
-                </span>
-              </span>
-            </button>
-
-            {/* Button 3: Reels (Vibrant Rose-Magenta) */}
-            <button
-              type="button"
-              onClick={() => openDedicatedSubpage('vibes')}
-              className="group relative w-full rounded-[22px] p-3.5 sm:p-5 bg-gradient-to-r from-[#DB2777] via-[#EC4899] to-[#FB7185] text-white text-left flex items-center justify-between gap-2.5 sm:gap-5 overflow-hidden shadow-[0_10px_24px_rgba(219,39,119,0.28)] hover:brightness-[1.04] active:scale-[0.99] transition-all cursor-pointer min-h-[100px] sm:min-h-[116px]"
-            >
-              <svg
-                viewBox="0 0 120 120"
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-28 h-28 sm:w-36 sm:h-36 opacity-[0.14]"
-              >
-                <path
-                  d="M28 24H92M28 60H80M28 96H92M28 24V96"
-                  stroke="#FFFFFF"
-                  strokeWidth="16"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                />
-              </svg>
-
-              <div className="relative z-10 flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                <div className="relative w-13 h-13 sm:w-[68px] sm:h-[68px] rounded-full bg-gradient-to-br from-[#FBCFE8]/65 via-[#F472B6]/70 to-[#9D174D]/85 border border-white/45 shadow-[0_8px_18px_rgba(157,23,77,0.35),inset_0_2px_6px_rgba(255,255,255,0.55)] flex items-center justify-center shrink-0">
-                  <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-white text-[#DB2777] flex items-center justify-center shadow-sm">
-                    <svg viewBox="0 0 24 24" className="w-4.5 h-4.5 sm:w-6 sm:h-6 fill-current" aria-hidden="true">
-                      <path d="M8.5 6.8v10.4c0 .8.9 1.3 1.6.9l8.4-5.2c.6-.4.6-1.4 0-1.8l-8.4-5.2c-.7-.4-1.6.1-1.6.9z" />
-                    </svg>
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
-                    Reels
-                  </h2>
-                  <p className="text-[11.5px] sm:text-sm text-pink-100 font-medium leading-snug mt-0.5">
-                    Short videos, music and creator rewards
-                  </p>
-                </div>
-              </div>
-
-              <span className="relative z-10 shrink-0 pl-3 pr-1.5 py-1.5 min-h-[38px] sm:min-h-[42px] rounded-full bg-white text-[#BE185D] font-extrabold text-[11px] sm:text-sm shadow-md inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap group-hover:translate-x-0.5 transition-transform">
-                <span>Open Hub</span>
-                <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#DB2777] text-white flex items-center justify-center">
-                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
-                </span>
-              </span>
-            </button>
-          </section>
-
-          {/* BELOW: Hub Integrations — 2 Large Bold Buttons Per Row */}
-          <section aria-label="EFADO Hub Integrations" className="space-y-4">
-            <div className="px-0.5">
-              <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1044] tracking-tight">
-                Hub Integrations
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5">
-                Tap any EFADO app to open its full workspace.
-              </p>
-              <div className="w-11 h-1 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#9333EA] mt-2" />
+        <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
+          {panelMsg && (
+            <div className="p-3.5 rounded-[12px] bg-[#FFF8E1] border border-[#FFC107] text-[#1E0E33] text-sm font-bold flex items-center justify-between gap-2">
+              <span>{panelMsg}</span>
+              <button type="button" onClick={() => setPanelMsg(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
             </div>
+          )}
 
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-              {doorIntegrations.map((app) => (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => openDedicatedSubpage(app.id)}
-                  className={`group w-full rounded-[18px] sm:rounded-[20px] p-2.5 sm:p-4 border text-left flex items-center justify-between gap-2 sm:gap-3.5 shadow-[0_6px_16px_rgba(30,16,68,0.06)] hover:shadow-[0_10px_22px_rgba(109,40,217,0.14)] active:scale-[0.98] transition-all cursor-pointer min-h-[92px] sm:min-h-[108px] ${app.cardClass}`}
-                >
-                  {/* Brand-New Glowing EFADO E Logo */}
-                  <div
-                    className={`relative w-10 h-10 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl overflow-hidden shrink-0 shadow-[0_6px_14px_rgba(15,23,42,0.25)] bg-gradient-to-br ${app.fallbackGradient} flex items-center justify-center`}
+          {activePanel === 'NOTIFICATIONS' && (
+            <section className="rounded-[16px] bg-white shadow-sm border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-[#1E0E33]">
+                  Alerts &amp; Invites ({unreadNotifs} unread)
+                </h2>
+                {unreadNotifs > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      efadoNexusApi.notifications.markAllAsRead(
+                        notifications.filter((n) => !n.isRead).map((n) => n.id)
+                      )
+                    }
+                    className="min-h-[38px] px-3 rounded-[10px] bg-[#4B0082] text-white text-xs font-bold cursor-pointer"
                   >
-                    <img
-                      src={app.logo}
-                      alt={`${app.name} glowing EFADO E logo`}
-                      referrerPolicy="no-referrer"
-                      className={`w-full h-full object-cover ${app.logoScale}`}
+                    Mark all read
+                  </button>
+                )}
+              </div>
+              {notifications.length === 0 ? (
+                <p className="text-sm text-slate-600 py-4 text-center">
+                  You are all caught up. New replies, alerts and group invites appear here.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => efadoNexusApi.notifications.markAsRead(n.id)}
+                      className={`p-3.5 rounded-[12px] border cursor-pointer space-y-2 ${
+                        n.isRead ? 'bg-slate-50 border-slate-200' : 'bg-[#FFFDF2] border-[#FFC107]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          {n.title && <p className="text-sm font-bold text-[#1E0E33]">{n.title}</p>}
+                          <p className="text-sm text-slate-700">{n.body || n.message || n.title}</p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            {formatRelativeTime(n.createdAt || n.createdAtIso)}
+                          </p>
+                        </div>
+                      </div>
+                      {n.type === 'GROUP_INVITE' && n.status === 'PENDING' && (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              await efadoNexusApi.contacts.respondGroupInvite(user, n.id, n.groupId, true);
+                              setPanelMsg(`Joined ${n.groupName}!`);
+                            }}
+                            className="min-h-[40px] px-4 rounded-[10px] bg-[#4B0082] text-white text-xs font-bold cursor-pointer"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              await efadoNexusApi.contacts.respondGroupInvite(user, n.id, n.groupId, false);
+                            }}
+                            className="min-h-[40px] px-4 rounded-[10px] bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activePanel === 'EARN_CARD' && (
+            <section className="space-y-4">
+              {!isSignedIn ? (
+                <div className="rounded-[16px] bg-white border border-slate-200 shadow-sm p-6 text-center space-y-2">
+                  <CreditCard className="w-8 h-8 text-[#4B0082] mx-auto" />
+                  <h2 className="text-base font-extrabold text-[#1E0E33]">Sign in to view your Earn Card</h2>
+                  <p className="text-sm text-slate-600">
+                    Daily tasks, streaks and EFADO Coins save directly to your account.
+                  </p>
+                </div>
+              ) : growthDashboard ? (
+                <SilentEarnErrorBoundary>
+                  <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Loading Earn Card...</div>}>
+                    <LazyEfadoEarnCard
+                      user={user}
+                      dashboard={growthDashboard}
+                      onRefresh={() => void refreshGrowthDashboard()}
+                      onOpenCoinsWallet={() => setShowCoinsModal(true)}
                     />
-                  </div>
+                  </React.Suspense>
+                </SilentEarnErrorBoundary>
+              ) : (
+                <div className="rounded-[16px] bg-white border border-slate-200 p-6 text-center text-sm text-slate-600">
+                  Loading your daily Earn Card...
+                </div>
+              )}
+            </section>
+          )}
 
-                  {/* Title & One-Line Description */}
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-[12px] sm:text-base font-extrabold text-[#1E1044] leading-tight">
-                      {app.name}
-                    </h3>
-                    <p className="text-[10.5px] sm:text-xs text-slate-600 font-medium leading-snug mt-0.5 line-clamp-3">
-                      {app.desc}
-                    </p>
-                  </div>
-
-                  {/* Open Hub Arrow IN FRONT ON SAME BUTTON */}
-                  <span
-                    aria-hidden="true"
-                    className={`w-6 h-6 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 group-hover:translate-x-0.5 transition-transform ${app.arrowClass}`}
-                  >
-                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]" />
-                  </span>
+          {activePanel === 'MILESTONES' && (
+            <section className="rounded-[16px] bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-[#1E0E33]">Claimable Milestones</h2>
+                <button
+                  type="button"
+                  onClick={() => openDedicatedSubpage('gist-world')}
+                  className="text-xs font-bold text-[#4B0082] hover:underline cursor-pointer"
+                >
+                  Open Creators &amp; Rewards
                 </button>
-              ))}
+              </div>
+              {loadingCreatorsPanel ? (
+                <p className="text-sm text-slate-500 py-4 text-center">Loading milestones...</p>
+              ) : claimableMilestones.length === 0 ? (
+                <p className="text-sm text-slate-600 py-4 text-center">
+                  Complete daily tasks and posts in Gist World to unlock milestone rewards.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {claimableMilestones.map((task: any) => {
+                    const isClaimed = claimedIds.includes(task.rewardId);
+                    return (
+                      <div
+                        key={task.rewardId}
+                        className="p-3.5 rounded-[12px] bg-[#F6F4FA] border border-slate-200 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-[#1E0E33]">{task.label || task.title}</p>
+                          <p className="text-xs text-slate-600 mt-0.5">{task.description}</p>
+                          <p className="text-xs font-bold text-[#8A6100] mt-1 tabular-nums">
+                            +{Number(task.coins || 0).toLocaleString()} Coins
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isClaimed || claimingMilestoneId === task.rewardId}
+                          onClick={async () => {
+                            setClaimingMilestoneId(task.rewardId);
+                            try {
+                              const res = await efadoNexusApi.gistWorld.claimReward(user, task.rewardId);
+                              setPanelMsg(res?.message || 'Milestone reward credited!');
+                              const updated = await efadoNexusApi.gistWorld.fetchCreators();
+                              setCreatorsPanelData(updated);
+                            } catch (err: any) {
+                              setPanelMsg(err?.message || 'Complete the milestone requirement first.');
+                            } finally {
+                              setClaimingMilestoneId(null);
+                            }
+                          }}
+                          className={`min-h-[40px] px-4 rounded-[10px] text-xs font-extrabold shrink-0 cursor-pointer disabled:opacity-60 ${
+                            isClaimed ? 'bg-slate-200 text-slate-600' : 'bg-[#FFC107] text-[#1E0E33]'
+                          }`}
+                        >
+                          {isClaimed ? 'Claimed' : claimingMilestoneId === task.rewardId ? 'Saving...' : 'Claim'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activePanel === 'TOP_EARNERS' && (
+            <div className="space-y-4">
+              <section className="rounded-[16px] bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+                <h2 className="text-base font-extrabold text-[#1E0E33] flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-[#FFC107]" />
+                  <span>Top Earners This Week</span>
+                </h2>
+                {weeklyLeaderboard.length === 0 ? (
+                  <p className="text-sm text-slate-600 py-3 text-center">
+                    No weekly earners recorded yet. Complete your Earn Card tasks to appear first.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {weeklyLeaderboard.slice(0, 10).map((entry: any, idx: number) => (
+                      <div key={entry.userId || idx} className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black shrink-0 tabular-nums ${
+                              idx === 0
+                                ? 'bg-[#FFC107] text-[#1E0E33]'
+                                : idx === 1
+                                  ? 'bg-slate-300 text-slate-900'
+                                  : idx === 2
+                                    ? 'bg-amber-700 text-white'
+                                    : 'bg-[#F6F4FA] text-[#4B0082]'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <span className="text-sm font-bold text-[#1E0E33] truncate">
+                            {entry.name || entry.displayName || 'EFADO Member'}
+                          </span>
+                        </div>
+                        <span className="text-sm font-extrabold text-[#4B0082] tabular-nums shrink-0">
+                          {Number(entry.coins || entry.points || 0).toLocaleString()} Coins
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-[16px] bg-white border border-slate-200 shadow-sm p-4 space-y-3">
+                <h2 className="text-base font-extrabold text-[#1E0E33]">Global Creators Board</h2>
+                {loadingCreatorsPanel ? (
+                  <p className="text-sm text-slate-500 py-3 text-center">Loading creators...</p>
+                ) : globalCreators.length === 0 ? (
+                  <p className="text-sm text-slate-600 py-3 text-center">
+                    No creator rankings available yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {globalCreators.slice(0, 10).map((creator: any, idx: number) => (
+                      <div key={creator.uid || idx} className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[#1E0E33] truncate">
+                          {idx + 1}. {creator.name || creator.displayName || 'EFADO Creator'}
+                        </span>
+                        <span className="text-xs font-bold text-[#8A6100] tabular-nums shrink-0">
+                          {Number(creator.points || creator.coinsEarned || 0).toLocaleString()} pts
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
-          </section>
+          )}
+
+          {activePanel === 'CONNECT_GROUPS' && (
+            <section className="rounded-[16px] bg-white border border-slate-200 shadow-sm p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1E0E33]">Auto-Connect Your Groups</h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Bring your friends and WhatsApp or Facebook groups onto EFADO safely with your permission.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePanel(null);
+                    setStage('HUB');
+                    setShowConnectModal('CONTACTS');
+                  }}
+                  className="min-h-[48px] px-4 py-2.5 rounded-[12px] bg-[#4B0082] hover:bg-[#3A0066] text-white text-sm font-bold cursor-pointer"
+                >
+                  Sync My Contacts
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePanel(null);
+                    setStage('HUB');
+                    setShowConnectModal('WHATSAPP');
+                  }}
+                  className="min-h-[48px] px-4 py-2.5 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-sm font-extrabold cursor-pointer"
+                >
+                  WhatsApp Groups
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePanel(null);
+                    setStage('HUB');
+                    setShowConnectModal('FACEBOOK');
+                  }}
+                  className="min-h-[48px] px-4 py-2.5 rounded-[12px] bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+                >
+                  Facebook Groups
+                </button>
+              </div>
+            </section>
+          )}
         </main>
 
         {renderBottomNav()}
@@ -1355,19 +1841,33 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
     <div className="nexus-root min-h-screen bg-[#F8F9FB] text-[#222222] pb-28">
       {renderTopBar()}
 
-      {/* Top Connected Green Bar + Back to Door Page */}
-      <div className="bg-[#E6F9EC] border-b border-[#86EFAC] px-4 py-3">
+      {/* Top Share Gist Feed Header Bar (removes duplicate Hub Integrations grid) */}
+      <div className="bg-[#4B0082] text-white px-4 py-3 shadow-sm">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 text-[15px] sm:text-[16px] font-bold text-[#14532D]">
-            <CheckCircle2 className="w-5 h-5 text-[#14532D] shrink-0" />
-            <span>All Connected - 6 integrations active</span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (cameFromGistWorld) {
+                  setCameFromGistWorld(false);
+                  openDedicatedSubpage('gist-world');
+                } else {
+                  setStage('DOOR');
+                }
+              }}
+              className="min-h-[40px] px-3 rounded-[10px] bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{cameFromGistWorld ? 'Back to Gist World' : 'Back to Nexus Hub'}</span>
+            </button>
+            <span className="text-sm sm:text-base font-extrabold truncate">Share Gist Feed</span>
           </div>
           <button
             type="button"
             onClick={() => setStage('DOOR')}
-            className={`min-h-[48px] px-4 py-2 rounded-[12px] text-[15px] ${NEXUS_BTN_GREEN} cursor-pointer whitespace-nowrap`}
+            className="min-h-[38px] px-3 rounded-[10px] bg-[#FFC107] text-[#1E0E33] text-xs font-extrabold cursor-pointer whitespace-nowrap"
           >
-            Back to Door Page
+            Nexus Hub
           </button>
         </div>
       </div>
@@ -1509,48 +2009,7 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
           </button>
         </section>
 
-        {/* 3. Hub Integrations — Full Width 2-Column GRID (2x3) with Existing 6 E Logos */}
-        <section aria-label="Hub Integrations" className="space-y-3">
-          <div>
-            <h2 className="nexus-card-title text-[20px] sm:text-[22px] font-extrabold text-[#111111]">
-              Hub Integrations
-            </h2>
-            <p className="text-[15px] font-medium text-[#444444]">
-              Tap any EFADO app to open a complete new page.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            {NEXUS_INTEGRATIONS.map((app) => {
-              const meta = hubLogoMap[app.id];
-              return (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => openDedicatedSubpage(app.id)}
-                  className={`w-full text-left p-4 sm:p-5 rounded-[12px] border-2 ${meta.cardBg} ${meta.border} shadow-md hover:shadow-lg transition-all flex flex-col justify-between gap-3 cursor-pointer`}
-                >
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={meta.logo}
-                      alt={app.name}
-                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover shadow-md shrink-0"
-                    />
-                    <h3 className="text-[16px] sm:text-[18px] font-extrabold text-[#111111] leading-tight">
-                      {app.name}
-                    </h3>
-                  </div>
-                  <p className="text-[14px] sm:text-[15px] font-medium text-[#222222] leading-snug">
-                    {app.shortDesc}
-                  </p>
-                  <p className={`text-[14px] font-extrabold ${meta.accent}`}>
-                    Opens a complete new page →
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {/* Duplicate 2x3 Hub Integrations grid moved to Screen 1 More in Nexus Hub dropdown */}
 
         {/* 4. Below 6 Cards: Tabs -> Stories -> Share Gist -> Feed Posts (Full Width) */}
         <section className="space-y-5 pt-2">

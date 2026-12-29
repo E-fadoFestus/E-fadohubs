@@ -7,6 +7,8 @@ import {
   Bell,
   Bookmark,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Flag,
   Globe2,
@@ -17,7 +19,9 @@ import {
   Image as ImageIcon,
   Layers,
   MapPin,
+  Megaphone,
   MessageCircle,
+  MessageSquare,
   Mic,
   MicOff,
   MoreHorizontal,
@@ -66,6 +70,7 @@ import {
   formatRelativeTime,
 } from './nexusTypes';
 import { EfadoAiFloatingButton } from './EfadoAiFloatingButton';
+import { DailyGistHeroCard } from './DailyGistHeroCard';
 import { EfadoAiHelpMeWrite } from './EfadoAiHelpMeWrite';
 
 const LazyEfadoAiChatSheet = React.lazy(() => import('./EfadoAiChatSheet'));
@@ -89,6 +94,7 @@ export interface EfadoGistWorldPageProps {
   onOpenProfile?: () => void;
   initialTab?: string;
   onReplyMomentInConnect?: (friendUserId: string, friendName: string, snippet: string) => void;
+  onOpenShareGistFeed?: () => void;
 }
 
 type GistSubPage =
@@ -100,7 +106,8 @@ type GistSubPage =
   | 'LIVE_EVENTS'
   | 'POLLS_TRENDS'
   | 'CREATORS_REWARDS'
-  | 'EXPLORE';
+  | 'EXPLORE'
+  | 'LATEST_POSTS';
 
 type ContinentName = 'Africa' | 'Asia' | 'Europe' | 'Americas';
 type AllContinent = ContinentName | 'Global';
@@ -318,9 +325,12 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
   onOpenProfile,
   initialTab,
   onReplyMomentInConnect,
+  onOpenShareGistFeed,
 }) => {
   const [boostTargetPost, setBoostTargetPost] = useState<any | null>(null);
   const [boostBusy, setBoostBusy] = useState(false);
+  const [showMoreGist, setShowMoreGist] = useState(false);
+  const [showSponsorModal, setShowSponsorModal] = useState(false);
 
   const handleBoostPost = async (payWith: 'coins' | 'naira') => {
     if (!boostTargetPost?.id || !user?.uid) return;
@@ -1046,13 +1056,13 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       setSubPage('HOME');
       setFeedViewFilter('ALL');
     } else if (tab === 'SELL') {
-      if (onNavigate) onNavigate('market');
+      if (onNavigate) onNavigate('ADVERTISING', 'SELL');
       else {
         setShowMarketFields(true);
         setSubPage('COMPOSE');
       }
     } else if (tab === 'ADVERTS') {
-      if (onNavigate) onNavigate('ads');
+      if (onNavigate) onNavigate('ADVERTISING', 'ADVERT');
       else {
         setFeedViewFilter('MARKETPLACE');
         setSubPage('FEED');
@@ -1397,6 +1407,7 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
     POLLS_TRENDS: { title: 'Polls and Trends', subtitle: 'Vote and see what is trending worldwide' },
     CREATORS_REWARDS: { title: 'Creators and Rewards', subtitle: 'Earn EFADO Coins, connect & grow' },
     EXPLORE: { title: 'Explore by Continent', subtitle: 'Africa, Asia, Europe & Americas' },
+    LATEST_POSTS: { title: 'Latest Global Posts', subtitle: 'Featured and recent posts worldwide' },
   };
 
   const featuredLikeCount = latestGlobalPost
@@ -1424,50 +1435,40 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       {/* 1. ROYAL PURPLE HEADER (EXACT STRUCTURE FROM REFERENCE IMAGE)        */}
       {/* ==================================================================== */}
       {subPage === 'HOME' ? (
-        <header className="relative overflow-hidden bg-gradient-to-br from-[#2B0A6E] via-[#4C1D95] to-[#6D28D9] text-white px-4 pt-4 pb-3.5 shadow-lg">
-          {/* Subtle glowing E watermark arc */}
-          <div className="pointer-events-none absolute -right-10 -top-8 w-56 h-56 rounded-full bg-gradient-to-br from-purple-400/20 to-fuchsia-500/5 blur-xl" />
-          <div className="pointer-events-none absolute right-2 top-3 text-[128px] font-black italic text-white/[0.06] leading-none select-none">
-            E
-          </div>
-
-          <div className="max-w-lg mx-auto relative z-10">
-            <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 bg-[#4B0082] text-white px-4 py-3 shadow-[0_6px_20px_rgba(75,0,130,0.24)] pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
+                type="button"
                 onClick={onBack}
                 aria-label="Back to EFADO Nexus Hub"
-                className="w-10 h-10 rounded-full bg-white text-[#4C1D95] flex items-center justify-center shadow-md hover:bg-purple-50 active:scale-95 transition shrink-0"
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
               </button>
-
-              <GlowingEfadoShield size="lg" />
-
-              <div className="min-w-0 leading-tight">
-                <h1 className="text-xl font-black tracking-tight text-white">EFADO</h1>
-                <p className="text-sm font-bold text-white/95">Gist World</p>
-                <p className="text-xs font-semibold text-purple-200">Global Hub</p>
-              </div>
+              <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-white truncate whitespace-nowrap">
+                EFADO GIST WORLD
+              </h1>
             </div>
 
-            <div className="flex items-center gap-3 mt-2.5">
-              <div className="h-[1px] flex-1 bg-white/25" />
-              <span className="text-[11px] font-medium tracking-wide text-purple-100">
-                Your World, Your Voice
-              </span>
-              <div className="h-[1px] flex-1 bg-white/25" />
-            </div>
+            <button
+              type="button"
+              onClick={() => setSubPage('COMPOSE')}
+              className="min-h-[40px] px-3.5 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0"
+            >
+              Write Gist
+            </button>
           </div>
         </header>
       ) : (
         /* SUBPAGE STICKY HEADER */
-        <header className="sticky top-0 z-30 bg-gradient-to-r from-[#2B0A6E] via-[#4C1D95] to-[#6D28D9] text-white px-4 py-3 shadow-md">
+        <header className="sticky top-0 z-30 bg-[#4B0082] text-white px-4 py-3 shadow-md">
           <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <button
                 onClick={() => setSubPage('HOME')}
                 aria-label="Back to Gist World"
-                className="w-9 h-9 rounded-full bg-white text-[#4C1D95] flex items-center justify-center shadow hover:bg-purple-50 shrink-0"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
               </button>
@@ -1510,76 +1511,30 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       {/* MAIN OVERVIEW SCREEN (MATCHES REFERENCE SCREENSHOT PERFECTLY)        */}
       {/* ==================================================================== */}
       {subPage === 'HOME' && (
-        <main className="max-w-lg w-full mx-auto px-3.5 pt-3.5 pb-6 space-y-3.5">
-          {/* 2. GLOBAL STORIES */}
-          <section>
-            <h2 className="text-lg font-extrabold text-[#1E1B4B] leading-tight">Global Stories</h2>
-            <p className="text-xs text-slate-600 mt-0.5">Tap a continent to see what&apos;s trending there.</p>
-            <div className="w-7 h-1 rounded-full bg-[#7C3AED] mt-1.5 mb-3" />
-
-            <div className="grid grid-cols-4 gap-2">
-              {CONTINENTS.map((cont) => {
-                const countText = continentDisplayStats.get(cont.id) || cont.defaultGists;
-                return (
-                  <button
-                    key={cont.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedContinent(cont.id);
-                      setSubPage('CONTINENT_STORIES');
-                    }}
-                    className="flex flex-col items-center text-center group active:scale-95 transition"
-                  >
-                    <div className="relative">
-                      <div className={`w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-full p-[3px] bg-gradient-to-tr ${cont.ringGradient} shadow-md`}>
-                        <div className="w-full h-full rounded-full bg-[#090D1F] p-[2px] overflow-hidden">
-                          <NightEarthGlobeSvg continent={cont.id} />
-                        </div>
-                      </div>
-                      <span
-                        className={`absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${cont.dotColor} shadow`}
-                      />
-                    </div>
-                    <span className="text-xs font-extrabold text-[#1E1B4B] mt-1.5">{cont.label}</span>
-                    <span className="text-[10px] font-medium text-slate-500">{countText}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* 3. WRITE GIST LARGE BOLD CARD */}
-          <section>
-            <button
-              type="button"
-              onClick={() => setSubPage('COMPOSE')}
-              className="w-full text-left rounded-2xl bg-gradient-to-r from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] p-3.5 text-white shadow-[0_10px_24px_rgba(91,33,182,0.28)] relative overflow-hidden flex items-center justify-between gap-2.5 active:scale-[0.99] transition"
-            >
-              <div className="pointer-events-none absolute right-2 -bottom-6 text-8xl font-black italic text-white/10 select-none">
-                E
-              </div>
-              <div className="flex items-center gap-3 min-w-0 relative z-10">
-                <div className="w-12 h-12 rounded-full bg-white/15 border border-white/30 shadow-[0_0_16px_rgba(192,132,252,0.55)] flex items-center justify-center shrink-0">
-                  <SquarePen className="w-6 h-6 text-white" />
+        <main className="max-w-3xl w-full mx-auto px-4 pt-4 pb-8 space-y-4">
+          {/* 1. Row of 5 Circles: Africa, Asia, Europe, Americas, Global */}
+          <section aria-label="Continents" className="grid grid-cols-5 gap-1.5 sm:gap-3">
+            {CONTINENTS.map((cont) => (
+              <button
+                key={cont.id}
+                type="button"
+                onClick={() => {
+                  setSelectedContinent(cont.id);
+                  setSubPage('CONTINENT_STORIES');
+                }}
+                className="flex flex-col items-center text-center group active:scale-95 transition cursor-pointer min-w-0"
+              >
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#4B0082] to-[#FFC107] shadow-sm">
+                  <div className="w-full h-full rounded-full bg-[#120424] overflow-hidden">
+                    <NightEarthGlobeSvg continent={cont.id} />
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <h3 className="text-lg font-extrabold leading-tight">Write Gist</h3>
-                  <p className="text-xs text-purple-100 truncate">Share your voice with the world...</p>
-                </div>
-              </div>
-
-              <div className="shrink-0 relative z-10 bg-white text-[#4C1D95] rounded-full pl-3.5 pr-2 py-1.5 font-extrabold text-xs flex items-center gap-1.5 shadow-md">
-                <span>Create</span>
-                <span className="w-5 h-5 rounded-full bg-[#6D28D9] text-white flex items-center justify-center">
-                  <ArrowRight className="w-3 h-3" />
+                <span className="text-[11px] sm:text-xs font-bold text-[#1E0E33] mt-1 truncate max-w-full">
+                  {cont.label}
                 </span>
-              </div>
-            </button>
-          </section>
+              </button>
+            ))}
 
-          {/* 4. 2x3 LARGE BOLD FEATURE BUTTONS GRID */}
-          <section className="grid grid-cols-2 gap-2.5">
-            {/* 1. Global Feed */}
             <button
               type="button"
               onClick={() => {
@@ -1587,161 +1542,193 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                 setFeedViewFilter('ALL');
                 setSubPage('FEED');
               }}
-              className="rounded-2xl bg-[#EEF2FF] border border-[#C7D2FE] p-2.5 flex items-center gap-2 text-left shadow-sm hover:shadow active:scale-[0.98] transition"
+              className="flex flex-col items-center text-center group active:scale-95 transition cursor-pointer min-w-0"
             >
-              <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow bg-gradient-to-br from-[#4C1D95] to-[#2563EB] flex items-center justify-center">
-                <img
-                  src={gistGlobalFeedIcon}
-                  alt="Global Feed"
-                  className="w-full h-full object-cover scale-[1.45]"
-                />
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#FFC107] to-[#4B0082] shadow-sm">
+                <div className="w-full h-full rounded-full bg-[#4B0082] text-[#FFC107] flex items-center justify-center">
+                  <Globe2 className="w-6 h-6" />
+                </div>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-extrabold text-[#1E1B4B] leading-tight">Global Feed</p>
-                <p className="text-[10px] text-slate-600 leading-tight mt-0.5">Posts from around the world.</p>
-              </div>
-              <span className="w-6 h-6 rounded-full bg-[#6D28D9] text-white flex items-center justify-center shrink-0 shadow">
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </button>
-
-            {/* 2. Groups and Channels */}
-            <button
-              type="button"
-              onClick={() => setSubPage('GROUPS')}
-              className="rounded-2xl bg-[#E0F2FE] border border-[#BAE6FD] p-2.5 flex items-center gap-2 text-left shadow-sm hover:shadow active:scale-[0.98] transition"
-            >
-              <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow bg-gradient-to-br from-[#0284C7] to-[#2563EB] flex items-center justify-center">
-                <img
-                  src={gistGroupsChannelsIcon}
-                  alt="Groups and Channels"
-                  className="w-full h-full object-cover scale-[1.40]"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-extrabold text-[#1E1B4B] leading-tight">Groups and Channels</p>
-                <p className="text-[10px] text-slate-600 leading-tight mt-0.5">Communities worldwide.</p>
-              </div>
-              <span className="w-6 h-6 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow">
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </button>
-
-            {/* 3. Live and Events */}
-            <button
-              type="button"
-              onClick={() => setSubPage('LIVE_EVENTS')}
-              className="rounded-2xl bg-[#FCE7F3] border border-[#FBCFE8] p-2.5 flex items-center gap-2 text-left shadow-sm hover:shadow active:scale-[0.98] transition"
-            >
-              <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow bg-gradient-to-br from-[#EC4899] to-[#BE123C] flex items-center justify-center">
-                <img
-                  src={gistLiveEventsIcon}
-                  alt="Live and Events"
-                  className="w-full h-full object-cover scale-[1.45]"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-extrabold text-[#1E1B4B] leading-tight">Live and Events</p>
-                <p className="text-[10px] text-slate-600 leading-tight mt-0.5">Go live, join events.</p>
-              </div>
-              <span className="w-6 h-6 rounded-full bg-[#EC4899] text-white flex items-center justify-center shrink-0 shadow">
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </button>
-
-            {/* 4. Polls and Trends */}
-            <button
-              type="button"
-              onClick={() => setSubPage('POLLS_TRENDS')}
-              className="rounded-2xl bg-[#DCFCE7] border border-[#BBF7D0] p-2.5 flex items-center gap-2 text-left shadow-sm hover:shadow active:scale-[0.98] transition"
-            >
-              <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow bg-gradient-to-br from-[#6D28D9] to-[#10B981] flex items-center justify-center">
-                <img
-                  src={gistPollsTrendsIcon}
-                  alt="Polls and Trends"
-                  className="w-full h-full object-cover scale-[1.58]"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-extrabold text-[#1E1B4B] leading-tight">Polls and Trends</p>
-                <p className="text-[10px] text-slate-600 leading-tight mt-0.5">Vote, trending worldwide.</p>
-              </div>
-              <span className="w-6 h-6 rounded-full bg-[#22C55E] text-white flex items-center justify-center shrink-0 shadow">
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </button>
-
-            {/* 5. Creators and Rewards */}
-            <button
-              type="button"
-              onClick={() => setSubPage('CREATORS_REWARDS')}
-              className="rounded-2xl bg-[#FEF3C7] border border-[#FDE68A] p-2.5 flex items-center gap-2 text-left shadow-sm hover:shadow active:scale-[0.98] transition"
-            >
-              <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow bg-gradient-to-br from-[#F59E0B] to-[#D97706] flex items-center justify-center">
-                <img
-                  src={gistCreatorsRewardsIcon}
-                  alt="Creators and Rewards"
-                  className="w-full h-full object-cover scale-[1.55]"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-extrabold text-[#1E1B4B] leading-tight">Creators and Rewards</p>
-                <p className="text-[10px] text-slate-600 leading-tight mt-0.5">Earn and grow.</p>
-              </div>
-              <span className="w-6 h-6 rounded-full bg-[#F59E0B] text-white flex items-center justify-center shrink-0 shadow">
-                <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </button>
-
-            {/* 6. Explore by Continent */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedContinent('Africa');
-                setSubPage('EXPLORE');
-              }}
-              className="rounded-2xl bg-[#F3E8FF] border border-[#DDD6FE] p-2.5 flex items-center gap-2 text-left shadow-sm hover:shadow active:scale-[0.98] transition"
-            >
-              <div className="w-11 h-11 rounded-xl overflow-hidden shrink-0 shadow bg-gradient-to-br from-[#4F46E5] to-[#7C3AED] flex items-center justify-center">
-                <img
-                  src={gistExploreContinentIcon}
-                  alt="Explore by Continent"
-                  className="w-full h-full object-cover scale-[1.40]"
-                />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-extrabold text-[#1E1B4B] leading-tight">Explore by Continent</p>
-                <p className="text-[10px] text-slate-600 leading-tight mt-0.5">Africa, Asia, Europe, Americas.</p>
-              </div>
-              <span className="w-6 h-6 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow">
-                <ArrowRight className="w-3.5 h-3.5" />
+              <span className="text-[11px] sm:text-xs font-bold text-[#1E0E33] mt-1 truncate max-w-full">
+                Global
               </span>
             </button>
           </section>
 
-          {/* 5. LATEST GLOBAL POST — ONE THICK CARD WITH ONLY LIKE, COMMENT, SHARE */}
-          <section className="rounded-2xl bg-white border border-slate-200 shadow-md overflow-hidden">
-            <div className="p-3.5 space-y-2.5">
+          {/* 2. Hero Card: Today's Big Question (zero fake percentages) */}
+          <DailyGistHeroCard
+            variant="hero"
+            onChooseA={() =>
+              setActionMsg('Option A selected. Daily voting and written reasons open in Phase 2.')
+            }
+            onChooseB={() =>
+              setActionMsg('Option B selected. Daily voting and written reasons open in Phase 2.')
+            }
+          />
+
+          {/* 3. Sponsor Line */}
+          <section className="rounded-[16px] bg-white border border-slate-200 shadow-[0_6px_18px_rgba(75,0,130,0.06)] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-500">Sponsored by</p>
+              <p className="text-sm font-extrabold text-[#1E0E33] truncate">
+                Available for Sponsor
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSponsorModal(true)}
+              className="min-h-[42px] px-4 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0"
+            >
+              Sponsor / Donate
+            </button>
+          </section>
+
+          {/* 4. Write Gist Primary Button */}
+          <button
+            type="button"
+            onClick={() => setSubPage('COMPOSE')}
+            className="w-full min-h-[52px] px-5 py-3 rounded-[16px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-sm sm:text-base shadow-[0_8px_20px_rgba(75,0,130,0.22)] flex items-center justify-center gap-2 active:scale-[0.99] transition cursor-pointer"
+          >
+            <SquarePen className="w-5 h-5 text-[#FFC107]" />
+            <span>Write Gist</span>
+          </button>
+
+          {/* 5. More in Gist World Dropdown */}
+          <section
+            aria-label="More in Gist World"
+            className="rounded-[16px] bg-white border border-slate-200 shadow-[0_6px_18px_rgba(75,0,130,0.06)] overflow-hidden"
+          >
+            <button
+              type="button"
+              aria-expanded={showMoreGist}
+              onClick={() => setShowMoreGist((v) => !v)}
+              className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F6F4FA] transition cursor-pointer"
+            >
+              <div>
+                <p className="text-sm sm:text-base font-extrabold text-[#4B0082]">
+                  More in Gist World
+                </p>
+                <p className="text-xs text-slate-600 font-medium">
+                  Global Feed, Groups, Live, Creators, Latest Posts, Share Gist feed
+                </p>
+              </div>
+              <span className="w-8 h-8 rounded-full bg-[#4B0082]/10 text-[#4B0082] flex items-center justify-center shrink-0">
+                {showMoreGist ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+              </span>
+            </button>
+
+            {showMoreGist && (
+              <div className="border-t border-slate-100 divide-y divide-slate-100">
+                {[
+                  {
+                    id: 'global-feed',
+                    label: 'Global Feed',
+                    subtitle: 'Posts from around the world',
+                    icon: Globe2,
+                    onClick: () => {
+                      setSelectedContinent('Global');
+                      setFeedViewFilter('ALL');
+                      setSubPage('FEED');
+                    },
+                  },
+                  {
+                    id: 'groups',
+                    label: 'Groups and Channels',
+                    subtitle: 'Communities and pages worldwide',
+                    icon: Users,
+                    onClick: () => setSubPage('GROUPS'),
+                  },
+                  {
+                    id: 'live-events',
+                    label: 'Live and Events',
+                    subtitle: 'Go live, join events and replays',
+                    icon: Radio,
+                    onClick: () => setSubPage('LIVE_EVENTS'),
+                  },
+                  {
+                    id: 'creators-rewards',
+                    label: 'Creators and Rewards',
+                    subtitle: 'Earn EFADO Coins and grow',
+                    icon: Award,
+                    onClick: () => setSubPage('CREATORS_REWARDS'),
+                  },
+                  {
+                    id: 'latest-posts',
+                    label: 'Latest Global Posts',
+                    subtitle: 'Featured global post and recent updates',
+                    icon: Megaphone,
+                    onClick: () => setSubPage('LATEST_POSTS'),
+                  },
+                  {
+                    id: 'share-gist-feed',
+                    label: 'Share Gist feed',
+                    subtitle: 'Write, browse For You, Trending, Marketplace and Live',
+                    icon: MessageSquare,
+                    onClick: () => {
+                      if (onOpenShareGistFeed) onOpenShareGistFeed();
+                      else setSubPage('FEED');
+                    },
+                  },
+                  {
+                    id: 'polls-trends',
+                    label: 'Polls and Trends',
+                    subtitle: 'Vote and see what is trending',
+                    icon: TrendingUp,
+                    onClick: () => setSubPage('POLLS_TRENDS'),
+                  },
+                  {
+                    id: 'explore',
+                    label: 'Explore by Continent',
+                    subtitle: 'Africa, Asia, Europe and Americas',
+                    icon: Compass,
+                    onClick: () => {
+                      setSelectedContinent('Africa');
+                      setSubPage('EXPLORE');
+                    },
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className="w-full min-h-[56px] px-4 py-3 flex items-center gap-3 text-left hover:bg-[#F6F4FA] transition cursor-pointer"
+                    >
+                      <div className="w-10 h-10 rounded-[12px] bg-[#4B0082]/10 text-[#4B0082] flex items-center justify-center shrink-0">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-[#1E0E33] leading-tight">{item.label}</p>
+                        <p className="text-xs text-slate-600 leading-tight mt-0.5">{item.subtitle}</p>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {/* ==================================================================== */}
+      {/* SUBPAGE: LATEST GLOBAL POSTS (Moved off Screen 2 landing)            */}
+      {/* ==================================================================== */}
+      {subPage === 'LATEST_POSTS' && (
+        <main className="max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
+          <section className="rounded-[16px] bg-white border border-slate-200 shadow-md overflow-hidden">
+            <div className="p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#5B21B6] bg-[#F3E8FF] px-2 py-0.5 rounded-md">
-                  LATEST GLOBAL POST
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#4B0082]">
+                  Featured Global Post
                 </span>
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
-                  <span>
-                    {(latestGlobalPost?.location || DEFAULT_FEATURED_POST.location)} •{' '}
-                    {latestGlobalPost
-                      ? formatRelativeTime(latestGlobalPost.createdAt || latestGlobalPost.createdAtIso)
-                      : DEFAULT_FEATURED_POST.timeLabel}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Open full Global Feed"
-                    onClick={() => setSubPage('FEED')}
-                    className="p-0.5 text-slate-400 hover:text-slate-700"
-                  >
-                    <MoreHorizontal className="w-4 h-4" />
-                  </button>
-                </div>
+                <span className="text-xs text-slate-500 font-medium">
+                  {(latestGlobalPost?.location || DEFAULT_FEATURED_POST.location)} ·{' '}
+                  {latestGlobalPost
+                    ? formatRelativeTime(latestGlobalPost.createdAt || latestGlobalPost.createdAtIso)
+                    : DEFAULT_FEATURED_POST.timeLabel}
+                </span>
               </div>
 
               <div
@@ -1751,13 +1738,13 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                 <GlowingEfadoShield size="sm" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
-                    <span className="text-sm font-extrabold text-[#1E1B4B] truncate">
+                    <span className="text-sm font-extrabold text-[#1E0E33] truncate">
                       {latestGlobalPost?.authorName || latestGlobalPost?.ownerName || DEFAULT_FEATURED_POST.authorName}
                     </span>
                     <BadgeCheck className="w-4 h-4 text-[#2563EB] shrink-0" />
                   </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {latestGlobalPost?.authorHandle || DEFAULT_FEATURED_POST.authorHandle} •{' '}
+                  <p className="text-xs text-slate-500 truncate">
+                    {latestGlobalPost?.authorHandle || DEFAULT_FEATURED_POST.authorHandle} ·{' '}
                     {latestGlobalPost?.continent || DEFAULT_FEATURED_POST.continent}
                   </p>
                 </div>
@@ -1765,50 +1752,46 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
 
               <p
                 onClick={() => setSubPage('FEED')}
-                className="text-xs sm:text-sm text-slate-800 leading-relaxed cursor-pointer"
+                className="text-sm text-slate-800 leading-relaxed cursor-pointer"
               >
                 {latestGlobalPost?.content || DEFAULT_FEATURED_POST.content}
               </p>
 
-              {/* Featured Media */}
               <div
                 onClick={() => setSubPage('FEED')}
-                className="relative rounded-xl overflow-hidden cursor-pointer"
+                className="relative rounded-[12px] overflow-hidden cursor-pointer"
               >
                 {latestGlobalPost?.media?.[0]?.url ? (
                   latestGlobalPost.media[0].type === 'video' ? (
-                    <video src={latestGlobalPost.media[0].url} controls className="w-full max-h-48 bg-slate-900" />
+                    <video src={latestGlobalPost.media[0].url} controls className="w-full max-h-56 bg-slate-900" />
                   ) : (
                     <img
                       src={latestGlobalPost.media[0].url}
                       alt={latestGlobalPost.location || 'Global Post'}
-                      className="w-full h-36 sm:h-44 object-cover"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-44 object-cover"
                     />
                   )
                 ) : (
                   <LagosSkylineIllustration />
                 )}
-                <div className="absolute bottom-2 left-2 bg-slate-900/65 backdrop-blur-sm text-white text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-purple-300" />
+                <div className="absolute bottom-2 left-2 bg-slate-900/70 backdrop-blur-sm text-white text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+                  <MapPin className="w-3 h-3 text-[#FFC107]" />
                   <span>{latestGlobalPost?.location || DEFAULT_FEATURED_POST.location}</span>
                 </div>
               </div>
             </div>
 
-            {/* ONLY 3 FOOTER BUTTONS: Like, Comment, Share */}
             <div className="grid grid-cols-3 border-t border-slate-100 divide-x divide-slate-100 bg-white">
               <button
                 type="button"
                 onClick={() => {
-                  if (latestGlobalPost) {
-                    handleReact(latestGlobalPost, 'Like');
-                  } else {
-                    setSeedPostLiked((v) => !v);
-                  }
+                  if (latestGlobalPost) handleReact(latestGlobalPost, 'Like');
+                  else setSeedPostLiked((v) => !v);
                 }}
-                className="py-2.5 flex flex-col items-center justify-center hover:bg-slate-50 active:bg-slate-100 transition"
+                className="py-3 flex flex-col items-center justify-center hover:bg-slate-50 transition cursor-pointer"
               >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E1B4B]">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E0E33] tabular-nums">
                   <Heart
                     className={`w-4 h-4 ${
                       seedPostLiked || latestGlobalPost?.reactions?.Like?.includes(user.uid)
@@ -1820,7 +1803,7 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                     {latestGlobalPost ? featuredLikeCount : seedPostLiked ? '12.4K+' : DEFAULT_FEATURED_POST.likesCountLabel}
                   </span>
                 </div>
-                <span className="text-[10px] text-slate-500 font-medium">Like</span>
+                <span className="text-[11px] text-slate-500 font-medium">Like</span>
               </button>
 
               <button
@@ -1829,13 +1812,13 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                   if (latestGlobalPost) setOpenCommentsPostId(latestGlobalPost.id);
                   setSubPage('FEED');
                 }}
-                className="py-2.5 flex flex-col items-center justify-center hover:bg-slate-50 active:bg-slate-100 transition"
+                className="py-3 flex flex-col items-center justify-center hover:bg-slate-50 transition cursor-pointer"
               >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E1B4B]">
-                  <MessageCircle className="w-4 h-4 text-[#6D28D9]" />
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E0E33] tabular-nums">
+                  <MessageCircle className="w-4 h-4 text-[#4B0082]" />
                   <span>{featuredCommentCount}</span>
                 </div>
-                <span className="text-[10px] text-slate-500 font-medium">Comment</span>
+                <span className="text-[11px] text-slate-500 font-medium">Comment</span>
               </button>
 
               <button
@@ -1844,16 +1827,28 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                   setShareModalPost(latestGlobalPost || DEFAULT_FEATURED_POST);
                   setShareCaption('');
                 }}
-                className="py-2.5 flex flex-col items-center justify-center hover:bg-slate-50 active:bg-slate-100 transition"
+                className="py-3 flex flex-col items-center justify-center hover:bg-slate-50 transition cursor-pointer"
               >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E1B4B]">
-                  <Share2 className="w-4 h-4 text-[#16A34A]" />
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E0E33] tabular-nums">
+                  <Share2 className="w-4 h-4 text-emerald-700" />
                   <span>{featuredShareCount}</span>
                 </div>
-                <span className="text-[10px] text-slate-500 font-medium">Share</span>
+                <span className="text-[11px] text-slate-500 font-medium">Share</span>
               </button>
             </div>
           </section>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedContinent('Global');
+              setFeedViewFilter('ALL');
+              setSubPage('FEED');
+            }}
+            className="w-full min-h-[48px] rounded-[12px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-bold text-sm cursor-pointer"
+          >
+            Open Full Global Feed
+          </button>
         </main>
       )}
 
@@ -3426,55 +3421,93 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       {/* ==================================================================== */}
       {/* FIXED BOTTOM NAVIGATION BAR (Matches Screenshot)                     */}
       {/* ==================================================================== */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+      <nav
+        aria-label="Gist World navigation"
+        className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shadow-[0_-4px_16px_rgba(75,0,130,0.08)]"
+      >
         <button
           type="button"
           onClick={() => handleBottomNav('HOME')}
-          className="flex flex-col items-center justify-center py-1 text-slate-500 hover:text-[#4C1D95]"
+          className="min-h-[52px] rounded-[12px] flex flex-col items-center justify-center py-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
         >
           <Home className="w-5 h-5" />
-          <span className="text-[10px] font-semibold mt-0.5">Home</span>
+          <span className="text-[11px] font-bold mt-0.5 truncate max-w-full">Home</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleBottomNav('GIST')}
-          className="flex flex-col items-center justify-center py-1 text-[#2563EB] relative"
+          className="min-h-[52px] rounded-[12px] flex flex-col items-center justify-center py-1 bg-[#4B0082]/10 text-[#4B0082] cursor-pointer"
         >
-          <div className="relative">
-            <MessageCircle className="w-5 h-5 fill-[#2563EB]/15" />
-            <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[#2563EB]" />
-          </div>
-          <span className="text-[10px] font-extrabold mt-0.5">Gist</span>
+          <MessageCircle className="w-5 h-5" />
+          <span className="text-[11px] font-extrabold mt-0.5 truncate max-w-full">Gist</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleBottomNav('SELL')}
-          className="flex flex-col items-center justify-center py-1 text-slate-500 hover:text-[#4C1D95]"
+          className="min-h-[52px] rounded-[12px] flex flex-col items-center justify-center py-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
         >
           <ShoppingBag className="w-5 h-5" />
-          <span className="text-[10px] font-semibold mt-0.5">Sell</span>
+          <span className="text-[11px] font-bold mt-0.5 truncate max-w-full">Sell</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleBottomNav('ADVERTS')}
-          className="flex flex-col items-center justify-center py-1 text-slate-500 hover:text-[#4C1D95]"
+          className="min-h-[52px] rounded-[12px] flex flex-col items-center justify-center py-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
         >
           <Layers className="w-5 h-5" />
-          <span className="text-[10px] font-semibold mt-0.5">My Adverts</span>
+          <span className="text-[11px] font-bold mt-0.5 truncate max-w-full">My Adverts</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleBottomNav('PROFILE')}
-          className="flex flex-col items-center justify-center py-1 text-slate-500 hover:text-[#4C1D95]"
+          className="min-h-[52px] rounded-[12px] flex flex-col items-center justify-center py-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
         >
           <UserIcon className="w-5 h-5" />
-          <span className="text-[10px] font-semibold mt-0.5">Profile</span>
+          <span className="text-[11px] font-bold mt-0.5 truncate max-w-full">Profile</span>
         </button>
       </nav>
+
+      {/* Sponsor / Donate Phase 1 Info Modal */}
+      {showSponsorModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowSponsorModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sponsor Today's Gist"
+        >
+          <div
+            className="w-full max-w-sm rounded-[16px] bg-white border border-slate-200 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-[#4B0082]">Sponsor / Donate</h3>
+              <button
+                type="button"
+                onClick={() => setShowSponsorModal(false)}
+                className="p-1 text-slate-500 cursor-pointer"
+                aria-label="Close sponsor dialog"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-700 leading-relaxed">
+              Feature your brand, business, or community as the Sponsor of the Day on EFADO Gist World. Live sponsor booking and prize pool donations open in Phase 3.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowSponsorModal(false)}
+              className="w-full min-h-[46px] rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] font-extrabold text-sm cursor-pointer"
+            >
+              Got It
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ==================================================================== */}
       {/* PRESERVED MODALS (Story Viewer, Share Post, Group Invite, Chat Seller) */}
