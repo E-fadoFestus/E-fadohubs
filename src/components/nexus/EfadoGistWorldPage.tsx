@@ -8,6 +8,7 @@ import {
   Bookmark,
   Calendar,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Compass,
   Flag,
@@ -71,6 +72,19 @@ import {
 } from './nexusTypes';
 import { EfadoAiFloatingButton } from './EfadoAiFloatingButton';
 import { DailyGistHeroCard } from './DailyGistHeroCard';
+import { DailyGistLiveFeed } from './DailyGistLiveFeed';
+import { ChooseAndReasonView } from './ChooseAndReasonView';
+import { DailyGistAdminModal } from './DailyGistAdminModal';
+import {
+  getDefaultDailyGist,
+  getLagosDateKey,
+  isDailyGistAdmin,
+  subscribeDailyGist,
+  subscribeMyDailyVote,
+  type DailyGistChoice,
+  type DailyGistDoc,
+  type DailyGistVoteDoc,
+} from '../../services/dailyGistService';
 import { EfadoAiHelpMeWrite } from './EfadoAiHelpMeWrite';
 
 const LazyEfadoAiChatSheet = React.lazy(() => import('./EfadoAiChatSheet'));
@@ -107,7 +121,8 @@ type GistSubPage =
   | 'POLLS_TRENDS'
   | 'CREATORS_REWARDS'
   | 'EXPLORE'
-  | 'LATEST_POSTS';
+  | 'LATEST_POSTS'
+  | 'CHOOSE_REASON';
 
 type ContinentName = 'Africa' | 'Asia' | 'Europe' | 'Americas';
 type AllContinent = ContinentName | 'Global';
@@ -331,6 +346,13 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
   const [boostBusy, setBoostBusy] = useState(false);
   const [showMoreGist, setShowMoreGist] = useState(false);
   const [showSponsorModal, setShowSponsorModal] = useState(false);
+  const [showHomeSearch, setShowHomeSearch] = useState(false);
+  const [dailyGist, setDailyGist] = useState<DailyGistDoc>(() =>
+    getDefaultDailyGist(getLagosDateKey())
+  );
+  const [myDailyVote, setMyDailyVote] = useState<DailyGistVoteDoc | null>(null);
+  const [selectedChoice, setSelectedChoice] = useState<DailyGistChoice>('A');
+  const [showDailyGistAdmin, setShowDailyGistAdmin] = useState(false);
 
   const handleBoostPost = async (payWith: 'coins' | 'naira') => {
     if (!boostTargetPost?.id || !user?.uid) return;
@@ -563,6 +585,17 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
 
     return () => {
       unsubs.forEach((u) => u());
+    };
+  }, [user?.uid]);
+
+  // Subscribe to live Daily Gist & the current user's own daily vote
+  useEffect(() => {
+    const dateKey = getLagosDateKey();
+    const unsubGist = subscribeDailyGist(dateKey, setDailyGist);
+    const unsubVote = subscribeMyDailyVote(dateKey, user?.uid, setMyDailyVote);
+    return () => {
+      unsubGist();
+      unsubVote();
     };
   }, [user?.uid]);
 
@@ -1408,7 +1441,12 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
     CREATORS_REWARDS: { title: 'Creators and Rewards', subtitle: 'Earn EFADO Coins, connect & grow' },
     EXPLORE: { title: 'Explore by Continent', subtitle: 'Africa, Asia, Europe & Americas' },
     LATEST_POSTS: { title: 'Latest Global Posts', subtitle: 'Featured and recent posts worldwide' },
+    CHOOSE_REASON: { title: 'Choose and Reason', subtitle: 'Share your voice on today’s question' },
   };
+
+  const canEditDailyGist =
+    isDailyGistAdmin(user) || String(myProfileDoc?.role || '').toLowerCase() === 'admin';
+  const unreadNotifsCount = notifications.filter((n) => !n.isRead).length;
 
   const featuredLikeCount = latestGlobalPost
     ? Object.values(latestGlobalPost.reactions || {}).reduce(
@@ -1434,31 +1472,101 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       {/* ==================================================================== */}
       {/* 1. ROYAL PURPLE HEADER (EXACT STRUCTURE FROM REFERENCE IMAGE)        */}
       {/* ==================================================================== */}
-      {subPage === 'HOME' ? (
+      {subPage === 'CHOOSE_REASON' ? (
+        <ChooseAndReasonView
+          user={user}
+          gist={dailyGist}
+          initialChoice={selectedChoice}
+          existingVote={myDailyVote}
+          onBack={() => setSubPage('HOME')}
+          onSubmitted={({ choice }) => {
+            setActionMsg(`Your vote for Option ${choice} and reason were saved for today!`);
+          }}
+        />
+      ) : subPage === 'HOME' ? (
         <header className="sticky top-0 z-30 bg-[#4B0082] text-white px-4 py-3 shadow-[0_6px_20px_rgba(75,0,130,0.24)] pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="max-w-3xl mx-auto flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={onBack}
                 aria-label="Back to EFADO Nexus Hub"
-                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
-                <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
               </button>
-              <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-white truncate whitespace-nowrap">
-                EFADO GIST WORLD
-              </h1>
+              <div className="w-9 h-9 rounded-[10px] bg-[#FFC107]/15 border border-[#FFC107]/60 flex items-center justify-center shrink-0 overflow-hidden">
+                <img
+                  src="/efado_nexus_hub_192.png"
+                  alt="EFADO"
+                  className="w-7 h-7 rounded-[6px] object-cover"
+                />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <span className="block text-sm sm:text-base font-black tracking-tight text-white truncate">
+                  EFADO
+                </span>
+                <span className="block text-[9px] font-extrabold tracking-[0.14em] text-[#FFC107] uppercase truncate">
+                  Gist World
+                </span>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSubPage('COMPOSE')}
-              className="min-h-[40px] px-3.5 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0"
-            >
-              Write Gist
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowHomeSearch((s) => !s)}
+                aria-label="Search Gist World"
+                className="w-9 h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
+              >
+                <Search className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedViewFilter('NOTIFICATIONS');
+                  setSubPage('FEED');
+                }}
+                aria-label="Notifications"
+                className="relative w-9 h-9 rounded-full hover:bg-white/15 text-white flex items-center justify-center cursor-pointer"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadNotifsCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FFC107] text-[#1E0E33] text-[9px] font-black flex items-center justify-center tabular-nums">
+                    {unreadNotifsCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
+
+          {showHomeSearch && (
+            <div className="max-w-3xl mx-auto mt-2.5 flex gap-2">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleGlobalSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    setFeedViewFilter('ALL');
+                    setSubPage('FEED');
+                  }
+                }}
+                placeholder="Search gist, people, groups..."
+                className="flex-1 min-h-[40px] px-3.5 rounded-[12px] bg-white text-[#1E0E33] placeholder-slate-500 text-sm focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedViewFilter('ALL');
+                  setSubPage('FEED');
+                }}
+                className="min-h-[40px] px-4 rounded-[12px] bg-[#FFC107] text-[#1E0E33] text-xs font-extrabold cursor-pointer"
+              >
+                Go
+              </button>
+            </div>
+          )}
         </header>
       ) : (
         /* SUBPAGE STICKY HEADER */
@@ -1511,9 +1619,12 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
       {/* MAIN OVERVIEW SCREEN (MATCHES REFERENCE SCREENSHOT PERFECTLY)        */}
       {/* ==================================================================== */}
       {subPage === 'HOME' && (
-        <main className="max-w-3xl w-full mx-auto px-4 pt-4 pb-8 space-y-4">
-          {/* 1. Row of 5 Circles: Africa, Asia, Europe, Americas, Global */}
-          <section aria-label="Continents" className="grid grid-cols-5 gap-1.5 sm:gap-3">
+        <main className="max-w-3xl w-full mx-auto px-4 pt-3.5 pb-8 space-y-3.5">
+          {/* 1. White Rounded Container with 5 Continent Circles (Matches Image 1) */}
+          <section
+            aria-label="Continents"
+            className="rounded-[18px] bg-white border border-purple-100 shadow-[0_6px_18px_rgba(75,0,130,0.06)] px-2.5 py-3 grid grid-cols-5 gap-1.5 sm:gap-3"
+          >
             {CONTINENTS.map((cont) => (
               <button
                 key={cont.id}
@@ -1524,7 +1635,7 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
                 }}
                 className="flex flex-col items-center text-center group active:scale-95 transition cursor-pointer min-w-0"
               >
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#4B0082] to-[#FFC107] shadow-sm">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#4B0082] to-[#FFC107] shadow-xs">
                   <div className="w-full h-full rounded-full bg-[#120424] overflow-hidden">
                     <NightEarthGlobeSvg continent={cont.id} />
                   </div>
@@ -1544,7 +1655,7 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
               }}
               className="flex flex-col items-center text-center group active:scale-95 transition cursor-pointer min-w-0"
             >
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#FFC107] to-[#4B0082] shadow-sm">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#FFC107] to-[#4B0082] shadow-xs">
                 <div className="w-full h-full rounded-full bg-[#4B0082] text-[#FFC107] flex items-center justify-center">
                   <Globe2 className="w-6 h-6" />
                 </div>
@@ -1555,42 +1666,68 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
             </button>
           </section>
 
-          {/* 2. Hero Card: Today's Big Question (zero fake percentages) */}
+          {/* 2. Hero Card: Today's Big Question (Real Firestore Data + Live Vote % + Admin Edit) */}
           <DailyGistHeroCard
             variant="hero"
-            onChooseA={() =>
-              setActionMsg('Option A selected. Daily voting and written reasons open in Phase 2.')
-            }
-            onChooseB={() =>
-              setActionMsg('Option B selected. Daily voting and written reasons open in Phase 2.')
-            }
+            question={dailyGist.question}
+            optionALabel={dailyGist.optionALabel}
+            optionBLabel={dailyGist.optionBLabel}
+            imageAUrl={dailyGist.imageAUrl}
+            imageBUrl={dailyGist.imageBUrl}
+            votesA={dailyGist.votesA}
+            votesB={dailyGist.votesB}
+            userVoteChoice={myDailyVote?.choice ?? null}
+            isAdmin={canEditDailyGist}
+            onEditAdmin={() => setShowDailyGistAdmin(true)}
+            onChooseA={() => {
+              setSelectedChoice('A');
+              setSubPage('CHOOSE_REASON');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onChooseB={() => {
+              setSelectedChoice('B');
+              setSubPage('CHOOSE_REASON');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
 
-          {/* 3. Sponsor Line */}
-          <section className="rounded-[16px] bg-white border border-slate-200 shadow-[0_6px_18px_rgba(75,0,130,0.06)] px-4 py-3 flex items-center justify-between gap-3">
+          {/* 2b. Phase 3A: Read-Only Live Gist Feed (Today's Vote Reasons, Newest First) */}
+          <DailyGistLiveFeed dateKey={dailyGist.dateKey} />
+
+          {/* 3. Sponsor Line (Matches Image 1 & 2) */}
+          <section className="rounded-[16px] bg-white border border-purple-100 shadow-[0_6px_18px_rgba(75,0,130,0.06)] px-4 py-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500">Sponsored by</p>
-              <p className="text-sm font-extrabold text-[#1E0E33] truncate">
-                Available for Sponsor
+              <p className="text-xs font-semibold text-slate-500">
+                Sponsored by{' '}
+                <span className="font-extrabold text-[#1E0E33]">
+                  {dailyGist.sponsorName || 'Available for Sponsor'}
+                </span>
+              </p>
+              <p className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
+                {dailyGist.sponsorTagline || 'Community • Culture • Conversation'}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowSponsorModal(true)}
-              className="min-h-[42px] px-4 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0"
+              className="min-h-[38px] px-3.5 rounded-full bg-white hover:bg-[#F3E8FF] border border-[#4B0082]/40 text-[#4B0082] text-xs font-extrabold whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1"
             >
-              Sponsor / Donate
+              <Heart className="w-3.5 h-3.5" />
+              <span>Sponsor / Donate</span>
             </button>
           </section>
 
-          {/* 4. Write Gist Primary Button */}
+          {/* 4. Write Gist Row Button (Purple-bordered matching Image 1 right phone) */}
           <button
             type="button"
             onClick={() => setSubPage('COMPOSE')}
-            className="w-full min-h-[52px] px-5 py-3 rounded-[16px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-sm sm:text-base shadow-[0_8px_20px_rgba(75,0,130,0.22)] flex items-center justify-center gap-2 active:scale-[0.99] transition cursor-pointer"
+            className="w-full min-h-[54px] px-4 py-3 rounded-[16px] bg-white hover:bg-[#F8F5FC] border-2 border-[#4B0082] text-[#1E0E33] font-extrabold text-sm sm:text-base shadow-[0_6px_16px_rgba(75,0,130,0.08)] flex items-center justify-between gap-2 active:scale-[0.99] transition cursor-pointer"
           >
-            <SquarePen className="w-5 h-5 text-[#FFC107]" />
-            <span>Write Gist</span>
+            <span className="inline-flex items-center gap-2.5">
+              <SquarePen className="w-5 h-5 text-[#4B0082]" />
+              <span>Write Gist</span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-[#4B0082]" />
           </button>
 
           {/* 5. More in Gist World Dropdown */}
@@ -3470,6 +3607,16 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
           <span className="text-[11px] font-bold mt-0.5 truncate max-w-full">Profile</span>
         </button>
       </nav>
+
+      {/* Admin-Only Daily Gist Editor Modal */}
+      {showDailyGistAdmin && canEditDailyGist && (
+        <DailyGistAdminModal
+          user={user}
+          gist={dailyGist}
+          onClose={() => setShowDailyGistAdmin(false)}
+          onSaved={(msg) => setActionMsg(msg)}
+        />
+      )}
 
       {/* Sponsor / Donate Phase 1 Info Modal */}
       {showSponsorModal && (

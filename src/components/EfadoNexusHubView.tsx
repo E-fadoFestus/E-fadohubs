@@ -17,11 +17,13 @@ import {
   Heart,
   Home,
   Image as ImageIcon,
+  LayoutGrid,
   LayoutList,
   Link2,
   Megaphone,
   MessageCircle,
   MessageSquare,
+  Play,
   Plus,
   Radio,
   Rocket,
@@ -36,6 +38,7 @@ import {
   Video,
   Vote,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   db,
@@ -72,6 +75,12 @@ import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
 import { DailyGistHeroCard } from './nexus/DailyGistHeroCard';
+import {
+  getDefaultDailyGist,
+  getLagosDateKey,
+  subscribeDailyGist,
+  type DailyGistDoc,
+} from '../services/dailyGistService';
 import { EfadoAiFloatingButton } from './nexus/EfadoAiFloatingButton';
 import { EfadoAiHelpMeWrite } from './nexus/EfadoAiHelpMeWrite';
 import { HubPwaInstallButton } from './HubPwaInstallButton';
@@ -180,6 +189,9 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
   const [claimingMilestoneId, setClaimingMilestoneId] = useState<string | null>(null);
   const [panelMsg, setPanelMsg] = useState<string | null>(null);
   const [cameFromGistWorld, setCameFromGistWorld] = useState(false);
+  const [dailyGist, setDailyGist] = useState<DailyGistDoc>(() =>
+    getDefaultDailyGist(getLagosDateKey())
+  );
 
   // Top Bar interactive state (Door & Super Hub)
   const [showSearchBar, setShowSearchBar] = useState(false);
@@ -308,6 +320,13 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
     return () => {
       applyHubManifestMeta(detectActiveHubPwaId());
     };
+  }, []);
+
+  // Subscribe to real Daily Gist doc (Africa/Lagos date key)
+  useEffect(() => {
+    const dateKey = getLagosDateKey();
+    const unsub = subscribeDailyGist(dateKey, setDailyGist);
+    return () => unsub();
   }, []);
 
   // Sync URL sub-page cleanly with browser Back/Forward
@@ -1134,165 +1153,215 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
       },
     ];
 
+    const firstName =
+      String(user?.displayName || 'Friend')
+        .trim()
+        .split(/\s+/)[0] || 'Friend';
+    const hourNow = new Date().getHours();
+    const greetingPrefix =
+      hourNow < 12 ? 'Good morning' : hourNow < 17 ? 'Good afternoon' : 'Good evening';
+    const realPts = Number(growthDashboard?.coins?.availableCoins || 0);
+    const isRealUser = Boolean(user?.uid && user.uid !== 'guest-preview');
+
     return (
       <div className="nexus-root min-h-screen bg-[#F6F4FA] text-[#1E0E33] pb-24 flex flex-col">
-        {/* SCREEN 1: Deep Purple #4B0082 Header */}
-        <header className="sticky top-0 z-30 bg-[#4B0082] text-white px-4 py-3 shadow-[0_6px_20px_rgba(75,0,130,0.24)] pt-[max(0.75rem,env(safe-area-inset-top))]">
-          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+        {/* SCREEN 1: Deep Purple #4B0082 Header + Greeting Band (Matches Image 1) */}
+        <header className="bg-gradient-to-b from-[#34005A] via-[#4B0082] to-[#5B1396] text-white px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-6 rounded-b-[24px] shadow-[0_8px_24px_rgba(75,0,130,0.28)]">
+          <div className="max-w-3xl mx-auto space-y-3.5">
+            {/* Top Brand Row */}
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Back to EFADO Home"
-                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
               >
-                <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                <div className="w-10 h-10 rounded-[12px] bg-[#FFC107]/15 border border-[#FFC107]/60 flex items-center justify-center shrink-0 overflow-hidden">
+                  <img
+                    src="/efado_nexus_hub_192.png"
+                    alt="EFADO"
+                    className="w-8 h-8 rounded-[8px] object-cover"
+                  />
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <span className="block text-base sm:text-lg font-black tracking-tight text-white">
+                    EFADO
+                  </span>
+                  <span className="block text-[10px] font-extrabold tracking-[0.14em] text-[#FFC107] uppercase">
+                    Nexus Hub
+                  </span>
+                </div>
               </button>
-              <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-white truncate whitespace-nowrap">
-                EFADO NEXUS HUB
-              </h1>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openDedicatedPanel('NOTIFICATIONS')}
+                  aria-label="Notifications"
+                  className="relative w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <Bell className="w-5 h-5" />
+                  {unreadNotifs > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFC107] text-[#1E0E33] text-[10px] font-black flex items-center justify-center tabular-nums">
+                      {unreadNotifs}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenProfile) onOpenProfile();
+                    else if (onNavigate) onNavigate('dashboard');
+                  }}
+                  aria-label="Open Profile"
+                  className="w-10 h-10 rounded-full ring-2 ring-[#FFC107] overflow-hidden bg-white/20 text-white font-black text-sm flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  {user?.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={firstName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{firstName.charAt(0).toUpperCase()}</span>
+                  )}
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {user?.uid && user.uid !== 'guest-preview' && (
+            {/* Greeting + Real Points Chip */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight truncate">
+                  {greetingPrefix}, {firstName}
+                </h1>
+                <p className="text-xs text-purple-100 font-medium mt-0.5">
+                  Welcome back to the Hub
+                </p>
+              </div>
+              {isRealUser && (
                 <button
                   type="button"
                   onClick={() => setShowCoinsModal(true)}
-                  aria-label="EFADO Coins Wallet"
-                  className="min-h-[40px] px-2.5 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer tabular-nums"
+                  aria-label="EFADO Points and Coins"
+                  className="min-h-[38px] px-3 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] text-xs font-black inline-flex items-center gap-1 shadow-sm shrink-0 cursor-pointer tabular-nums"
                 >
-                  <Coins className="w-4 h-4 shrink-0" />
-                  <span>{Number(growthDashboard?.coins?.availableCoins || 0).toLocaleString()}</span>
+                  <Zap className="w-3.5 h-3.5 fill-[#1E0E33]" />
+                  <span>{realPts.toLocaleString()} pts</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setShowSearchBar((s) => !s)}
-                aria-label="Search Nexus Hub"
-                className="w-10 h-10 rounded-[12px] bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => openDedicatedPanel('NOTIFICATIONS')}
-                aria-label="Notifications"
-                className="relative w-10 h-10 rounded-[12px] bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadNotifs > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FFC107] text-[#1E0E33] text-[10px] font-black flex items-center justify-center tabular-nums">
-                    {unreadNotifs}
-                  </span>
-                )}
-              </button>
             </div>
           </div>
-
-          {showSearchBar && (
-            <div className="max-w-3xl mx-auto mt-2.5 flex gap-2">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && searchQuery.trim()) {
-                    handleOpenMyHub();
-                  }
-                }}
-                placeholder="Search posts, people, groups..."
-                className="flex-1 min-h-[42px] px-3.5 rounded-[12px] bg-white text-[#1E0E33] placeholder-slate-500 text-sm focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleOpenMyHub}
-                className="min-h-[42px] px-4 rounded-[12px] bg-[#FFC107] text-[#1E0E33] text-xs font-extrabold cursor-pointer"
-              >
-                Go
-              </button>
-            </div>
-          )}
         </header>
 
         {/* Main Clean Landing Content */}
-        <main className="flex-1 max-w-3xl w-full mx-auto px-4 pt-4 pb-8 space-y-4">
-          {/* 1. Top Gold-Bordered Card: Today's Big Question (zero fake percentages) */}
+        <main className="flex-1 max-w-3xl w-full mx-auto px-4 -mt-3 pb-8 space-y-4">
+          {/* 1. Top Gold-Bordered Card: Today's Big Question (Real Firestore Data) */}
           <DailyGistHeroCard
             variant="preview"
+            question={dailyGist.question}
+            optionALabel={dailyGist.optionALabel}
+            optionBLabel={dailyGist.optionBLabel}
+            imageAUrl={dailyGist.imageAUrl}
+            imageBUrl={dailyGist.imageBUrl}
+            votesA={dailyGist.votesA}
+            votesB={dailyGist.votesB}
             onJoin={() => openDedicatedSubpage('gist-world')}
           />
 
-          {/* 2. Three Large Door Cards */}
-          <section aria-label="Core Nexus Doors" className="space-y-3">
-            {[
-              {
-                id: 'gist-world' as NexusSubPageId,
-                title: 'EFADO GIST',
-                subtitle: 'Daily Question, Vote and Win',
-                icon: Vote,
-                iconWrap: 'bg-[#FFC107] text-[#1E0E33]',
-              },
-              {
-                id: 'connect' as NexusSubPageId,
-                title: 'EFADO CONNECT',
-                subtitle: 'Chats, Groups and Calls',
-                icon: MessageCircle,
-                iconWrap: 'bg-[#4B0082] text-white',
-              },
-              {
-                id: 'vibes' as NexusSubPageId,
-                title: 'REELS',
-                subtitle: 'Short Videos',
-                icon: Film,
-                iconWrap: 'bg-[#4B0082] text-[#FFC107]',
-              },
-            ].map((door) => {
-              const Icon = door.icon;
-              return (
-                <button
-                  key={door.id}
-                  type="button"
-                  onClick={() => openDedicatedSubpage(door.id)}
-                  className="group w-full rounded-[16px] bg-white border border-slate-200 hover:border-[#FFC107] shadow-[0_6px_18px_rgba(75,0,130,0.08)] p-4 flex items-center gap-3.5 text-left active:scale-[0.99] transition cursor-pointer min-h-[76px]"
-                >
-                  <div
-                    className={`w-12 h-12 rounded-[14px] flex items-center justify-center shrink-0 shadow-sm ${door.iconWrap}`}
-                  >
-                    <Icon className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-base sm:text-lg font-extrabold text-[#1E0E33] leading-tight">
-                      {door.title}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-600 font-medium mt-0.5">
-                      {door.subtitle}
-                    </p>
-                  </div>
-                  <span className="w-9 h-9 rounded-full bg-[#F6F4FA] group-hover:bg-[#FFC107] text-[#4B0082] group-hover:text-[#1E0E33] flex items-center justify-center shrink-0 transition">
-                    <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+          {/* 2. Three Door Cards Row (Matches Image 1) */}
+          <section aria-label="Core Nexus Doors" className="grid grid-cols-3 gap-2.5">
+            {/* EFADO GIST */}
+            <button
+              type="button"
+              onClick={() => openDedicatedSubpage('gist-world')}
+              className="rounded-[16px] bg-white border border-purple-100 hover:border-[#FFC107] shadow-[0_6px_18px_rgba(75,0,130,0.08)] p-2.5 sm:p-3.5 flex flex-col items-center text-center justify-between gap-2 active:scale-[0.98] transition cursor-pointer"
+            >
+              <div className="space-y-1.5 flex flex-col items-center">
+                <div className="relative w-12 h-12 rounded-full bg-gradient-to-br from-[#4B0082] to-[#7C3AED] text-white flex items-center justify-center shadow-sm">
+                  <MessageSquare className="w-6 h-6" />
+                  <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#FFC107] text-[#1E0E33] text-[10px] font-black flex items-center justify-center shadow">
+                    ?
                   </span>
-                </button>
-              );
-            })}
+                </div>
+                <h2 className="text-[11px] sm:text-xs font-black text-[#1E0E33] leading-tight">
+                  EFADO GIST
+                </h2>
+                <p className="text-[10px] text-slate-600 font-medium leading-tight">
+                  Daily Question, Vote and Win
+                </p>
+              </div>
+              <span className="w-full py-1.5 px-1.5 rounded-full bg-[#FFE082] text-[#2E0052] text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 whitespace-nowrap">
+                Vote Now <ArrowRight className="w-2.5 h-2.5" />
+              </span>
+            </button>
+
+            {/* EFADO CONNECT */}
+            <button
+              type="button"
+              onClick={() => openDedicatedSubpage('connect')}
+              className="rounded-[16px] bg-white border border-purple-100 hover:border-emerald-400 shadow-[0_6px_18px_rgba(75,0,130,0.08)] p-2.5 sm:p-3.5 flex flex-col items-center text-center justify-between gap-2 active:scale-[0.98] transition cursor-pointer"
+            >
+              <div className="space-y-1.5 flex flex-col items-center">
+                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#00B894] to-[#009975] text-white flex items-center justify-center shadow-sm">
+                  <Users className="w-6 h-6" />
+                </div>
+                <h2 className="text-[11px] sm:text-xs font-black text-[#1E0E33] leading-tight">
+                  EFADO CONNECT
+                </h2>
+                <p className="text-[10px] text-slate-600 font-medium leading-tight">
+                  Chats, Groups and Calls
+                </p>
+              </div>
+              <span className="w-full py-1.5 px-1.5 rounded-full bg-[#D1FAE5] text-[#065F46] text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 whitespace-nowrap">
+                Enter <ArrowRight className="w-2.5 h-2.5" />
+              </span>
+            </button>
+
+            {/* REELS */}
+            <button
+              type="button"
+              onClick={() => openDedicatedSubpage('vibes')}
+              className="rounded-[16px] bg-white border border-purple-100 hover:border-rose-400 shadow-[0_6px_18px_rgba(75,0,130,0.08)] p-2.5 sm:p-3.5 flex flex-col items-center text-center justify-between gap-2 active:scale-[0.98] transition cursor-pointer"
+            >
+              <div className="space-y-1.5 flex flex-col items-center">
+                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#FF477E] to-[#E11D48] text-white flex items-center justify-center shadow-sm">
+                  <Play className="w-6 h-6 fill-white ml-0.5" />
+                </div>
+                <h2 className="text-[11px] sm:text-xs font-black text-[#1E0E33] leading-tight">
+                  REELS
+                </h2>
+                <p className="text-[10px] text-slate-600 font-medium leading-tight">
+                  Short Videos
+                </p>
+              </div>
+              <span className="w-full py-1.5 px-1.5 rounded-full bg-[#FFE4E6] text-[#9F1239] text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 whitespace-nowrap">
+                Watch <ArrowRight className="w-2.5 h-2.5" />
+              </span>
+            </button>
           </section>
 
           {/* 3. More in Nexus Hub Dropdown */}
-          <section aria-label="More in Nexus Hub" className="rounded-[16px] bg-white border border-slate-200 shadow-[0_6px_18px_rgba(75,0,130,0.06)] overflow-hidden">
+          <section
+            aria-label="More in Nexus Hub"
+            className="rounded-[16px] bg-white border border-slate-200 shadow-[0_6px_18px_rgba(75,0,130,0.06)] overflow-hidden"
+          >
             <button
               type="button"
               aria-expanded={showMoreNexus}
               onClick={() => setShowMoreNexus((v) => !v)}
               className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#F6F4FA] transition cursor-pointer"
             >
-              <div>
-                <p className="text-sm sm:text-base font-extrabold text-[#4B0082]">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-[10px] bg-[#4B0082]/10 text-[#4B0082] flex items-center justify-center shrink-0">
+                  <LayoutGrid className="w-5 h-5" />
+                </span>
+                <p className="text-sm sm:text-base font-extrabold text-[#1E0E33] truncate">
                   More in Nexus Hub
                 </p>
-                <p className="text-xs text-slate-600 font-medium">
-                  Moments, Assembly, Mind Pro, Milestones, Notifications, Earn Card, Top Earners
-                </p>
               </div>
-              <span className="w-8 h-8 rounded-full bg-[#4B0082]/10 text-[#4B0082] flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 rounded-full text-[#4B0082] flex items-center justify-center shrink-0">
                 {showMoreNexus ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
               </span>
             </button>

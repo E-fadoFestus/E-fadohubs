@@ -1,0 +1,538 @@
+import {
+  collection,
+  db,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  storage,
+  storageRef,
+  uploadBytesResumable,
+  getDownloadURL,
+} from '../firebase';
+import type { UserProfile } from '../types';
+
+export type DailyGistChoice = 'A' | 'B';
+
+export interface DailyGistDoc {
+  dateKey: string;
+  question: string;
+  optionALabel: string;
+  optionBLabel: string;
+  optionADesc: string;
+  optionBDesc: string;
+  imageAUrl: string | null;
+  imageBUrl: string | null;
+  sponsorName: string;
+  sponsorTagline: string;
+  sponsorLogoUrl: string | null;
+  votesA: number;
+  votesB: number;
+  updatedAt?: any;
+  updatedBy?: string;
+}
+
+export interface DailyGistVoteDoc {
+  userId: string;
+  userName?: string;
+  userPhoto?: string;
+  choice: DailyGistChoice;
+  reason: string;
+  dateKey: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export const DAILY_GIST_ADMIN_EMAILS = [
+  'efado226@gmail.com',
+  'efadofestus@gmail.com',
+  'festdanemh@gmail.com',
+];
+
+export const MAX_REASON_LENGTH = 280;
+
+export function isDailyGistAdmin(user: UserProfile | null | undefined): boolean {
+  if (!user) return false;
+  const email = String(user.email || '').trim().toLowerCase();
+  if (email && DAILY_GIST_ADMIN_EMAILS.includes(email)) return true;
+  if (String((user as any).role || '').trim().toLowerCase() === 'admin') return true;
+  if ((user as any).isAdmin === true) return true;
+  return false;
+}
+
+/**
+ * Returns the YYYY-MM-DD key in Africa/Lagos (WAT, UTC+1) so the daily reset
+ * always aligns with 12:00 Midnight Nigerian time.
+ */
+export function getLagosDateKey(nowMs: number = Date.now()): string {
+  const lagosOffsetMs = 60 * 60 * 1000;
+  const d = new Date(nowMs + lagosOffsetMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Returns HH:MM:SS remaining until 12:00 Midnight Africa/Lagos (WAT, UTC+1).
+ */
+export function formatCountdownToLagosMidnight(nowMs: number = Date.now()): string {
+  const lagosOffsetMs = 60 * 60 * 1000;
+  const lagosNow = new Date(nowMs + lagosOffsetMs);
+  const nextMidnightUtcMs =
+    Date.UTC(
+      lagosNow.getUTCFullYear(),
+      lagosNow.getUTCMonth(),
+      lagosNow.getUTCDate() + 1,
+      0,
+      0,
+      0,
+      0
+    ) - lagosOffsetMs;
+  const diffSec = Math.max(0, Math.floor((nextMidnightUtcMs - nowMs) / 1000));
+  const hrs = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+}
+
+export function getDefaultDailyGist(dateKey: string = getLagosDateKey()): DailyGistDoc {
+  return {
+    dateKey,
+    question: 'Is one wife better than many wives?',
+    optionALabel: 'One Wife Is Better',
+    optionBLabel: 'Many Wives Are Better',
+    optionADesc: 'One man, one wife, one love at home.',
+    optionBDesc: 'A larger family with shared support at home.',
+    imageAUrl: null,
+    imageBUrl: null,
+    sponsorName: '',
+    sponsorTagline: '',
+    sponsorLogoUrl: null,
+    votesA: 0,
+    votesB: 0,
+  };
+}
+
+function normalizeDailyGist(dateKey: string, raw: Record<string, any> | undefined): DailyGistDoc {
+  const fallback = getDefaultDailyGist(dateKey);
+  if (!raw) return fallback;
+  return {
+    dateKey,
+    question: String(raw.question || fallback.question).trim() || fallback.question,
+    optionALabel: String(raw.optionALabel || fallback.optionALabel).trim() || fallback.optionALabel,
+    optionBLabel: String(raw.optionBLabel || fallback.optionBLabel).trim() || fallback.optionBLabel,
+    optionADesc: String(raw.optionADesc ?? fallback.optionADesc).trim(),
+    optionBDesc: String(raw.optionBDesc ?? fallback.optionBDesc).trim(),
+    imageAUrl: raw.imageAUrl ? String(raw.imageAUrl) : null,
+    imageBUrl: raw.imageBUrl ? String(raw.imageBUrl) : null,
+    sponsorName: String(raw.sponsorName || '').trim(),
+    sponsorTagline: String(raw.sponsorTagline || '').trim(),
+    sponsorLogoUrl: raw.sponsorLogoUrl ? String(raw.sponsorLogoUrl) : null,
+    votesA: Math.max(0, Math.floor(Number(raw.votesA) || 0)),
+    votesB: Math.max(0, Math.floor(Number(raw.votesB) || 0)),
+    updatedAt: raw.updatedAt,
+    updatedBy: raw.updatedBy ? String(raw.updatedBy) : undefined,
+  };
+}
+
+/**
+ * Subscribe to the live daily question & real vote counts for `dateKey`.
+ * Always emits real Firestore counts (0 when no votes exist yet).
+ */
+export function subscribeDailyGist(
+  dateKey: string,
+  onData: (gist: DailyGistDoc) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const ref = doc(db, 'daily_gists', dateKey);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      onData(normalizeDailyGist(dateKey, snap.exists() ? (snap.data() as Record<string, any>) : undefined));
+    },
+    (err) => {
+      console.warn('[dailyGist] listen error', err);
+      onData(getDefaultDailyGist(dateKey));
+      onError?.(err);
+    }
+  );
+}
+
+/**
+ * Subscribe to the signed-in user's own vote document for `dateKey`.
+ */
+export function subscribeMyDailyVote(
+  dateKey: string,
+  uid: string | undefined,
+  onData: (vote: DailyGistVoteDoc | null) => void
+): () => void {
+  if (!uid || uid === 'guest-preview') {
+    onData(null);
+    return () => {};
+  }
+  const ref = doc(db, 'daily_gists', dateKey, 'votes', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data() as Record<string, any>;
+      onData({
+        userId: String(d.userId || uid),
+        userName: d.userName ? String(d.userName) : undefined,
+        userPhoto: d.userPhoto ? String(d.userPhoto) : undefined,
+        choice: d.choice === 'B' ? 'B' : 'A',
+        reason: String(d.reason || ''),
+        dateKey: String(d.dateKey || dateKey),
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      });
+    },
+    (err) => {
+      console.warn('[dailyGist] my vote listen error', err);
+      onData(null);
+    }
+  );
+}
+
+function toTimestampMs(val: any): number {
+  if (!val) return 0;
+  if (typeof val.toMillis === 'function') return Number(val.toMillis()) || 0;
+  if (typeof val.seconds === 'number') return val.seconds * 1000;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+/**
+ * Subscribe in real time to today's vote reasons from daily_gists/{dateKey}/votes,
+ * sorted newest first client-side (no composite index required).
+ */
+export function subscribeDailyGistVotes(
+  dateKey: string,
+  onData: (votes: DailyGistVoteDoc[]) => void,
+  onError?: (err: Error) => void,
+  maxCount: number = 50
+): () => void {
+  const q = query(collection(db, 'daily_gists', dateKey, 'votes'), limit(maxCount));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: DailyGistVoteDoc[] = snap.docs
+        .map((d) => {
+          const raw = d.data() as Record<string, any>;
+          return {
+            userId: String(raw.userId || d.id),
+            userName: raw.userName ? String(raw.userName) : 'EFADO Member',
+            userPhoto: raw.userPhoto ? String(raw.userPhoto) : undefined,
+            choice: raw.choice === 'B' ? ('B' as const) : ('A' as const),
+            reason: String(raw.reason || ''),
+            dateKey: String(raw.dateKey || dateKey),
+            createdAt: raw.createdAt,
+            updatedAt: raw.updatedAt,
+          };
+        })
+        .filter((v) => v.reason.trim().length > 0);
+      list.sort(
+        (a, b) =>
+          toTimestampMs(b.updatedAt || b.createdAt) - toTimestampMs(a.updatedAt || a.createdAt)
+      );
+      onData(list);
+    },
+    (err) => {
+      console.warn('[dailyGist] live votes feed error', err);
+      onData([]);
+      onError?.(err);
+    }
+  );
+}
+
+/**
+ * Atomically submits a user's single daily vote + written reason.
+ * - First vote today: creates vote doc and increments votesA or votesB by 1.
+ * - Change vote same day: swaps counter (-1 old, +1 new) and updates vote doc.
+ * - Edit reason only (same choice): updates vote doc without changing vote counts.
+ */
+export async function submitDailyGistVoteAndReason(params: {
+  dateKey: string;
+  user: UserProfile;
+  choice: DailyGistChoice;
+  reason: string;
+}): Promise<{ choice: DailyGistChoice; reason: string; changedChoice: boolean; isFirstVote: boolean }> {
+  const { dateKey, user, choice } = params;
+  const uid = String(user?.uid || '').trim();
+  if (!uid || uid === 'guest-preview') {
+    throw new Error('Please sign in to vote and submit your reason.');
+  }
+  const cleanReason = String(params.reason || '').trim().slice(0, MAX_REASON_LENGTH);
+  if (!cleanReason) {
+    throw new Error('Please write a short reason before submitting.');
+  }
+
+  const gistRef = doc(db, 'daily_gists', dateKey);
+  const voteRef = doc(db, 'daily_gists', dateKey, 'votes', uid);
+  const defaults = getDefaultDailyGist(dateKey);
+
+  let isFirstVote = false;
+  let changedChoice = false;
+
+  await runTransaction(db, async (tx) => {
+    const [gistSnap, voteSnap] = await Promise.all([tx.get(gistRef), tx.get(voteRef)]);
+    const existingVote = voteSnap.exists() ? (voteSnap.data() as Record<string, any>) : null;
+    const oldChoice: DailyGistChoice | null =
+      existingVote?.choice === 'A' || existingVote?.choice === 'B' ? existingVote.choice : null;
+
+    if (!oldChoice) {
+      isFirstVote = true;
+      changedChoice = true;
+      tx.set(voteRef, {
+        userId: uid,
+        userName: String(user.displayName || 'EFADO Member').slice(0, 80),
+        userPhoto: String(user.photoURL || '').slice(0, 500),
+        choice,
+        reason: cleanReason,
+        dateKey,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (!gistSnap.exists()) {
+        tx.set(gistRef, {
+          dateKey,
+          question: defaults.question,
+          optionALabel: defaults.optionALabel,
+          optionBLabel: defaults.optionBLabel,
+          optionADesc: defaults.optionADesc,
+          optionBDesc: defaults.optionBDesc,
+          votesA: choice === 'A' ? 1 : 0,
+          votesB: choice === 'B' ? 1 : 0,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const raw = gistSnap.data() as Record<string, any>;
+        const curA = Math.max(0, Math.floor(Number(raw.votesA) || 0));
+        const curB = Math.max(0, Math.floor(Number(raw.votesB) || 0));
+        tx.update(gistRef, {
+          votesA: choice === 'A' ? curA + 1 : curA,
+          votesB: choice === 'B' ? curB + 1 : curB,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return;
+    }
+
+    // Existing vote today — update reason and optionally swap choice atomically
+    tx.update(voteRef, {
+      userId: uid,
+      userName: String(user.displayName || existingVote?.userName || 'EFADO Member').slice(0, 80),
+      userPhoto: String(user.photoURL || existingVote?.userPhoto || '').slice(0, 500),
+      choice,
+      reason: cleanReason,
+      dateKey,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (oldChoice !== choice) {
+      changedChoice = true;
+      const raw = gistSnap.exists() ? (gistSnap.data() as Record<string, any>) : {};
+      const curA = Math.max(0, Math.floor(Number(raw.votesA) || 0));
+      const curB = Math.max(0, Math.floor(Number(raw.votesB) || 0));
+      const nextA = choice === 'A' ? curA + 1 : Math.max(0, curA - 1);
+      const nextB = choice === 'B' ? curB + 1 : Math.max(0, curB - 1);
+      if (gistSnap.exists()) {
+        tx.update(gistRef, {
+          votesA: nextA,
+          votesB: nextB,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(gistRef, {
+          dateKey,
+          question: defaults.question,
+          optionALabel: defaults.optionALabel,
+          optionBLabel: defaults.optionBLabel,
+          optionADesc: defaults.optionADesc,
+          optionBDesc: defaults.optionBDesc,
+          votesA: choice === 'A' ? 1 : 0,
+          votesB: choice === 'B' ? 1 : 0,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  });
+
+  return { choice, reason: cleanReason, changedChoice, isFirstVote };
+}
+
+/**
+ * Compresses an admin-selected image tightly so even two inline fallback images
+ * stay well under Firestore's 1MB document limit.
+ */
+async function compressHeroImageDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => reject(new Error('Selected file could not be decoded as an image.'));
+      img.onload = () => {
+        const tryEncode = (maxSide: number, quality: number): string => {
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            const ratio = Math.min(maxSide / width, maxSide / height);
+            width = Math.max(1, Math.round(width * ratio));
+            height = Math.max(1, Math.round(height * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return src;
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let encoded = tryEncode(800, 0.74);
+        if (encoded.length > 260_000) {
+          encoded = tryEncode(640, 0.62);
+        }
+        if (encoded.length > 280_000) {
+          encoded = tryEncode(512, 0.52);
+        }
+        if (encoded.length > 350_000) {
+          reject(new Error('Image is still too large. Please choose a smaller image.'));
+          return;
+        }
+        resolve(encoded);
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Uploads an admin-selected A/B split hero image.
+ * Tries Firebase Storage first; falls back to tightly compressed inline JPEG data URL.
+ */
+export async function uploadDailyGistOptionImage(
+  dateKey: string,
+  side: DailyGistChoice,
+  file: File
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (JPG, PNG, or WebP).');
+  }
+  try {
+    const safeName = `${side}_${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const ref = storageRef(storage, `nexus/daily-gist/${dateKey}/${safeName}`);
+    const url = await new Promise<string>((resolve, reject) => {
+      const task = uploadBytesResumable(ref, file);
+      const timer = window.setTimeout(() => reject(new Error('Storage timeout')), 12000);
+      task.on(
+        'state_changed',
+        undefined,
+        (err) => {
+          window.clearTimeout(timer);
+          reject(err);
+        },
+        async () => {
+          window.clearTimeout(timer);
+          try {
+            const downloadUrl = await getDownloadURL(task.snapshot.ref);
+            resolve(downloadUrl);
+          } catch (e) {
+            reject(e);
+          }
+        }
+      );
+    });
+    if (url) return url;
+  } catch (err) {
+    console.warn('[dailyGist] Storage upload fallback to compressed image', err);
+  }
+  return compressHeroImageDataUrl(file);
+}
+
+/**
+ * Admin-only save for Today's Big Question, labels, descriptions, A/B images & sponsor.
+ * Preserves existing live votesA / votesB counters inside Firestore.
+ */
+export async function saveDailyGistConfig(
+  dateKey: string,
+  payload: {
+    question: string;
+    optionALabel: string;
+    optionBLabel: string;
+    optionADesc?: string;
+    optionBDesc?: string;
+    imageAUrl?: string | null;
+    imageBUrl?: string | null;
+    sponsorName?: string;
+    sponsorTagline?: string;
+  },
+  adminUser: UserProfile
+): Promise<void> {
+  if (!isDailyGistAdmin(adminUser)) {
+    throw new Error('Only EFADO admins can edit the daily question.');
+  }
+  const cleanQuestion = String(payload.question || '').trim();
+  const cleanA = String(payload.optionALabel || '').trim();
+  const cleanB = String(payload.optionBLabel || '').trim();
+  if (!cleanQuestion || !cleanA || !cleanB) {
+    throw new Error('Question, Option A label, and Option B label are required.');
+  }
+
+  const gistRef = doc(db, 'daily_gists', dateKey);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(gistRef);
+    const existing = snap.exists() ? (snap.data() as Record<string, any>) : null;
+    tx.set(
+      gistRef,
+      {
+        dateKey,
+        question: cleanQuestion.slice(0, 220),
+        optionALabel: cleanA.slice(0, 80),
+        optionBLabel: cleanB.slice(0, 80),
+        optionADesc: String(payload.optionADesc ?? '').trim().slice(0, 140),
+        optionBDesc: String(payload.optionBDesc ?? '').trim().slice(0, 140),
+        imageAUrl: payload.imageAUrl ?? null,
+        imageBUrl: payload.imageBUrl ?? null,
+        sponsorName: String(payload.sponsorName ?? '').trim().slice(0, 80),
+        sponsorTagline: String(payload.sponsorTagline ?? '').trim().slice(0, 120),
+        votesA: Math.max(0, Math.floor(Number(existing?.votesA) || 0)),
+        votesB: Math.max(0, Math.floor(Number(existing?.votesB) || 0)),
+        updatedAt: serverTimestamp(),
+        updatedBy: String(adminUser.uid || ''),
+      },
+      { merge: true }
+    );
+  });
+}
+
+/**
+ * Utility to compute integer percentages from real vote counts.
+ * Returns 0/0 when totalVotes === 0 (never fakes percentages).
+ */
+export function computeVoteStats(votesA: number, votesB: number) {
+  const safeA = Math.max(0, Math.floor(Number(votesA) || 0));
+  const safeB = Math.max(0, Math.floor(Number(votesB) || 0));
+  const total = safeA + safeB;
+  if (total === 0) {
+    return { votesA: 0, votesB: 0, total: 0, pctA: 0, pctB: 0, hasVotes: false };
+  }
+  const pctA = Math.round((safeA / total) * 100);
+  const pctB = 100 - pctA;
+  return { votesA: safeA, votesB: safeB, total, pctA, pctB, hasVotes: true };
+}

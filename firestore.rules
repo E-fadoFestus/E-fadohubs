@@ -2,16 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
+    function isOptStr(d, k, m) {
+      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= m);
+    }
+
     function isAuthenticated() {
       return request.auth != null;
     }
     
     function isAdmin() {
       return isAuthenticated() && (
-        request.auth.token.email == 'efado226@gmail.com' ||
-        request.auth.token.email == 'efadofestus@gmail.com' ||
-        request.auth.token.email == 'festdanemh@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        request.auth.token.email in ['efado226@gmail.com', 'efadofestus@gmail.com', 'festdanemh@gmail.com'] ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == "admin")
       );
     }
@@ -616,23 +618,23 @@ service cloud.firestore {
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
         && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && isOptStr(data, 'paymentMethod', 40)
         && (!('paystackReference' in data) || data.paystackReference == null || isValidPaystackOrderId(data.paystackReference))
-        && (!('flutterwaveReference' in data) || data.flutterwaveReference == null || (data.flutterwaveReference is string && data.flutterwaveReference.size() <= 64))
+        && isOptStr(data, 'flutterwaveReference', 64)
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
-        && (!('voucherType' in data) || data.voucherType == null || (data.voucherType is string && data.voucherType.size() <= 24))
-        && (!('batchId' in data) || data.batchId == null || (data.batchId is string && data.batchId.size() <= 64))
-        && (!('batchName' in data) || data.batchName == null || (data.batchName is string && data.batchName.size() <= 80))
-        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('buyerEmail' in data) || data.buyerEmail == null || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
-        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
-        && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
-        && (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 64))
-        && (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120))
-        && (!('assignedAt' in data) || data.assignedAt == null || (data.assignedAt is string && data.assignedAt.size() <= 64));
+        && isOptStr(data, 'voucherType', 24)
+        && isOptStr(data, 'batchId', 64)
+        && isOptStr(data, 'batchName', 80)
+        && isOptStr(data, 'buyerName', 120)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'buyerEmail', 160)
+        && isOptStr(data, 'buyerPhoneNormalized', 40)
+        && isOptStr(data, 'buyerPhoneMasked', 40)
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240)
+        && isOptStr(data, 'vendorId', 64)
+        && isOptStr(data, 'vendorName', 120)
+        && isOptStr(data, 'assignedAt', 64);
     }
 
     function isValidStudentPinClaim(oldData, newData) {
@@ -708,8 +710,8 @@ service cloud.firestore {
         && data.activatedAt is string && data.activatedAt.size() <= 64
         && data.expiresAt is string && data.expiresAt.size() <= 64
         && (!('blocked' in data) || data.blocked is bool)
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240);
     }
 
     function isValidPaystackPinOrder(data) {
@@ -727,11 +729,11 @@ service cloud.firestore {
         && (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
         && data.status in ['PENDING', 'SUCCESS', 'FAILED']
         && data.paymentStatus in ['UNPAID', 'PAID', 'FAILED']
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
-        && (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 240))
+        && isOptStr(data, 'paymentMethod', 40)
+        && isOptStr(data, 'failureReason', 240)
         && (!('webhookDelivered' in data) || data.webhookDelivered is bool)
         && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && isOptStr(data, 'paidAt', 64)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -766,8 +768,8 @@ service cloud.firestore {
       return data.keys().hasAll(['deviceId', 'blockedAt', 'blockedByEmail'])
         && isValidDeviceId(data.deviceId)
         && (!('pinCode' in data) || data.pinCode == null || isValidPinId(data.pinCode))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'reason', 240)
         && data.blockedAt is string && data.blockedAt.size() <= 64
         && data.blockedByEmail is string && data.blockedByEmail.size() <= 160;
     }
@@ -906,23 +908,23 @@ service cloud.firestore {
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
         && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && isOptStr(data, 'paymentMethod', 40)
         && (!('paystackReference' in data) || data.paystackReference == null || isValidWaecPaystackOrderId(data.paystackReference))
-        && (!('flutterwaveReference' in data) || data.flutterwaveReference == null || (data.flutterwaveReference is string && data.flutterwaveReference.size() <= 64))
+        && isOptStr(data, 'flutterwaveReference', 64)
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
-        && (!('voucherType' in data) || data.voucherType == null || (data.voucherType is string && data.voucherType.size() <= 24))
-        && (!('batchId' in data) || data.batchId == null || (data.batchId is string && data.batchId.size() <= 64))
-        && (!('batchName' in data) || data.batchName == null || (data.batchName is string && data.batchName.size() <= 80))
-        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('buyerEmail' in data) || data.buyerEmail == null || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
-        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
-        && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
-        && (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 64))
-        && (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120))
-        && (!('assignedAt' in data) || data.assignedAt == null || (data.assignedAt is string && data.assignedAt.size() <= 64));
+        && isOptStr(data, 'voucherType', 24)
+        && isOptStr(data, 'batchId', 64)
+        && isOptStr(data, 'batchName', 80)
+        && isOptStr(data, 'buyerName', 120)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'buyerEmail', 160)
+        && isOptStr(data, 'buyerPhoneNormalized', 40)
+        && isOptStr(data, 'buyerPhoneMasked', 40)
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240)
+        && isOptStr(data, 'vendorId', 64)
+        && isOptStr(data, 'vendorName', 120)
+        && isOptStr(data, 'assignedAt', 64);
     }
 
     function isValidWaecStudentPinClaim(oldData, newData) {
@@ -998,8 +1000,8 @@ service cloud.firestore {
         && data.activatedAt is string && data.activatedAt.size() <= 64
         && data.expiresAt is string && data.expiresAt.size() <= 64
         && (!('blocked' in data) || data.blocked is bool)
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240);
     }
 
     function isValidWaecPaystackPinOrder(data) {
@@ -1017,11 +1019,11 @@ service cloud.firestore {
         && (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
         && data.status in ['PENDING', 'SUCCESS', 'FAILED']
         && data.paymentStatus in ['UNPAID', 'PAID', 'FAILED']
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
-        && (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 240))
+        && isOptStr(data, 'paymentMethod', 40)
+        && isOptStr(data, 'failureReason', 240)
         && (!('webhookDelivered' in data) || data.webhookDelivered is bool)
         && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && isOptStr(data, 'paidAt', 64)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -1041,8 +1043,8 @@ service cloud.firestore {
       return data.keys().hasAll(['deviceId', 'blockedAt', 'blockedByEmail'])
         && isValidDeviceId(data.deviceId)
         && (!('pinCode' in data) || data.pinCode == null || isValidWaecPinId(data.pinCode))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'reason', 240)
         && data.blockedAt is string && data.blockedAt.size() <= 64
         && data.blockedByEmail is string && data.blockedByEmail.size() <= 160;
     }
@@ -1203,23 +1205,23 @@ service cloud.firestore {
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
         && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && isOptStr(data, 'paymentMethod', 40)
         && (!('paystackReference' in data) || data.paystackReference == null || isValidNecoPaystackOrderId(data.paystackReference))
-        && (!('flutterwaveReference' in data) || data.flutterwaveReference == null || (data.flutterwaveReference is string && data.flutterwaveReference.size() <= 64))
+        && isOptStr(data, 'flutterwaveReference', 64)
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
-        && (!('voucherType' in data) || data.voucherType == null || (data.voucherType is string && data.voucherType.size() <= 24))
-        && (!('batchId' in data) || data.batchId == null || (data.batchId is string && data.batchId.size() <= 64))
-        && (!('batchName' in data) || data.batchName == null || (data.batchName is string && data.batchName.size() <= 80))
-        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('buyerEmail' in data) || data.buyerEmail == null || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
-        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
-        && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
-        && (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 64))
-        && (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120))
-        && (!('assignedAt' in data) || data.assignedAt == null || (data.assignedAt is string && data.assignedAt.size() <= 64));
+        && isOptStr(data, 'voucherType', 24)
+        && isOptStr(data, 'batchId', 64)
+        && isOptStr(data, 'batchName', 80)
+        && isOptStr(data, 'buyerName', 120)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'buyerEmail', 160)
+        && isOptStr(data, 'buyerPhoneNormalized', 40)
+        && isOptStr(data, 'buyerPhoneMasked', 40)
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240)
+        && isOptStr(data, 'vendorId', 64)
+        && isOptStr(data, 'vendorName', 120)
+        && isOptStr(data, 'assignedAt', 64);
     }
 
     function isValidNecoStudentPinClaim(oldData, newData) {
@@ -1295,8 +1297,8 @@ service cloud.firestore {
         && data.activatedAt is string && data.activatedAt.size() <= 64
         && data.expiresAt is string && data.expiresAt.size() <= 64
         && (!('blocked' in data) || data.blocked is bool)
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240);
     }
 
     function isValidNecoPaystackPinOrder(data) {
@@ -1314,11 +1316,11 @@ service cloud.firestore {
         && (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
         && data.status in ['PENDING', 'SUCCESS', 'FAILED']
         && data.paymentStatus in ['UNPAID', 'PAID', 'FAILED']
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
-        && (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 240))
+        && isOptStr(data, 'paymentMethod', 40)
+        && isOptStr(data, 'failureReason', 240)
         && (!('webhookDelivered' in data) || data.webhookDelivered is bool)
         && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && isOptStr(data, 'paidAt', 64)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -1338,8 +1340,8 @@ service cloud.firestore {
       return data.keys().hasAll(['deviceId', 'blockedAt', 'blockedByEmail'])
         && isValidDeviceId(data.deviceId)
         && (!('pinCode' in data) || data.pinCode == null || isValidNecoPinId(data.pinCode))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'reason', 240)
         && data.blockedAt is string && data.blockedAt.size() <= 64
         && data.blockedByEmail is string && data.blockedByEmail.size() <= 160;
     }
@@ -1505,23 +1507,23 @@ service cloud.firestore {
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
         && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && isOptStr(data, 'paymentMethod', 40)
         && (!('paystackReference' in data) || data.paystackReference == null || isValidPostUtmePaystackOrderId(data.paystackReference))
-        && (!('flutterwaveReference' in data) || data.flutterwaveReference == null || (data.flutterwaveReference is string && data.flutterwaveReference.size() <= 64))
+        && isOptStr(data, 'flutterwaveReference', 64)
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
-        && (!('voucherType' in data) || data.voucherType == null || (data.voucherType is string && data.voucherType.size() <= 24))
-        && (!('batchId' in data) || data.batchId == null || (data.batchId is string && data.batchId.size() <= 64))
-        && (!('batchName' in data) || data.batchName == null || (data.batchName is string && data.batchName.size() <= 80))
-        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('buyerEmail' in data) || data.buyerEmail == null || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
-        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
-        && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
-        && (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 64))
-        && (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120))
-        && (!('assignedAt' in data) || data.assignedAt == null || (data.assignedAt is string && data.assignedAt.size() <= 64));
+        && isOptStr(data, 'voucherType', 24)
+        && isOptStr(data, 'batchId', 64)
+        && isOptStr(data, 'batchName', 80)
+        && isOptStr(data, 'buyerName', 120)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'buyerEmail', 160)
+        && isOptStr(data, 'buyerPhoneNormalized', 40)
+        && isOptStr(data, 'buyerPhoneMasked', 40)
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240)
+        && isOptStr(data, 'vendorId', 64)
+        && isOptStr(data, 'vendorName', 120)
+        && isOptStr(data, 'assignedAt', 64);
     }
 
     function isValidPostUtmeStudentPinClaim(oldData, newData) {
@@ -1597,8 +1599,8 @@ service cloud.firestore {
         && data.activatedAt is string && data.activatedAt.size() <= 64
         && data.expiresAt is string && data.expiresAt.size() <= 64
         && (!('blocked' in data) || data.blocked is bool)
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240);
     }
 
     function isValidPostUtmePaystackPinOrder(data) {
@@ -1616,11 +1618,11 @@ service cloud.firestore {
         && (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
         && data.status in ['PENDING', 'SUCCESS', 'FAILED']
         && data.paymentStatus in ['UNPAID', 'PAID', 'FAILED']
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
-        && (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 240))
+        && isOptStr(data, 'paymentMethod', 40)
+        && isOptStr(data, 'failureReason', 240)
         && (!('webhookDelivered' in data) || data.webhookDelivered is bool)
         && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && isOptStr(data, 'paidAt', 64)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -1640,8 +1642,8 @@ service cloud.firestore {
       return data.keys().hasAll(['deviceId', 'blockedAt', 'blockedByEmail'])
         && isValidDeviceId(data.deviceId)
         && (!('pinCode' in data) || data.pinCode == null || isValidPostUtmePinId(data.pinCode))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'reason', 240)
         && data.blockedAt is string && data.blockedAt.size() <= 64
         && data.blockedByEmail is string && data.blockedByEmail.size() <= 160;
     }
@@ -1809,23 +1811,23 @@ service cloud.firestore {
         && (data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
         && (!('source' in data) || data.source in ['ADMIN', 'PAYSTACK', 'FLUTTERWAVE', 'SQUAD', 'VOUCHER', 'BANK_TRANSFER'])
         && (!('paymentStatus' in data) || data.paymentStatus in ['ADMIN_BATCH', 'PAID', 'UNPAID'])
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
+        && isOptStr(data, 'paymentMethod', 40)
         && (!('paystackReference' in data) || data.paystackReference == null || isValidJobPaystackOrderId(data.paystackReference))
-        && (!('flutterwaveReference' in data) || data.flutterwaveReference == null || (data.flutterwaveReference is string && data.flutterwaveReference.size() <= 64))
+        && isOptStr(data, 'flutterwaveReference', 64)
         && (!('voucherCode' in data) || data.voucherCode == null || isValidVoucherCode(data.voucherCode))
-        && (!('voucherType' in data) || data.voucherType == null || (data.voucherType is string && data.voucherType.size() <= 24))
-        && (!('batchId' in data) || data.batchId == null || (data.batchId is string && data.batchId.size() <= 64))
-        && (!('batchName' in data) || data.batchName == null || (data.batchName is string && data.batchName.size() <= 80))
-        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('buyerEmail' in data) || data.buyerEmail == null || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
-        && (!('buyerPhoneNormalized' in data) || data.buyerPhoneNormalized == null || (data.buyerPhoneNormalized is string && data.buyerPhoneNormalized.size() <= 40))
-        && (!('buyerPhoneMasked' in data) || data.buyerPhoneMasked == null || (data.buyerPhoneMasked is string && data.buyerPhoneMasked.size() <= 40))
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240))
-        && (!('vendorId' in data) || data.vendorId == null || (data.vendorId is string && data.vendorId.size() <= 64))
-        && (!('vendorName' in data) || data.vendorName == null || (data.vendorName is string && data.vendorName.size() <= 120))
-        && (!('assignedAt' in data) || data.assignedAt == null || (data.assignedAt is string && data.assignedAt.size() <= 64));
+        && isOptStr(data, 'voucherType', 24)
+        && isOptStr(data, 'batchId', 64)
+        && isOptStr(data, 'batchName', 80)
+        && isOptStr(data, 'buyerName', 120)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'buyerEmail', 160)
+        && isOptStr(data, 'buyerPhoneNormalized', 40)
+        && isOptStr(data, 'buyerPhoneMasked', 40)
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240)
+        && isOptStr(data, 'vendorId', 64)
+        && isOptStr(data, 'vendorName', 120)
+        && isOptStr(data, 'assignedAt', 64);
     }
 
     function isValidJobStudentPinClaim(oldData, newData) {
@@ -1901,8 +1903,8 @@ service cloud.firestore {
         && data.activatedAt is string && data.activatedAt.size() <= 64
         && data.expiresAt is string && data.expiresAt.size() <= 64
         && (!('blocked' in data) || data.blocked is bool)
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240);
     }
 
     function isValidJobPaystackPinOrder(data) {
@@ -1920,11 +1922,11 @@ service cloud.firestore {
         && (!('buyerEmail' in data) || (data.buyerEmail is string && data.buyerEmail.size() <= 160))
         && data.status in ['PENDING', 'SUCCESS', 'FAILED']
         && data.paymentStatus in ['UNPAID', 'PAID', 'FAILED']
-        && (!('paymentMethod' in data) || data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() <= 40))
-        && (!('failureReason' in data) || data.failureReason == null || (data.failureReason is string && data.failureReason.size() <= 240))
+        && isOptStr(data, 'paymentMethod', 40)
+        && isOptStr(data, 'failureReason', 240)
         && (!('webhookDelivered' in data) || data.webhookDelivered is bool)
         && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('paidAt' in data) || data.paidAt == null || (data.paidAt is string && data.paidAt.size() <= 64))
+        && isOptStr(data, 'paidAt', 64)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -1944,8 +1946,8 @@ service cloud.firestore {
       return data.keys().hasAll(['deviceId', 'blockedAt', 'blockedByEmail'])
         && isValidDeviceId(data.deviceId)
         && (!('pinCode' in data) || data.pinCode == null || isValidJobPinId(data.pinCode))
-        && (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 120))
-        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 240))
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'reason', 240)
         && data.blockedAt is string && data.blockedAt.size() <= 64
         && data.blockedByEmail is string && data.blockedByEmail.size() <= 160;
     }
@@ -2058,7 +2060,7 @@ service cloud.firestore {
         && data.exam in ['WAEC', 'NECO', 'JAMB', 'POST_UTME', 'JOB']
         && (!('sector' in data) || data.sector == null || data.sector in ['JAMB', 'POSTUTME_UNI', 'POSTUTME_POLY', 'POSTUTME', 'WAEC', 'NECO', 'JOB'])
         && (!('subSector' in data) || data.subSector == null || data.subSector in ['POSTUTME_UNI', 'POSTUTME_POLY'])
-        && (!('voucherType' in data) || data.voucherType == null || (data.voucherType is string && data.voucherType.size() <= 24))
+        && isOptStr(data, 'voucherType', 24)
         && data.priceNgn is number && data.priceNgn >= 0 && data.priceNgn <= 1000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
         && data.durationLabel is string && data.durationLabel.size() <= 120
@@ -2069,15 +2071,15 @@ service cloud.firestore {
         && data.status in ['UNUSED', 'ACTIVE', 'USED', 'EXPIRED', 'BLOCKED']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.createdByEmail is string && data.createdByEmail.size() <= 160
-        && (!('usedAt' in data) || data.usedAt == null || (data.usedAt is string && data.usedAt.size() <= 64))
-        && (!('usedByName' in data) || data.usedByName == null || (data.usedByName is string && data.usedByName.size() <= 120))
-        && (!('usedByPhone' in data) || data.usedByPhone == null || (data.usedByPhone is string && data.usedByPhone.size() <= 40))
-        && (!('usedByPhoneMasked' in data) || data.usedByPhoneMasked == null || (data.usedByPhoneMasked is string && data.usedByPhoneMasked.size() <= 40))
+        && isOptStr(data, 'usedAt', 64)
+        && isOptStr(data, 'usedByName', 120)
+        && isOptStr(data, 'usedByPhone', 40)
+        && isOptStr(data, 'usedByPhoneMasked', 40)
         && (!('usedDeviceId' in data) || data.usedDeviceId == null || isValidDeviceId(data.usedDeviceId))
         && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 32))
-        && (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
-        && (!('blockedAt' in data) || data.blockedAt == null || (data.blockedAt is string && data.blockedAt.size() <= 64))
-        && (!('blockedReason' in data) || data.blockedReason == null || (data.blockedReason is string && data.blockedReason.size() <= 240));
+        && isOptStr(data, 'expiresAt', 64)
+        && isOptStr(data, 'blockedAt', 64)
+        && isOptStr(data, 'blockedReason', 240);
     }
 
     function isValidSingleUseVoucherClaim(oldData, newData) {
@@ -2130,9 +2132,9 @@ service cloud.firestore {
         && data.transferReference is string && data.transferReference.size() <= 32
         && data.status in ['PENDING', 'APPROVED', 'REJECTED']
         && (!('issuedPin' in data) || data.issuedPin == null || (data.issuedPin is string && data.issuedPin.size() >= 19 && data.issuedPin.size() <= 32))
-        && (!('reviewedByEmail' in data) || data.reviewedByEmail == null || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160))
-        && (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
-        && (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 240))
+        && isOptStr(data, 'reviewedByEmail', 160)
+        && isOptStr(data, 'reviewedAt', 64)
+        && isOptStr(data, 'rejectionReason', 240)
         && (!('nexusDelivered' in data) || data.nexusDelivered is bool)
         && (!('emailDelivered' in data) || data.emailDelivered is bool)
         && data.createdAt is string && data.createdAt.size() <= 64
@@ -3047,6 +3049,44 @@ service cloud.firestore {
     match /seerbit_webhook_logs/{logId} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // EFADO DAILY GIST (PHASE 2 — atomic one vote/user/day, admin edit)
+    match /daily_gists/{dateKey} {
+      function vVal(d) {
+        return d.userId == request.auth.uid && d.dateKey == dateKey &&
+          d.choice in ['A', 'B'] && d.reason is string && d.reason.size() >= 1 && d.reason.size() <= 280;
+      }
+      function okUpd(n, o) {
+        let p = /databases/$(database)/documents/daily_gists/$(dateKey)/votes/$(request.auth.uid);
+        let a = getAfter(p).data.choice;
+        let oA = o.get('votesA', 0);
+        let oB = o.get('votesB', 0);
+        return n.diff(o).affectedKeys().hasOnly(['votesA', 'votesB', 'updatedAt']) &&
+          n.votesA is int && n.votesB is int && n.votesA >= 0 && n.votesB >= 0 &&
+          (exists(p)
+            ? ((get(p).data.choice == 'A' && a == 'B' && n.votesA == oA - 1 && n.votesB == oB + 1) ||
+               (get(p).data.choice == 'B' && a == 'A' && n.votesB == oB - 1 && n.votesA == oA + 1))
+            : ((n.votesA == oA + 1 && n.votesB == oB && a == 'A') ||
+               (n.votesB == oB + 1 && n.votesA == oA && a == 'B')));
+      }
+      allow read: if true;
+      allow create: if isAdmin() || (
+        isAuthenticated() && dateKey.size() == 10 && request.resource.data.dateKey == dateKey &&
+        request.resource.data.votesA is int && request.resource.data.votesB is int &&
+        request.resource.data.votesA >= 0 && request.resource.data.votesB >= 0 &&
+        request.resource.data.votesA + request.resource.data.votesB == 1 &&
+        !exists(/databases/$(database)/documents/daily_gists/$(dateKey)/votes/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/daily_gists/$(dateKey)/votes/$(request.auth.uid)).data.choice == (request.resource.data.votesA == 1 ? 'A' : 'B')
+      );
+      allow update: if isAdmin() || (isAuthenticated() && dateKey.size() == 10 && okUpd(request.resource.data, resource.data));
+      allow delete: if isAdmin();
+
+      match /votes/{voteUid} {
+        allow read: if true;
+        allow create, update: if isAuthenticated() && voteUid == request.auth.uid && dateKey.size() == 10 && vVal(request.resource.data);
+        allow delete: if isAdmin();
+      }
     }
 
     // Explicit grouped rules for remaining non-game collections before closing catch-all

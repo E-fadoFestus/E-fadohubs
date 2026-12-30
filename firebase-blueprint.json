@@ -3042,6 +3042,14 @@
     "/users/{userId}/contacts/{contactId}": {
       "schema": "NexusContactPreference",
       "description": "Private per-contact language memory (preferred_language) for automatic translation when chatting with a contact."
+    },
+    "/daily_gists/{dateKey}": {
+      "schema": "DailyGist",
+      "description": "Daily Big Question config, admin-uploaded A/B split hero images, sponsor metadata, and real votesA/votesB counters."
+    },
+    "/daily_gists/{dateKey}/votes/{voteUid}": {
+      "schema": "DailyGistVote",
+      "description": "One vote per authenticated user per day with chosen option (A or B) and written reason (up to 280 chars)."
     }
   }
 }
