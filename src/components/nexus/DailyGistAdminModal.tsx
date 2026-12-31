@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ImagePlus, Trash2, X, Zap } from 'lucide-react';
+import { ImagePlus, Loader2, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import {
+  generateDailyGistOptionImage,
   saveDailyGistConfig,
   uploadDailyGistOptionImage,
   type DailyGistChoice,
@@ -31,6 +32,14 @@ export const DailyGistAdminModal: React.FC<DailyGistAdminModalProps> = ({
   const [sponsorName, setSponsorName] = useState(gist.sponsorName || '');
   const [sponsorTagline, setSponsorTagline] = useState(gist.sponsorTagline || '');
   const [uploadingSide, setUploadingSide] = useState<DailyGistChoice | null>(null);
+  const [generatingSide, setGeneratingSide] = useState<{ A: boolean; B: boolean }>({
+    A: false,
+    B: false,
+  });
+  const [sideError, setSideError] = useState<{ A: string | null; B: string | null }>({
+    A: null,
+    B: null,
+  });
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -48,6 +57,42 @@ export const DailyGistAdminModal: React.FC<DailyGistAdminModalProps> = ({
       setUploadingSide(null);
     }
   };
+
+  const generateSingleSide = async (side: DailyGistChoice) => {
+    setErrorMsg(null);
+    setSideError((prev) => ({ ...prev, [side]: null }));
+    setGeneratingSide((prev) => ({ ...prev, [side]: true }));
+    try {
+      const { url } = await generateDailyGistOptionImage({
+        dateKey: gist.dateKey,
+        side,
+        question,
+        optionLabel: side === 'A' ? optionALabel : optionBLabel,
+        optionDesc: side === 'A' ? optionADesc : optionBDesc,
+        adminUser: user,
+      });
+      if (side === 'A') setImageAUrl(url);
+      else setImageBUrl(url);
+    } catch (err: any) {
+      setSideError((prev) => ({
+        ...prev,
+        [side]: err?.message || `Could not generate Option ${side} image.`,
+      }));
+    } finally {
+      setGeneratingSide((prev) => ({ ...prev, [side]: false }));
+    }
+  };
+
+  const handleGenerateBoth = async () => {
+    if (!question.trim() || !optionALabel.trim() || !optionBLabel.trim()) {
+      setErrorMsg('Enter the question, Option A label, and Option B label first.');
+      return;
+    }
+    await Promise.all([generateSingleSide('A'), generateSingleSide('B')]);
+  };
+
+  const isGeneratingAny = generatingSide.A || generatingSide.B;
+  const isMediaBusy = uploadingSide !== null || isGeneratingAny;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,34 +162,112 @@ export const DailyGistAdminModal: React.FC<DailyGistAdminModalProps> = ({
             <label className="text-xs font-extrabold uppercase tracking-wide text-[#4B0082]">
               A / B Split Hero Image Preview
             </label>
-            <div className="relative w-full h-36 rounded-[14px] overflow-hidden grid grid-cols-2 border border-purple-200">
-              <div className="relative bg-gradient-to-br from-[#2B0050] to-[#6B1FA6] flex items-center justify-center overflow-hidden">
+            <div className="relative w-full aspect-[4/3] max-h-52 rounded-[14px] overflow-hidden grid grid-cols-2 border border-purple-200 bg-[#1E0E33]">
+              <div className="relative bg-gradient-to-br from-[#210042] via-[#4B0082] to-[#7326B8] flex items-center justify-center overflow-hidden">
                 {imageAUrl ? (
                   <img src={imageAUrl} alt="Option A preview" className="w-full h-full object-cover" />
                 ) : (
                   <span className="text-4xl font-black text-white">A</span>
                 )}
-                <span className="absolute top-2 left-2 w-6 h-6 rounded-[7px] bg-[#4B0082] text-white text-xs font-black flex items-center justify-center">
+                {generatingSide.A && (
+                  <div className="absolute inset-0 bg-[#1E0E33]/70 flex flex-col items-center justify-center gap-1 text-white text-xs font-bold">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#FFC107]" />
+                    <span>Generating A...</span>
+                  </div>
+                )}
+                <span className="absolute top-2 left-2 w-6 h-6 rounded-[7px] bg-[#4B0082] text-white text-xs font-black flex items-center justify-center shadow">
                   A
                 </span>
               </div>
-              <div className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[5px] bg-[#FFC107] z-10" />
-              <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-[#FFC107] border-2 border-white flex items-center justify-center shadow">
-                <Zap className="w-3.5 h-3.5 text-[#1E0E33] fill-[#1E0E33]" />
+              <div className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[3px] bg-white z-10" />
+              <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white border-2 border-[#FFC107] flex items-center justify-center shadow">
+                <span className="text-[10px] font-black text-[#1E0E33] tracking-wider">VS</span>
               </div>
-              <div className="relative bg-gradient-to-br from-[#FFF3C4] to-[#FFC107] flex items-center justify-center overflow-hidden">
+              <div className="relative bg-gradient-to-br from-[#8C5200] via-[#D49200] to-[#FFC107] flex items-center justify-center overflow-hidden">
                 {imageBUrl ? (
                   <img src={imageBUrl} alt="Option B preview" className="w-full h-full object-cover" />
                 ) : (
-                  <span className="text-4xl font-black text-[#1E0E33]">B</span>
+                  <span className="text-4xl font-black text-white">B</span>
                 )}
-                <span className="absolute top-2 right-2 w-6 h-6 rounded-[7px] bg-[#FFE082] text-[#240040] text-xs font-black flex items-center justify-center">
+                {generatingSide.B && (
+                  <div className="absolute inset-0 bg-[#1E0E33]/70 flex flex-col items-center justify-center gap-1 text-white text-xs font-bold">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#FFC107]" />
+                    <span>Generating B...</span>
+                  </div>
+                )}
+                <span className="absolute top-2 right-2 w-6 h-6 rounded-[7px] bg-[#FFC107] text-[#1E0E33] text-xs font-black flex items-center justify-center shadow">
                   B
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            {/* Phase 5B: AI Image Generation Controls (previewed here, saved only on Save Live Question) */}
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={saving || isMediaBusy}
+                onClick={() => void handleGenerateBoth()}
+                className="w-full min-h-[42px] px-3 rounded-[10px] bg-[#FFE082] hover:bg-[#FFC107] disabled:opacity-50 text-[#1E0E33] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                {isGeneratingAny ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#4B0082]" />
+                    Generating Images...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4 text-[#4B0082]" />
+                    Generate Images with AI
+                  </>
+                )}
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={saving || uploadingSide !== null || generatingSide.A}
+                  onClick={() => void generateSingleSide('A')}
+                  className="min-h-[38px] px-2.5 rounded-[10px] bg-[#F3E8FF] hover:bg-[#E9D5FF] disabled:opacity-50 text-[#4B0082] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border border-[#4B0082]/20 cursor-pointer transition"
+                >
+                  {generatingSide.A ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{generatingSide.A ? 'Generating A...' : 'Regenerate A'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || uploadingSide !== null || generatingSide.B}
+                  onClick={() => void generateSingleSide('B')}
+                  className="min-h-[38px] px-2.5 rounded-[10px] bg-[#FFF8E1] hover:bg-[#FFE082] disabled:opacity-50 text-[#8A6100] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border border-[#FFC107]/50 cursor-pointer transition"
+                >
+                  {generatingSide.B ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{generatingSide.B ? 'Generating B...' : 'Regenerate B'}</span>
+                </button>
+              </div>
+
+              {(sideError.A || sideError.B) && (
+                <div className="space-y-1">
+                  {sideError.A && (
+                    <p className="rounded-[10px] bg-red-50 border border-red-200 px-3 py-1.5 text-[11px] font-bold text-red-700">
+                      Option A: {sideError.A}
+                    </p>
+                  )}
+                  {sideError.B && (
+                    <p className="rounded-[10px] bg-red-50 border border-red-200 px-3 py-1.5 text-[11px] font-bold text-red-700">
+                      Option B: {sideError.B}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
               <div className="flex gap-1.5">
                 <label className="flex-1 min-h-[40px] px-2.5 rounded-[10px] bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#4B0082] text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer">
                   <ImagePlus className="w-4 h-4 shrink-0" />
@@ -153,7 +276,7 @@ export const DailyGistAdminModal: React.FC<DailyGistAdminModalProps> = ({
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    disabled={uploadingSide !== null}
+                    disabled={isMediaBusy}
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       void handleImagePick('A', f);
@@ -181,7 +304,7 @@ export const DailyGistAdminModal: React.FC<DailyGistAdminModalProps> = ({
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    disabled={uploadingSide !== null}
+                    disabled={isMediaBusy}
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       void handleImagePick('B', f);
@@ -293,7 +416,7 @@ export const DailyGistAdminModal: React.FC<DailyGistAdminModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || uploadingSide !== null}
+              disabled={saving || isMediaBusy}
               className="flex-1 min-h-[46px] rounded-[12px] bg-[#4B0082] hover:bg-[#3A0066] disabled:opacity-60 text-white text-sm font-extrabold cursor-pointer"
             >
               {saving ? 'Saving...' : 'Save Live Question'}

@@ -60,6 +60,8 @@ const NEXUS_BCP47_MAP: Record<NexusLanguageCode, string> = {
 // Shared module-scope Gemini clients (never instantiated per request)
 let cachedTextAi: GoogleGenAI | null = null;
 let cachedTextAiKey = '';
+let cachedImageAi: GoogleGenAI | null = null;
+let cachedImageAiKey = '';
 let cachedAudioAi: GoogleGenAI | null = null;
 let cachedAudioAiKey = '';
 
@@ -85,6 +87,23 @@ function getTextAi(): GoogleGenAI | null {
     });
   }
   return cachedTextAi;
+}
+
+function getImageAi(): GoogleGenAI | null {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) return null;
+  if (!cachedImageAi || cachedImageAiKey !== apiKey) {
+    cachedImageAiKey = apiKey;
+    cachedImageAi = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+        timeout: DAILY_GIST_IMAGE_TIMEOUT_MS,
+        retryOptions: { attempts: 1 },
+      },
+    });
+  }
+  return cachedImageAi;
 }
 
 function getAudioAi(): GoogleGenAI | null {
@@ -193,6 +212,9 @@ function isSafeHttpsUrl(raw: unknown): string | null {
 
 // EFADO Smart Translator: lightweight Flash Lite model (NOT gemini-helium, NOT deprecated gemini-2.0-flash)
 const FREE_FLASH_MODEL = 'gemini-3.5-flash-lite';
+// Phase 5B: Current Gemini image generation model (matches server.ts and gemini-api skill)
+const DAILY_GIST_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
+const DAILY_GIST_IMAGE_TIMEOUT_MS = 45_000;
 const ESTIMATED_DAILY_FREE_LIMIT = 1500;
 const USER_DAILY_GEMINI_LIMIT = 10;
 const RETRY_429_DELAY_MS = 3000;
@@ -2127,6 +2149,116 @@ export function registerNexusAiRoutes(app: express.Express) {
           return res.status(mapped.status === 429 ? 429 : 503).json({
             success: false,
             message: mapped.message || EFADO_AI_RESTING_MSG,
+          });
+        }
+      }
+
+      // Phase 5B: Admin-only AI image generation for Daily Gist Option A or B (returns binary base64 for Storage upload)
+      if (rawMode === 'gist_generate_image') {
+        const gistAdminEmails = new Set([
+          'efado226@gmail.com',
+          'efadofestus@gmail.com',
+          'festdanemh@gmail.com',
+        ]);
+        const bossAdmin = await verifyAnyBossAdminRequest(req, false).catch(() => null);
+        const bearerUser = bossAdmin ? null : await verifyBearerUser(req).catch(() => null);
+        const isAllowedAdmin = Boolean(
+          bossAdmin?.email ||
+            (bearerUser?.email && gistAdminEmails.has(String(bearerUser.email).trim().toLowerCase()))
+        );
+        if (!bossAdmin && !bearerUser) {
+          return res.status(401).json({
+            success: false,
+            message: 'Please sign in as an EFADO admin to generate images.',
+          });
+        }
+        if (!isAllowedAdmin) {
+          return res.status(403).json({
+            success: false,
+            message: 'Only EFADO admins can generate Daily Gist images.',
+          });
+        }
+
+        const ai = getImageAi();
+        if (!ai) {
+          return res.status(503).json({
+            success: false,
+            message: 'Existing AI service is not configured (GEMINI_API_KEY_NEW is missing).',
+          });
+        }
+
+        const side = String(req.body?.side || '').trim().toUpperCase() === 'B' ? 'B' : 'A';
+        const question = String(req.body?.question || '').trim().slice(0, 260);
+        const optionLabel = String(req.body?.optionLabel || '').trim().slice(0, 100);
+        const optionDesc = String(req.body?.optionDesc || '').trim().slice(0, 160);
+
+        if (!question || !optionLabel) {
+          return res.status(400).json({
+            success: false,
+            message: `Question and Option ${side} label are required before generating the image.`,
+          });
+        }
+
+        const sharedStyle =
+          'Vibrant modern African editorial illustration style, warm expressive colors, bold clean outlines, rich cultural warmth, crisp studio-quality lighting, cohesive artistic finish, portrait orientation (3:4).';
+        const paletteHint =
+          side === 'A'
+            ? 'Incorporate subtle deep royal purple and warm ambient accents naturally into the scene.'
+            : 'Incorporate subtle warm golden amber and sunlit accents naturally into the scene.';
+        const sceneDesc = optionDesc ? `${optionLabel} (${optionDesc})` : optionLabel;
+        const imagePrompt = [
+          sharedStyle,
+          `Context debate question: "${question}".`,
+          `Depict ONE clear, respectful, evocative scene representing ONLY this side: ${sceneDesc}.`,
+          paletteHint,
+          'Keep the lower 20% of the frame visually calm and slightly darker for clean bottom label readability.',
+          'STRICT: NO text, NO words, NO letters, NO numbers, NO watermarks, NO speech bubbles, NO signs, NO captions anywhere in the image.',
+        ].join(' ');
+
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: DAILY_GIST_IMAGE_MODEL,
+              input: imagePrompt,
+              response_format: {
+                type: 'image',
+                aspect_ratio: '3:4',
+              },
+              store: false,
+            }),
+            DAILY_GIST_IMAGE_TIMEOUT_MS
+          );
+
+          const img = interaction.output_image;
+          if (!img?.data) {
+            return res.status(502).json({
+              success: false,
+              message: `No image was returned for Option ${side}. Please try regenerating.`,
+            });
+          }
+
+          return res.json({
+            success: true,
+            mode: 'gist_generate_image',
+            side,
+            model: DAILY_GIST_IMAGE_MODEL,
+            mimeType: img.mime_type || 'image/png',
+            imageBase64: img.data,
+          });
+        } catch (aiErr: any) {
+          const mapped = extractGeminiErrorMessage(
+            aiErr,
+            `Could not generate Option ${side} image right now. Please try again.`
+          );
+          console.warn('GIST IMAGE GENERATION FAILED', {
+            side,
+            status: mapped.status,
+            reason: mapped.reason || 'UPSTREAM_ERROR',
+            model: DAILY_GIST_IMAGE_MODEL,
+          });
+          return res.status(mapped.status === 429 ? 429 : mapped.status === 403 ? 403 : 503).json({
+            success: false,
+            message: mapped.message || `Could not generate Option ${side} image right now.`,
           });
         }
       }

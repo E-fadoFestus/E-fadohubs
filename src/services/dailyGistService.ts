@@ -1021,3 +1021,129 @@ export async function generateDailyGistStandardizedAnswer(params: {
   };
 }
 
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const clean = base64.includes(',') ? base64.split(',').pop() || '' : base64;
+  const binary = window.atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType || 'image/png' });
+}
+
+/**
+ * Strictly uploads an AI-generated Daily Gist image blob to Firebase Storage.
+ * Never falls back to base64 data URLs.
+ */
+async function uploadDailyGistGeneratedImage(
+  dateKey: string,
+  side: DailyGistChoice,
+  blob: Blob,
+  mimeType: string
+): Promise<string> {
+  const ext = mimeType.includes('jpeg') || mimeType.includes('jpg')
+    ? 'jpg'
+    : mimeType.includes('webp')
+      ? 'webp'
+      : 'png';
+  const fileName = `${side}_ai_${Date.now()}.${ext}`;
+  const ref = storageRef(storage, `nexus/daily-gist/${dateKey}/${fileName}`);
+  const downloadUrl = await new Promise<string>((resolve, reject) => {
+    const task = uploadBytesResumable(ref, blob, { contentType: mimeType || 'image/png' });
+    const timer = window.setTimeout(
+      () => reject(new Error(`Firebase Storage upload timed out for Option ${side}.`)),
+      20000
+    );
+    task.on(
+      'state_changed',
+      undefined,
+      (err) => {
+        window.clearTimeout(timer);
+        reject(
+          new Error(
+            err?.message || `Firebase Storage upload failed for Option ${side}.`
+          )
+        );
+      },
+      async () => {
+        window.clearTimeout(timer);
+        try {
+          const url = await getDownloadURL(task.snapshot.ref);
+          if (!url || !url.startsWith('http')) {
+            reject(new Error(`Firebase Storage did not return a valid URL for Option ${side}.`));
+            return;
+          }
+          resolve(url);
+        } catch (e: any) {
+          reject(
+            new Error(
+              e?.message || `Could not fetch download URL from Firebase Storage for Option ${side}.`
+            )
+          );
+        }
+      }
+    );
+  });
+  return downloadUrl;
+}
+
+/**
+ * Phase 5B: Generates an illustration for Option A or B via existing /api/efado-ai
+ * (server-side GEMINI_API_KEY_NEW, gemini-3.1-flash-lite-image, admin only), then
+ * uploads directly to Firebase Storage and returns the download URL.
+ * Does NOT write to Firestore — URL is saved only when admin taps Save Live Question.
+ */
+export async function generateDailyGistOptionImage(params: {
+  dateKey: string;
+  side: DailyGistChoice;
+  question: string;
+  optionLabel: string;
+  optionDesc?: string;
+  adminUser: UserProfile;
+}): Promise<{ url: string; model: string }> {
+  if (!isDailyGistAdmin(params.adminUser)) {
+    throw new Error('Only EFADO admins can generate Daily Gist images.');
+  }
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Please sign in again as an admin to generate images.');
+  }
+  const cleanQuestion = String(params.question || '').trim();
+  const cleanOption = String(params.optionLabel || '').trim();
+  if (!cleanQuestion || !cleanOption) {
+    throw new Error(`Enter the question and Option ${params.side} label first.`);
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const res = await fetch(getBackendUrl('/api/efado-ai'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      mode: 'gist_generate_image',
+      side: params.side,
+      question: cleanQuestion,
+      optionLabel: cleanOption,
+      optionDesc: String(params.optionDesc || '').trim(),
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.imageBase64) {
+    throw new Error(
+      String(data?.message || `Could not generate Option ${params.side} image right now.`)
+    );
+  }
+
+  const mimeType = String(data.mimeType || 'image/png');
+  const blob = base64ToBlob(String(data.imageBase64), mimeType);
+  const url = await uploadDailyGistGeneratedImage(params.dateKey, params.side, blob, mimeType);
+  return {
+    url,
+    model: String(data.model || 'gemini-3.1-flash-lite-image'),
+  };
+}
+
+
