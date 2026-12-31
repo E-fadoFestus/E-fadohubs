@@ -1,6 +1,8 @@
 import {
+  addDoc,
   collection,
   db,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
@@ -46,6 +48,15 @@ export interface DailyGistVoteDoc {
   updatedAt?: any;
 }
 
+export interface DailyGistReplyDoc {
+  id: string;
+  uid: string;
+  name: string;
+  photo: string;
+  text: string;
+  createdAt?: any;
+}
+
 export const DAILY_GIST_ADMIN_EMAILS = [
   'efado226@gmail.com',
   'efadofestus@gmail.com',
@@ -53,6 +64,7 @@ export const DAILY_GIST_ADMIN_EMAILS = [
 ];
 
 export const MAX_REASON_LENGTH = 280;
+export const MAX_REPLY_LENGTH = 300;
 
 export function isDailyGistAdmin(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
@@ -255,6 +267,136 @@ export function subscribeDailyGistVotes(
       onError?.(err);
     }
   );
+}
+
+/**
+ * Subscribe in real time to likes under daily_gists/{dateKey}/votes/{voteUid}/likes.
+ */
+export function subscribeVoteLikes(
+  dateKey: string,
+  voteUid: string,
+  currentUid: string | undefined,
+  onData: (state: { count: number; likedByMe: boolean }) => void
+): () => void {
+  const q = query(collection(db, 'daily_gists', dateKey, 'votes', voteUid, 'likes'), limit(500));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const likedByMe = Boolean(
+        currentUid && currentUid !== 'guest-preview' && snap.docs.some((d) => d.id === currentUid)
+      );
+      onData({ count: snap.size, likedByMe });
+    },
+    () => {
+      onData({ count: 0, likedByMe: false });
+    }
+  );
+}
+
+/**
+ * Toggle one like per authenticated user under daily_gists/{dateKey}/votes/{voteUid}/likes/{uid}.
+ */
+export async function toggleVoteLike(params: {
+  dateKey: string;
+  voteUid: string;
+  user: UserProfile;
+  currentlyLiked: boolean;
+}): Promise<void> {
+  const uid = String(params.user?.uid || '').trim();
+  if (!uid || uid === 'guest-preview') {
+    throw new Error('Please sign in to like this reason.');
+  }
+  const ref = doc(db, 'daily_gists', params.dateKey, 'votes', params.voteUid, 'likes', uid);
+  if (params.currentlyLiked) {
+    await deleteDoc(ref);
+  } else {
+    await setDoc(ref, {
+      uid,
+      createdAt: serverTimestamp(),
+    });
+  }
+}
+
+/**
+ * Subscribe in real time to replies under daily_gists/{dateKey}/votes/{voteUid}/replies,
+ * sorted newest first client-side (no composite index required).
+ */
+export function subscribeVoteReplies(
+  dateKey: string,
+  voteUid: string,
+  onData: (replies: DailyGistReplyDoc[]) => void,
+  maxCount: number = 100
+): () => void {
+  const q = query(
+    collection(db, 'daily_gists', dateKey, 'votes', voteUid, 'replies'),
+    limit(maxCount)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: DailyGistReplyDoc[] = snap.docs
+        .map((d) => {
+          const raw = d.data() as Record<string, any>;
+          return {
+            id: d.id,
+            uid: String(raw.uid || ''),
+            name: String(raw.name || 'EFADO Member'),
+            photo: String(raw.photo || ''),
+            text: String(raw.text || ''),
+            createdAt: raw.createdAt,
+          };
+        })
+        .filter((r) => r.text.trim().length > 0);
+      items.sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+      onData(items);
+    },
+    () => {
+      onData([]);
+    }
+  );
+}
+
+/**
+ * Post a reply (max 300 chars) under daily_gists/{dateKey}/votes/{voteUid}/replies/{replyId}.
+ */
+export async function addVoteReply(params: {
+  dateKey: string;
+  voteUid: string;
+  user: UserProfile;
+  text: string;
+}): Promise<void> {
+  const uid = String(params.user?.uid || '').trim();
+  if (!uid || uid === 'guest-preview') {
+    throw new Error('Please sign in to reply.');
+  }
+  const cleanText = String(params.text || '').trim();
+  if (!cleanText) {
+    throw new Error('Please write a reply first.');
+  }
+  if (cleanText.length > MAX_REPLY_LENGTH) {
+    throw new Error(`Reply must be ${MAX_REPLY_LENGTH} characters or less.`);
+  }
+  const colRef = collection(db, 'daily_gists', params.dateKey, 'votes', params.voteUid, 'replies');
+  await addDoc(colRef, {
+    uid,
+    name: String(params.user.displayName || 'EFADO Member').slice(0, 80),
+    photo: String(params.user.photoURL || '').slice(0, 500),
+    text: cleanText,
+    createdAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Delete a reply under daily_gists/{dateKey}/votes/{voteUid}/replies/{replyId}.
+ * Firestore rules allow deleting only own reply (or admin).
+ */
+export async function deleteVoteReply(params: {
+  dateKey: string;
+  voteUid: string;
+  replyId: string;
+}): Promise<void> {
+  const ref = doc(db, 'daily_gists', params.dateKey, 'votes', params.voteUid, 'replies', params.replyId);
+  await deleteDoc(ref);
 }
 
 /**

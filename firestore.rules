@@ -3083,9 +3083,22 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /votes/{voteUid} {
-        allow read: if true;
+        allow read: if isAuthenticated();
         allow create, update: if isAuthenticated() && voteUid == request.auth.uid && dateKey.size() == 10 && vVal(request.resource.data);
         allow delete: if isAdmin();
+
+        match /likes/{likeUid} {
+          allow read: if isAuthenticated();
+          allow create: if isAuthenticated() && likeUid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+          allow delete: if isAuthenticated() && (likeUid == request.auth.uid || isAdmin());
+        }
+
+        match /replies/{replyId} {
+          allow read: if isAuthenticated();
+          allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid &&
+            request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 300;
+          allow delete: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin());
+        }
       }
     }
 

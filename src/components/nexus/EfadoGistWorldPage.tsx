@@ -1691,8 +1691,12 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
             }}
           />
 
-          {/* 2b. Phase 3A: Read-Only Live Gist Feed (Today's Vote Reasons, Newest First) */}
-          <DailyGistLiveFeed dateKey={dailyGist.dateKey} />
+          {/* 2b. Phase 3A/3B: Live Gist Feed (Today's Vote Reasons, Likes & Replies) */}
+          <DailyGistLiveFeed
+            dateKey={dailyGist.dateKey}
+            user={user}
+            isAdmin={canEditDailyGist}
+          />
 
           {/* 3. Sponsor Line (Matches Image 1 & 2) */}
           <section className="rounded-[16px] bg-white border border-purple-100 shadow-[0_6px_18px_rgba(75,0,130,0.06)] px-4 py-3 flex items-center justify-between gap-3">
