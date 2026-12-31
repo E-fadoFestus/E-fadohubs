@@ -75,6 +75,7 @@ import { EfadoMomentsPage } from './nexus/EfadoMomentsPage';
 import { EfadoAssemblyPage } from './nexus/EfadoAssemblyPage';
 import { EfadoMindProPage } from './nexus/EfadoMindProPage';
 import { DailyGistHeroCard } from './nexus/DailyGistHeroCard';
+import { DailyGistYesterdayCard } from './nexus/DailyGistYesterdayCard';
 import {
   getDefaultDailyGist,
   getLagosDateKey,
@@ -1268,6 +1269,13 @@ export const EfadoNexusHubView: React.FC<EfadoNexusHubViewProps> = ({
             votesA={dailyGist.votesA}
             votesB={dailyGist.votesB}
             onJoin={() => openDedicatedSubpage('gist-world')}
+          />
+
+          {/* 1b. Phase 4A: Yesterday's Answer (approved answer only) */}
+          <DailyGistYesterdayCard
+            user={user}
+            compact
+            onOpenGistWorld={() => openDedicatedSubpage('gist-world')}
           />
 
           {/* 2. Three Door Cards Row (Matches Image 1) */}

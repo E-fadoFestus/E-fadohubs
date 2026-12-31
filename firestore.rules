@@ -3070,9 +3070,10 @@ service cloud.firestore {
             : ((n.votesA == oA + 1 && n.votesB == oB && a == 'A') ||
                (n.votesB == oB + 1 && n.votesA == oA && a == 'B')));
       }
-      allow read: if true;
+      allow read: if isAuthenticated();
       allow create: if isAdmin() || (
         isAuthenticated() && dateKey.size() == 10 && request.resource.data.dateKey == dateKey &&
+        !request.resource.data.keys().hasAny(['standardizedAnswer','answerStatus','answerApprovedBy','answerApprovedAt','resultA','resultB','resultTotal','winner']) &&
         request.resource.data.votesA is int && request.resource.data.votesB is int &&
         request.resource.data.votesA >= 0 && request.resource.data.votesB >= 0 &&
         request.resource.data.votesA + request.resource.data.votesB == 1 &&

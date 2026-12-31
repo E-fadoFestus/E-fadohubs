@@ -19,6 +19,17 @@ import type { UserProfile } from '../types';
 
 export type DailyGistChoice = 'A' | 'B';
 
+export type DailyGistWinner = 'A' | 'B' | 'Tie' | null;
+
+export interface DailyGistComputedResult {
+  countA: number;
+  countB: number;
+  total: number;
+  pctA: number;
+  pctB: number;
+  winner: DailyGistWinner;
+}
+
 export interface DailyGistDoc {
   dateKey: string;
   question: string;
@@ -35,6 +46,14 @@ export interface DailyGistDoc {
   votesB: number;
   updatedAt?: any;
   updatedBy?: string;
+  standardizedAnswer?: string;
+  answerStatus?: 'draft' | 'approved';
+  answerApprovedBy?: string;
+  answerApprovedAt?: any;
+  resultA?: number;
+  resultB?: number;
+  resultTotal?: number;
+  winner?: DailyGistWinner;
 }
 
 export interface DailyGistVoteDoc {
@@ -130,9 +149,45 @@ export function getDefaultDailyGist(dateKey: string = getLagosDateKey()): DailyG
   };
 }
 
+/**
+ * Returns the previous YYYY-MM-DD key in Africa/Lagos (WAT, UTC+1).
+ */
+export function getPreviousLagosDateKey(nowMs: number = Date.now()): string {
+  const lagosOffsetMs = 60 * 60 * 1000;
+  const d = new Date(nowMs + lagosOffsetMs);
+  const prev = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - 1));
+  const y = prev.getUTCFullYear();
+  const m = String(prev.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(prev.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function computeDailyResult(rawA: number, rawB: number): DailyGistComputedResult {
+  const countA = Math.max(0, Math.floor(Number(rawA) || 0));
+  const countB = Math.max(0, Math.floor(Number(rawB) || 0));
+  const total = countA + countB;
+  if (total === 0) {
+    return { countA: 0, countB: 0, total: 0, pctA: 0, pctB: 0, winner: null };
+  }
+  const pctA = Math.round((countA / total) * 100);
+  const pctB = 100 - pctA;
+  const winner: DailyGistWinner = countA > countB ? 'A' : countB > countA ? 'B' : 'Tie';
+  return { countA, countB, total, pctA, pctB, winner };
+}
+
 function normalizeDailyGist(dateKey: string, raw: Record<string, any> | undefined): DailyGistDoc {
   const fallback = getDefaultDailyGist(dateKey);
   if (!raw) return fallback;
+  const rawStatus = String(raw.answerStatus || '').toLowerCase();
+  const answerStatus: 'draft' | 'approved' | undefined =
+    rawStatus === 'approved' ? 'approved' : rawStatus === 'draft' ? 'draft' : undefined;
+  const rawWinner = String(raw.winner || '');
+  const winner: DailyGistWinner | undefined =
+    rawWinner === 'A' || rawWinner === 'B' || rawWinner === 'Tie'
+      ? rawWinner
+      : raw.winner === null
+        ? null
+        : undefined;
   return {
     dateKey,
     question: String(raw.question || fallback.question).trim() || fallback.question,
@@ -149,6 +204,15 @@ function normalizeDailyGist(dateKey: string, raw: Record<string, any> | undefine
     votesB: Math.max(0, Math.floor(Number(raw.votesB) || 0)),
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy ? String(raw.updatedBy) : undefined,
+    standardizedAnswer: raw.standardizedAnswer ? String(raw.standardizedAnswer) : undefined,
+    answerStatus,
+    answerApprovedBy: raw.answerApprovedBy ? String(raw.answerApprovedBy) : undefined,
+    answerApprovedAt: raw.answerApprovedAt,
+    resultA: typeof raw.resultA === 'number' ? Math.max(0, Math.floor(raw.resultA)) : undefined,
+    resultB: typeof raw.resultB === 'number' ? Math.max(0, Math.floor(raw.resultB)) : undefined,
+    resultTotal:
+      typeof raw.resultTotal === 'number' ? Math.max(0, Math.floor(raw.resultTotal)) : undefined,
+    winner,
   };
 }
 
@@ -677,4 +741,155 @@ export function computeVoteStats(votesA: number, votesB: number) {
   const pctA = Math.round((safeA / total) * 100);
   const pctB = 100 - pctA;
   return { votesA: safeA, votesB: safeB, total, pctA, pctB, hasVotes: true };
+}
+
+/**
+ * Subscribe to a past day's Daily Gist document AND its votes subcollection,
+ * computing total votes, count A, count B, percentages, and winner directly from votes.
+ */
+export function subscribeDailyGistResult(
+  dateKey: string,
+  onData: (payload: {
+    gist: DailyGistDoc;
+    hasDoc: boolean;
+    result: DailyGistComputedResult;
+    loaded: boolean;
+  }) => void,
+  onError?: (err: Error) => void
+): () => void {
+  let gistData: DailyGistDoc = getDefaultDailyGist(dateKey);
+  let hasDoc = false;
+  let gistReady = false;
+  let votesReady = false;
+  let countA = 0;
+  let countB = 0;
+
+  const emit = () => {
+    onData({
+      gist: gistData,
+      hasDoc,
+      result: computeDailyResult(countA, countB),
+      loaded: gistReady && votesReady,
+    });
+  };
+
+  const unsubDoc = onSnapshot(
+    doc(db, 'daily_gists', dateKey),
+    (snap) => {
+      hasDoc = snap.exists();
+      gistData = normalizeDailyGist(
+        dateKey,
+        snap.exists() ? (snap.data() as Record<string, any>) : undefined
+      );
+      gistReady = true;
+      emit();
+    },
+    (err) => {
+      console.warn('[dailyGist] result doc error', err);
+      gistReady = true;
+      emit();
+      onError?.(err);
+    }
+  );
+
+  const unsubVotes = onSnapshot(
+    query(collection(db, 'daily_gists', dateKey, 'votes'), limit(2000)),
+    (snap) => {
+      let a = 0;
+      let b = 0;
+      snap.forEach((d) => {
+        const ch = (d.data() as Record<string, any>)?.choice;
+        if (ch === 'A') a += 1;
+        else if (ch === 'B') b += 1;
+      });
+      countA = a;
+      countB = b;
+      votesReady = true;
+      emit();
+    },
+    (err) => {
+      console.warn('[dailyGist] result votes error', err);
+      votesReady = true;
+      emit();
+      onError?.(err);
+    }
+  );
+
+  return () => {
+    unsubDoc();
+    unsubVotes();
+  };
+}
+
+/**
+ * Admin-only save for the standardized answer (draft or approved) and computed result snapshot
+ * on daily_gists/{dateKey}. Built so Phase 4B AI generation can prefill the same fields.
+ */
+export async function saveDailyGistStandardizedAnswer(params: {
+  dateKey: string;
+  adminUser: UserProfile;
+  standardizedAnswer: string;
+  status: 'draft' | 'approved';
+  result: DailyGistComputedResult;
+  question?: string;
+  optionALabel?: string;
+  optionBLabel?: string;
+}): Promise<void> {
+  if (!isDailyGistAdmin(params.adminUser)) {
+    throw new Error('Only EFADO admins can manage standardized answers.');
+  }
+  const cleanAnswer = String(params.standardizedAnswer || '').trim();
+  if (!cleanAnswer) {
+    throw new Error('Please write the standardized answer first.');
+  }
+  const gistRef = doc(db, 'daily_gists', params.dateKey);
+  const payload: Record<string, any> = {
+    dateKey: params.dateKey,
+    standardizedAnswer: cleanAnswer.slice(0, 3000),
+    answerStatus: params.status,
+    resultA: params.result.countA,
+    resultB: params.result.countB,
+    resultTotal: params.result.total,
+    winner: params.result.winner,
+    updatedAt: serverTimestamp(),
+    updatedBy: String(params.adminUser.uid || ''),
+  };
+  if (params.question) payload.question = String(params.question).trim().slice(0, 220);
+  if (params.optionALabel) payload.optionALabel = String(params.optionALabel).trim().slice(0, 80);
+  if (params.optionBLabel) payload.optionBLabel = String(params.optionBLabel).trim().slice(0, 80);
+  if (params.status === 'approved') {
+    payload.answerApprovedBy = String(
+      params.adminUser.email || params.adminUser.displayName || params.adminUser.uid || ''
+    ).slice(0, 120);
+    payload.answerApprovedAt = serverTimestamp();
+  }
+  await setDoc(gistRef, payload, { merge: true });
+}
+
+/**
+ * Subscribe to past daily_gists archive documents, newest first (limit 30).
+ * Excludes `todayDateKey` so only past days are shown.
+ */
+export function subscribeDailyGistArchive(
+  todayDateKey: string,
+  onData: (items: DailyGistDoc[]) => void,
+  onError?: (err: Error) => void,
+  maxCount: number = 30
+): () => void {
+  const q = query(collection(db, 'daily_gists'), limit(maxCount));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => normalizeDailyGist(d.id, d.data() as Record<string, any>))
+        .filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.dateKey) && item.dateKey !== todayDateKey);
+      list.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+      onData(list.slice(0, maxCount));
+    },
+    (err) => {
+      console.warn('[dailyGist] archive listen error', err);
+      onData([]);
+      onError?.(err);
+    }
+  );
 }

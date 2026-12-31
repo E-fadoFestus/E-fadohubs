@@ -73,6 +73,8 @@ import {
 import { EfadoAiFloatingButton } from './EfadoAiFloatingButton';
 import { DailyGistHeroCard } from './DailyGistHeroCard';
 import { DailyGistLiveFeed } from './DailyGistLiveFeed';
+import { DailyGistYesterdayCard } from './DailyGistYesterdayCard';
+import { DailyGistArchive } from './DailyGistArchive';
 import { ChooseAndReasonView } from './ChooseAndReasonView';
 import { DailyGistAdminModal } from './DailyGistAdminModal';
 import {
@@ -1697,6 +1699,16 @@ export const EfadoGistWorldPage: React.FC<EfadoGistWorldPageProps> = ({
             user={user}
             isAdmin={canEditDailyGist}
           />
+
+          {/* 2c. Phase 4A: Yesterday's Answer + Admin Draft/Approve Panel */}
+          <DailyGistYesterdayCard
+            user={user}
+            isAdmin={canEditDailyGist}
+            showAdminPanel
+          />
+
+          {/* 2d. Phase 4A: Past Days Archive (newest first, limit 30) */}
+          <DailyGistArchive todayDateKey={dailyGist.dateKey} user={user} />
 
           {/* 3. Sponsor Line (Matches Image 1 & 2) */}
           <section className="rounded-[16px] bg-white border border-purple-100 shadow-[0_6px_18px_rgba(75,0,130,0.06)] px-4 py-3 flex items-center justify-between gap-3">
