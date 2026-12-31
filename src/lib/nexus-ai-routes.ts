@@ -7,6 +7,8 @@ import {
   EFADO_LOCAL_DICTIONARY_COUNT,
 } from './efado-local-dictionary.js';
 import { getServerDb } from './server-firestore.js';
+import { verifyBearerUser } from './wallet-security.js';
+import { verifyAnyBossAdminRequest } from './boss-admin-session-registry.js';
 
 export type NexusLanguageCode =
   | 'english'
@@ -2001,7 +2003,135 @@ export function registerNexusAiRoutes(app: express.Express) {
 
   app.post('/api/efado-ai', async (req, res) => {
     try {
-      const mode = String(req.body?.mode || 'chat').trim().toLowerCase() === 'help_me_write' ? 'help_me_write' : 'chat';
+      const rawMode = String(req.body?.mode || 'chat').trim().toLowerCase();
+
+      // Phase 4B: Admin-only balanced standardized answer for Daily Gist (never auto-publishes)
+      if (rawMode === 'gist_standardized_answer') {
+        const gistAdminEmails = new Set([
+          'efado226@gmail.com',
+          'efadofestus@gmail.com',
+          'festdanemh@gmail.com',
+        ]);
+        const bossAdmin = await verifyAnyBossAdminRequest(req, false).catch(() => null);
+        const bearerUser = bossAdmin ? null : await verifyBearerUser(req).catch(() => null);
+        const isAllowedAdmin = Boolean(
+          bossAdmin?.email ||
+            (bearerUser?.email && gistAdminEmails.has(String(bearerUser.email).trim().toLowerCase()))
+        );
+        if (!bossAdmin && !bearerUser) {
+          return res.status(401).json({
+            success: false,
+            message: 'Please sign in as an EFADO admin to generate a standardized answer.',
+          });
+        }
+        if (!isAllowedAdmin) {
+          return res.status(403).json({
+            success: false,
+            message: 'Only EFADO admins can generate standardized answers.',
+          });
+        }
+
+        const ai = getTextAi();
+        if (!ai) {
+          return res.status(503).json({
+            success: false,
+            message: 'Existing AI service is not configured (GEMINI_API_KEY_NEW is missing).',
+          });
+        }
+
+        const question = String(req.body?.question || '').trim().slice(0, 300);
+        const optionA = String(req.body?.optionALabel || 'Option A').trim().slice(0, 100);
+        const optionB = String(req.body?.optionBLabel || 'Option B').trim().slice(0, 100);
+        const countA = Math.max(0, Math.floor(Number(req.body?.countA) || 0));
+        const countB = Math.max(0, Math.floor(Number(req.body?.countB) || 0));
+        const total = Math.max(0, Math.floor(Number(req.body?.total) || countA + countB));
+        const pctA = Math.max(0, Math.min(100, Math.round(Number(req.body?.pctA) || 0)));
+        const pctB = Math.max(0, Math.min(100, Math.round(Number(req.body?.pctB) || 0)));
+        const rawWinner = String(req.body?.winner || '').trim();
+        const winnerLabel =
+          rawWinner === 'A'
+            ? `Option A (${optionA})`
+            : rawWinner === 'B'
+              ? `Option B (${optionB})`
+              : rawWinner === 'Tie'
+                ? 'Tie'
+                : 'No winner yet (0 votes)';
+
+        if (!question) {
+          return res.status(400).json({
+            success: false,
+            message: "Yesterday's question is required to generate an answer.",
+          });
+        }
+
+        const rawReasons = Array.isArray(req.body?.topReasons) ? req.body.topReasons : [];
+        const topReasons = rawReasons
+          .slice(0, 10)
+          .map((item: any, idx: number) => {
+            const side = item?.choice === 'B' ? 'B' : 'A';
+            const text = String(item?.reason || '').trim().slice(0, 280);
+            const likes = Math.max(0, Math.floor(Number(item?.likes) || 0));
+            if (!text) return '';
+            return `${idx + 1}. [Side ${side}, ${likes} ${likes === 1 ? 'like' : 'likes'}] ${text}`;
+          })
+          .filter(Boolean);
+
+        const reasonsBlock =
+          topReasons.length > 0
+            ? topReasons.join('\n')
+            : 'No written voter reasons were submitted yesterday.';
+
+        const systemInstruction = [
+          'You are the neutral editorial writer for EFADO Nexus Gist World.',
+          'Write ONE balanced standardized answer summarizing yesterday’s community debate.',
+          'Rules:',
+          '- Strictly 120 to 180 words total (aim for ~150 words).',
+          '- Respectful, fair, and calm toward both sides.',
+          '- If there is a winner, explain clearly why the winning side won based on the votes and reasons, AND highlight the strongest point made by the other side.',
+          '- If it is a tie or there were no votes, present the strongest practical points of both sides neutrally.',
+          '- No insults, mocking, shaming, or dismissive language.',
+          '- No religious preaching, Bible/Quran quotes, or lecturing.',
+          '- Output plain, flowing prose (1 or 2 short paragraphs) with NO title, NO markdown symbols, NO bullet points, and NO surrounding quotation marks.',
+        ].join('\n');
+
+        const prompt = [
+          `Question: ${question}`,
+          `Option A: ${optionA} (${pctA}%, ${countA} votes)`,
+          `Option B: ${optionB} (${pctB}%, ${countB} votes)`,
+          `Total votes: ${total}`,
+          `Winner: ${winnerLabel}`,
+          '',
+          'Top reasons from voters (ranked by likes):',
+          reasonsBlock,
+          '',
+          'Write the balanced 120-180 word standardized answer now.',
+        ].join('\n');
+
+        try {
+          const rawReply = await callEfadoAiWithSingleRetry(ai, prompt, systemInstruction);
+          const cleanedReply = rawReply.replace(/^["'“”]+|["'“”]+$/g, '').trim();
+          return res.json({
+            success: true,
+            mode: 'gist_standardized_answer',
+            reply: cleanedReply,
+            source: 'gemini',
+            model: FREE_FLASH_MODEL,
+          });
+        } catch (aiErr: any) {
+          const mapped = extractGeminiErrorMessage(aiErr, EFADO_AI_RESTING_MSG);
+          console.warn('GIST STANDARDIZED ANSWER AI FAILED', {
+            status: mapped.status,
+            reason: mapped.reason || 'UPSTREAM_ERROR',
+            model: FREE_FLASH_MODEL,
+          });
+          return res.status(mapped.status === 429 ? 429 : 503).json({
+            success: false,
+            message: mapped.message || EFADO_AI_RESTING_MSG,
+          });
+        }
+      }
+
+      const mode = rawMode === 'help_me_write' ? 'help_me_write' : 'chat';
       const userMessage = String(req.body?.message || req.body?.text || '').trim().slice(0, 2500);
       const userId = sanitizeUserId(req.body?.userId || req.body?.ownerId || req.ip || 'anonymous');
       const historyRaw = Array.isArray(req.body?.history) ? req.body.history : [];

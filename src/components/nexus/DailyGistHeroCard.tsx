@@ -224,9 +224,9 @@ export const DailyGistHeroCard: React.FC<DailyGistHeroCardProps> = ({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 pt-0.5 text-xs font-semibold text-slate-600 tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-[#4B0082]" />
-                Voting opens soon
+              <span className="inline-flex items-center gap-1 text-[#4B0082]">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                Voting open · Ends in {countdown}
               </span>
               <span className="inline-flex items-center gap-1">
                 <Users className="w-3.5 h-3.5 text-[#4B0082]" />

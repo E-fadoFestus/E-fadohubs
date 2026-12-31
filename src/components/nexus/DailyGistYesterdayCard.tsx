@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Clock, FileEdit, Trophy } from 'lucide-react';
+import { Award, CheckCircle2, Clock, FileEdit, Loader2, RefreshCw, Sparkles, Trophy } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import {
   computeDailyResult,
+  generateDailyGistStandardizedAnswer,
   getDefaultDailyGist,
   getPreviousLagosDateKey,
   saveDailyGistStandardizedAnswer,
@@ -39,6 +40,7 @@ export const DailyGistYesterdayCard: React.FC<DailyGistYesterdayCardProps> = ({
   const [draftText, setDraftText] = useState('');
   const [draftDirty, setDraftDirty] = useState(false);
   const [savingStatus, setSavingStatus] = useState<'draft' | 'approved' | null>(null);
+  const [generatingMode, setGeneratingMode] = useState<'generate' | 'regenerate' | null>(null);
   const [adminMsg, setAdminMsg] = useState<string | null>(null);
   const [adminErr, setAdminErr] = useState<string | null>(null);
 
@@ -127,6 +129,35 @@ export const DailyGistYesterdayCard: React.FC<DailyGistYesterdayCardProps> = ({
       setSavingStatus(null);
     }
   };
+
+  const handleGenerateWithAi = async (mode: 'generate' | 'regenerate') => {
+    setAdminMsg(null);
+    setAdminErr(null);
+    setGeneratingMode(mode);
+    try {
+      const { text, reasonsUsed } = await generateDailyGistStandardizedAnswer({
+        dateKey: yesterdayKey,
+        adminUser: user,
+        question: gist.question,
+        optionALabel: gist.optionALabel,
+        optionBLabel: gist.optionBLabel,
+        result,
+      });
+      setDraftText(text);
+      setDraftDirty(true);
+      const wordCount = text.split(/\s+/).filter(Boolean).length;
+      setAdminMsg(
+        `Draft ready (${wordCount} words, ${reasonsUsed} top ${reasonsUsed === 1 ? 'reason' : 'reasons'} used). Still draft — review and tap Approve & Publish when ready.`
+      );
+    } catch (err: any) {
+      setAdminErr(err?.message || 'Could not generate standardized answer with AI.');
+    } finally {
+      setGeneratingMode(null);
+    }
+  };
+
+  const draftWordCount = draftText.trim() ? draftText.trim().split(/\s+/).filter(Boolean).length : 0;
+  const isBusy = savingStatus !== null || generatingMode !== null;
 
   return (
     <section
@@ -265,8 +296,47 @@ export const DailyGistYesterdayCard: React.FC<DailyGistYesterdayCardProps> = ({
                 </span>
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleGenerateWithAi('generate')}
+                  className="min-h-[40px] px-3 rounded-[10px] bg-[#FFE082] hover:bg-[#FFC107] disabled:opacity-50 text-[#1E0E33] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  {generatingMode === 'generate' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Generating...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-[#4B0082]" />
+                      Generate with AI
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy || !draftText.trim()}
+                  onClick={() => handleGenerateWithAi('regenerate')}
+                  className="min-h-[40px] px-3 rounded-[10px] bg-[#F3E8FF] hover:bg-[#E9D5FF] disabled:opacity-50 text-[#4B0082] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border border-[#4B0082]/20 cursor-pointer transition"
+                >
+                  {generatingMode === 'regenerate' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Regenerating...
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Regenerate
+                    </>
+                  )}
+                </button>
+              </div>
+
               <textarea
-                rows={3}
+                rows={5}
                 maxLength={3000}
                 value={draftText}
                 onChange={(e) => {
@@ -275,9 +345,14 @@ export const DailyGistYesterdayCard: React.FC<DailyGistYesterdayCardProps> = ({
                   setAdminErr(null);
                   setDraftText(e.target.value);
                 }}
-                placeholder="Write or paste the standardized answer for yesterday's question..."
+                placeholder="Write, edit, or tap Generate with AI for a balanced 120–180 word answer..."
                 className="w-full px-3 py-2 rounded-[12px] bg-slate-50 border border-purple-200 focus:outline-none focus:border-[#4B0082] text-xs sm:text-sm text-[#1E0E33] placeholder-slate-400"
               />
+              {draftWordCount > 0 && (
+                <p className="text-[11px] font-semibold text-slate-500 text-right tabular-nums">
+                  {draftWordCount} {draftWordCount === 1 ? 'word' : 'words'}
+                </p>
+              )}
 
               {adminErr && (
                 <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-[10px] px-3 py-1.5">
@@ -293,7 +368,7 @@ export const DailyGistYesterdayCard: React.FC<DailyGistYesterdayCardProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={savingStatus !== null || !draftText.trim()}
+                  disabled={isBusy || !draftText.trim()}
                   onClick={() => handleSaveAnswer('draft')}
                   className="min-h-[42px] px-3 rounded-[10px] bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-[#1E0E33] text-xs font-extrabold cursor-pointer"
                 >
@@ -301,7 +376,7 @@ export const DailyGistYesterdayCard: React.FC<DailyGistYesterdayCardProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={savingStatus !== null || !draftText.trim()}
+                  disabled={isBusy || !draftText.trim()}
                   onClick={() => handleSaveAnswer('approved')}
                   className="min-h-[42px] px-3 rounded-[10px] bg-[#4B0082] hover:bg-[#3A0066] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
                 >

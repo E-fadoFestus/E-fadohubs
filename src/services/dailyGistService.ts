@@ -1,9 +1,11 @@
 import {
   addDoc,
+  auth,
   collection,
   db,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -15,6 +17,7 @@ import {
   uploadBytesResumable,
   getDownloadURL,
 } from '../firebase';
+import { getBackendUrl } from '../config/backend';
 import type { UserProfile } from '../types';
 
 export type DailyGistChoice = 'A' | 'B';
@@ -893,3 +896,128 @@ export function subscribeDailyGistArchive(
     }
   );
 }
+
+export interface DailyGistTopReason {
+  choice: DailyGistChoice;
+  reason: string;
+  likes: number;
+}
+
+/**
+ * Fetches up to `maxReasons` written reasons for `dateKey` ranked by likes count
+ * (descending), breaking ties by newest timestamp. One-time reads only.
+ */
+export async function fetchTopDailyGistReasons(
+  dateKey: string,
+  maxReasons: number = 10
+): Promise<DailyGistTopReason[]> {
+  const votesSnap = await getDocs(query(collection(db, 'daily_gists', dateKey, 'votes'), limit(100)));
+  const candidates = votesSnap.docs
+    .map((d) => {
+      const raw = d.data() as Record<string, any>;
+      return {
+        voteUid: d.id,
+        choice: raw.choice === 'B' ? ('B' as const) : ('A' as const),
+        reason: String(raw.reason || '').trim(),
+        tsMs: toTimestampMs(raw.updatedAt || raw.createdAt),
+      };
+    })
+    .filter((item) => item.reason.length > 0);
+
+  if (candidates.length === 0) return [];
+
+  // Sort newest first before capping per-vote like-count lookups to keep reads bounded
+  candidates.sort((a, b) => b.tsMs - a.tsMs);
+  const capped = candidates.slice(0, 30);
+
+  const enriched = await Promise.all(
+    capped.map(async (item) => {
+      let likes = 0;
+      try {
+        const likesSnap = await getDocs(
+          query(collection(db, 'daily_gists', dateKey, 'votes', item.voteUid, 'likes'), limit(500))
+        );
+        likes = likesSnap.size;
+      } catch {
+        likes = 0;
+      }
+      return {
+        choice: item.choice,
+        reason: item.reason,
+        likes,
+        tsMs: item.tsMs,
+      };
+    })
+  );
+
+  enriched.sort((a, b) => {
+    if (b.likes !== a.likes) return b.likes - a.likes;
+    return b.tsMs - a.tsMs;
+  });
+
+  return enriched.slice(0, maxReasons).map(({ choice, reason, likes }) => ({
+    choice,
+    reason,
+    likes,
+  }));
+}
+
+/**
+ * Phase 4B: Requests a balanced 120-180 word standardized answer draft from the
+ * existing /api/efado-ai server endpoint (admin only, never auto-publishes).
+ */
+export async function generateDailyGistStandardizedAnswer(params: {
+  dateKey: string;
+  adminUser: UserProfile;
+  question: string;
+  optionALabel: string;
+  optionBLabel: string;
+  result: DailyGistComputedResult;
+}): Promise<{ text: string; reasonsUsed: number }> {
+  if (!isDailyGistAdmin(params.adminUser)) {
+    throw new Error('Only EFADO admins can generate standardized answers.');
+  }
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Please sign in again as an admin to generate with AI.');
+  }
+
+  const [idToken, topReasons] = await Promise.all([
+    currentUser.getIdToken(),
+    fetchTopDailyGistReasons(params.dateKey, 10),
+  ]);
+
+  const res = await fetch(getBackendUrl('/api/efado-ai'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      mode: 'gist_standardized_answer',
+      question: params.question,
+      optionALabel: params.optionALabel,
+      optionBLabel: params.optionBLabel,
+      countA: params.result.countA,
+      countB: params.result.countB,
+      total: params.result.total,
+      pctA: params.result.pctA,
+      pctB: params.result.pctB,
+      winner: params.result.winner,
+      topReasons,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success || !data?.reply) {
+    throw new Error(
+      String(data?.message || data?.reply || 'Could not generate standardized answer right now.')
+    );
+  }
+
+  return {
+    text: String(data.reply).trim(),
+    reasonsUsed: topReasons.length,
+  };
+}
+
