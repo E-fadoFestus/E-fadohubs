@@ -4,9 +4,7 @@ import {
   Check,
   Clock,
   Pencil,
-  Sparkles,
   Users,
-  Zap,
 } from 'lucide-react';
 import {
   computeVoteStats,
@@ -37,8 +35,77 @@ const DEFAULT_OPTION_B = 'Many Wives Are Better';
 
 function shortOptionCaption(label: string, fallback: string): string {
   const clean = String(label || fallback).trim();
-  const stripped = clean.replace(/\s+is\s+better$/i, '').replace(/\s+are\s+better$/i, '');
-  return stripped.length > 0 && stripped.length <= 20 ? stripped : clean.slice(0, 20);
+  const stripped = clean
+    .replace(/\s+is\s+better$/i, '')
+    .replace(/\s+are\s+better$/i, '');
+  return stripped.length > 0 && stripped.length <= 24 ? stripped : clean.slice(0, 24);
+}
+
+/** Crisp geometric emblem for Option A/B gradient fallback panels (zero emoji). */
+function FallbackPanelArt({
+  side,
+  letter,
+}: {
+  side: DailyGistChoice;
+  letter: 'A' | 'B';
+}) {
+  const isA = side === 'A';
+  return (
+    <div
+      className={`relative w-full h-full flex items-center justify-center overflow-hidden ${
+        isA
+          ? 'bg-gradient-to-br from-[#210042] via-[#4B0082] to-[#7326B8]'
+          : 'bg-gradient-to-br from-[#8C5200] via-[#D49200] to-[#FFC107]'
+      }`}
+    >
+      {/* Subtle architectural concentric ring geometry */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 200 260"
+        preserveAspectRatio="xMidYMid slice"
+        className="pointer-events-none absolute inset-0 w-full h-full opacity-20"
+      >
+        <circle
+          cx={isA ? '65' : '135'}
+          cy="108"
+          r="58"
+          fill="none"
+          stroke={isA ? '#FFC107' : '#FFFFFF'}
+          strokeWidth="2"
+        />
+        <circle
+          cx={isA ? '65' : '135'}
+          cy="108"
+          r="94"
+          fill="none"
+          stroke={isA ? '#E9D5FF' : '#1E0E33'}
+          strokeWidth="1.5"
+          strokeDasharray="6 6"
+        />
+        <circle
+          cx={isA ? '65' : '135'}
+          cy="108"
+          r="130"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="1"
+        />
+      </svg>
+
+      {/* Large crisp letter symbol centered inside its own half, above the label overlay */}
+      <div
+        className={`relative -mt-6 w-16 h-16 sm:w-20 sm:h-20 rounded-full border-[3px] flex items-center justify-center shadow-lg ${
+          isA
+            ? 'mr-[8%] border-[#FFC107] bg-[#2D0052]/65 text-white'
+            : 'ml-[8%] border-white bg-[#1E0E33]/25 text-white'
+        }`}
+      >
+        <span className="text-3xl sm:text-4xl font-black leading-none select-none">
+          {letter}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export const DailyGistHeroCard: React.FC<DailyGistHeroCardProps> = ({
@@ -60,6 +127,8 @@ export const DailyGistHeroCard: React.FC<DailyGistHeroCardProps> = ({
   const [countdown, setCountdown] = useState<string>(() =>
     formatCountdownToLagosMidnight(Date.now())
   );
+  const [imgAFailed, setImgAFailed] = useState(false);
+  const [imgBFailed, setImgBFailed] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -68,336 +137,352 @@ export const DailyGistHeroCard: React.FC<DailyGistHeroCardProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    setImgAFailed(false);
+  }, [imageAUrl]);
+
+  useEffect(() => {
+    setImgBFailed(false);
+  }, [imageBUrl]);
+
   const stats = computeVoteStats(votesA, votesB);
   const isPreview = variant === 'preview';
-  const hasRealImages = Boolean(imageAUrl || imageBUrl);
-  const captionA = shortOptionCaption(optionALabel, 'One Wife');
-  const captionB = shortOptionCaption(optionBLabel, 'Many Wives');
+  const isClosed = countdown === '00:00:00';
+  const chosenA = userVoteChoice === 'A';
+  const chosenB = userVoteChoice === 'B';
 
-  const splitImage = (
-    <div
-      className={`relative w-full overflow-hidden rounded-[14px] grid grid-cols-2 shadow-inner ${
-        isPreview ? 'h-32 sm:h-36' : 'h-48 sm:h-60'
-      }`}
-    >
-      {/* Left Side — Option A */}
-      <div className="relative bg-gradient-to-br from-[#2B0050] via-[#4B0082] to-[#6B1FA6] flex flex-col items-center justify-center overflow-hidden">
-        {imageAUrl ? (
-          <>
-            <img
-              src={imageAUrl}
-              alt={`Option A: ${optionALabel}`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <span className="absolute top-2.5 left-2.5 w-8 h-8 rounded-[10px] bg-[#4B0082] text-white text-sm font-black flex items-center justify-center shadow-md border border-white/25">
-              A
-            </span>
-          </>
+  const overlayA = shortOptionCaption(optionALabel, 'One Wife');
+  const overlayB = shortOptionCaption(optionBLabel, 'Many Wives');
+  const showImageA = Boolean(imageAUrl && !imgAFailed);
+  const showImageB = Boolean(imageBUrl && !imgBFailed);
+
+  const handleSelectA = isPreview ? onJoin : onChooseA;
+  const handleSelectB = isPreview ? onJoin : onChooseB;
+
+  const statusLine = isClosed ? 'Voting closed' : `Voting open - Ends in ${countdown}`;
+
+  // =========================================================================
+  // BLUEPRINT SPLIT IMAGE AREA (Aspect 4:3 overall, diagonal seam, VS badge)
+  // =========================================================================
+  const splitVisual = (
+    <div className="relative w-full aspect-[4/3] rounded-[14px] overflow-hidden bg-[#1E0E33] shadow-sm select-none">
+      {/* Left Half — Option A (Purple), framed inside its own left box */}
+      <div
+        className="absolute inset-y-0 left-0 w-[54%] overflow-hidden"
+        style={{ clipPath: 'polygon(0 0, 100% 0, 85.185% 100%, 0 100%)' }}
+      >
+        {showImageA ? (
+          <img
+            src={imageAUrl as string}
+            alt={`Option A: ${optionALabel}`}
+            referrerPolicy="no-referrer"
+            onError={() => setImgAFailed(true)}
+            className="w-full h-full object-cover object-center"
+          />
         ) : (
-          <div className="flex flex-col items-center justify-center px-2 text-center select-none">
-            <div
-              className={`rounded-full border-[3px] border-white flex items-center justify-center bg-[#4B0082]/40 ${
-                isPreview ? 'w-12 h-12' : 'w-16 h-16 sm:w-20 sm:h-20'
-              }`}
-            >
-              <span
-                className={`font-black leading-none text-white ${
-                  isPreview ? 'text-2xl' : 'text-4xl sm:text-5xl'
-                }`}
-              >
-                A
-              </span>
-            </div>
-            <span
-              className={`mt-2 font-bold text-white leading-tight line-clamp-1 ${
-                isPreview ? 'text-xs' : 'text-sm'
-              }`}
-            >
-              {captionA}
-            </span>
-          </div>
+          <FallbackPanelArt side="A" letter="A" />
+        )}
+
+        {/* Measured scrim for crisp WCAG AA overlay legibility */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
+        />
+
+        {/* Chosen highlight ring */}
+        {chosenA && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 ring-inset ring-[4px] ring-[#FFC107]"
+          />
         )}
       </div>
 
-      {/* Thick Gold Vertical Divider */}
+      {/* Right Half — Option B (Gold), framed inside its own right box */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[5px] bg-[#FFC107] z-10 shadow-[0_0_10px_rgba(255,193,7,0.7)]"
-      />
-      {hasRealImages && (
+        className="absolute inset-y-0 right-0 w-[54%] overflow-hidden"
+        style={{ clipPath: 'polygon(14.815% 0, 100% 0, 100% 100%, 0 100%)' }}
+      >
+        {showImageB ? (
+          <img
+            src={imageBUrl as string}
+            alt={`Option B: ${optionBLabel}`}
+            referrerPolicy="no-referrer"
+            onError={() => setImgBFailed(true)}
+            className="w-full h-full object-cover object-center"
+          />
+        ) : (
+          <FallbackPanelArt side="B" letter="B" />
+        )}
+
+        {/* Measured scrim for crisp WCAG AA overlay legibility */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-[#FFC107] border-2 border-white shadow-[0_4px_14px_rgba(0,0,0,0.28)] flex items-center justify-center"
-        >
-          <Zap className="w-4 h-4 text-[#1E0E33] fill-[#1E0E33]" />
-        </div>
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
+        />
+
+        {/* Chosen highlight ring */}
+        {chosenB && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 ring-inset ring-[4px] ring-[#4B0082]"
+          />
+        )}
+      </div>
+
+      {/* Crisp Diagonal Gold/White Seam */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 w-full h-full z-10"
+      >
+        <line
+          x1="54"
+          y1="0"
+          x2="46"
+          y2="100"
+          stroke="#FFFFFF"
+          strokeWidth="2.4"
+          vectorEffect="non-scaling-stroke"
+        />
+        <line
+          x1="54"
+          y1="0"
+          x2="46"
+          y2="100"
+          stroke="#FFC107"
+          strokeWidth="0.9"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+
+      {/* Subtle top-corner markers showing Your vote if chosen */}
+      {chosenA && (
+        <span className="absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#4B0082] text-white text-[10px] font-bold shadow-md">
+          <Check className="w-3 h-3 text-[#FFC107] stroke-[3]" />
+          Your vote
+        </span>
+      )}
+      {chosenB && (
+        <span className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFC107] text-[#1E0E33] text-[10px] font-bold shadow-md">
+          <Check className="w-3 h-3 stroke-[3]" />
+          Your vote
+        </span>
       )}
 
-      {/* Right Side — Option B */}
-      <div className="relative bg-gradient-to-br from-[#FFF3C4] via-[#FFD54F] to-[#FFC107] flex flex-col items-center justify-center overflow-hidden">
-        {imageBUrl ? (
-          <>
-            <img
-              src={imageBUrl}
-              alt={`Option B: ${optionBLabel}`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <span className="absolute top-2.5 right-2.5 w-8 h-8 rounded-[10px] bg-[#FFE082] text-[#240040] text-sm font-black flex items-center justify-center shadow-md border border-[#4B0082]/15">
-              B
-            </span>
-          </>
-        ) : (
-          <div className="flex flex-col items-center justify-center px-2 text-center select-none">
-            <div
-              className={`rounded-full border-[3px] border-[#1E0E33] flex items-center justify-center bg-[#FFC107]/40 ${
-                isPreview ? 'w-12 h-12' : 'w-16 h-16 sm:w-20 sm:h-20'
-              }`}
-            >
-              <span
-                className={`font-black leading-none text-[#1E0E33] ${
-                  isPreview ? 'text-2xl' : 'text-4xl sm:text-5xl'
-                }`}
-              >
-                B
-              </span>
-            </div>
-            <span
-              className={`mt-2 font-bold text-[#1E0E33] leading-tight line-clamp-1 ${
-                isPreview ? 'text-xs' : 'text-sm'
-              }`}
-            >
-              {captionB}
-            </span>
-          </div>
-        )}
+      {/* Overlaid Option Labels at Bottom of Each Half */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 grid grid-cols-2 items-end pb-3 px-3 gap-4">
+        <div className="text-left pr-2 min-w-0">
+          <span className="block text-[10px] font-bold tracking-wide text-[#FFE082]">
+            Option A
+          </span>
+          <span className="block text-sm sm:text-base font-black text-white leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] line-clamp-2">
+            {overlayA}
+          </span>
+        </div>
+        <div className="text-right pl-2 min-w-0">
+          <span className="block text-[10px] font-bold tracking-wide text-[#FFE082]">
+            Option B
+          </span>
+          <span className="block text-sm sm:text-base font-black text-white leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] line-clamp-2">
+            {overlayB}
+          </span>
+        </div>
+      </div>
+
+      {/* Circular "VS" Badge Centered on the Divider */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white text-[#1E0E33] border-[3px] border-[#FFC107] shadow-[0_6px_18px_rgba(0,0,0,0.34)] flex items-center justify-center"
+      >
+        <span className="text-xs sm:text-sm font-black tracking-wider leading-none">
+          VS
+        </span>
       </div>
     </div>
   );
 
   // =========================================================================
-  // SCREEN 1 — NEXUS HUB PREVIEW CARD (Matches Image 1 Left Phone)
+  // VOTE BUTTONS (Matching Each Side's Colour: A = Purple, B = Gold)
   // =========================================================================
-  if (isPreview) {
-    return (
-      <div className="space-y-3">
-        <section
-          aria-label="Today's Big Question"
-          className="rounded-[16px] bg-white border-2 border-[#FFC107] shadow-[0_8px_24px_rgba(75,0,130,0.12)] p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFE082] text-[#2E0052] text-[10px] font-black tracking-wide uppercase">
-              <Sparkles className="w-3 h-3 text-[#4B0082]" />
-              Today&apos;s Big Question
-            </span>
-            <span className="text-xs font-extrabold text-[#D9531E] inline-flex items-center gap-1 shrink-0">
-              Hot Gist
-            </span>
-          </div>
-
-          <h2 className="text-xl sm:text-2xl font-black text-[#1E0E33] leading-tight text-balance">
-            {question}
-          </h2>
-
-          {splitImage}
-
-          {stats.hasVotes ? (
-            <div className="space-y-1.5">
-              <div className="w-full h-2.5 rounded-full bg-[#EDE7F6] overflow-hidden flex">
-                <div
-                  className="h-full bg-[#4B0082] transition-all duration-300"
-                  style={{ width: `${stats.pctA}%` }}
-                />
-                <div
-                  className="h-full bg-[#FFC107] transition-all duration-300"
-                  style={{ width: `${stats.pctB}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-xs font-bold tabular-nums text-[#4B0082]">
-                <span>A {stats.pctA}%</span>
-                <span className="text-slate-600 font-semibold">
-                  {stats.total.toLocaleString()} {stats.total === 1 ? 'vote' : 'votes'}
-                </span>
-                <span className="text-[#8A6100]">B {stats.pctB}%</span>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2 pt-0.5 text-xs font-semibold text-slate-600 tabular-nums">
-              <span className="inline-flex items-center gap-1 text-[#4B0082]">
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                Voting open · Ends in {countdown}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Users className="w-3.5 h-3.5 text-[#4B0082]" />
-                0 votes
-              </span>
-            </div>
-          )}
-        </section>
-
-        <button
-          type="button"
-          onClick={onJoin}
-          className="w-full min-h-[50px] px-5 py-2.5 rounded-[14px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-[0_8px_18px_rgba(75,0,130,0.24)] active:scale-[0.99] transition cursor-pointer"
-        >
-          <span>Join Today&apos;s Gist</span>
-          <span className="w-6 h-6 rounded-full border border-white/60 flex items-center justify-center">
-            <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-          </span>
-        </button>
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // SCREEN 2 — GIST WORLD HERO CARD (Matches Image 1 Right & Image 2 Left)
-  // =========================================================================
-  const chosenA = userVoteChoice === 'A';
-  const chosenB = userVoteChoice === 'B';
-
-  return (
-    <section
-      aria-label="Today's Big Question"
-      className="rounded-[18px] bg-white border border-purple-100 shadow-[0_10px_28px_rgba(75,0,130,0.10)] p-4 sm:p-5 space-y-3.5"
-    >
-      {/* Top Badge Row */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#4B0082] text-white text-[10px] font-black tracking-wide uppercase">
-          <Sparkles className="w-3 h-3 text-[#FFC107]" />
-          Today&apos;s Big Question
+  const voteButtons = (
+    <div className="grid grid-cols-2 gap-2.5">
+      <button
+        type="button"
+        onClick={handleSelectA}
+        className={`min-h-[48px] px-3 py-2.5 rounded-[12px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm active:scale-[0.98] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#4B0082] ${
+          chosenA ? 'ring-2 ring-offset-2 ring-[#FFC107]' : ''
+        }`}
+      >
+        <span className="inline-flex items-center gap-1 max-w-full">
+          {chosenA && <Check className="w-3.5 h-3.5 text-[#FFC107] stroke-[3] shrink-0" />}
+          <span className="truncate">A · {overlayA}</span>
         </span>
-        <div className="flex items-center gap-1.5">
-          {isAdmin && onEditAdmin && (
+        {chosenA && (
+          <span className="text-[10px] font-bold text-[#FFE082] leading-none">
+            Your vote
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={handleSelectB}
+        className={`min-h-[48px] px-3 py-2.5 rounded-[12px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] font-extrabold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 shadow-sm active:scale-[0.98] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#4B0082] ${
+          chosenB ? 'ring-2 ring-offset-2 ring-[#4B0082]' : ''
+        }`}
+      >
+        <span className="inline-flex items-center gap-1 max-w-full">
+          {chosenB && <Check className="w-3.5 h-3.5 text-[#4B0082] stroke-[3] shrink-0" />}
+          <span className="truncate">B · {overlayB}</span>
+        </span>
+        {chosenB && (
+          <span className="text-[10px] font-bold text-[#4B0082] leading-none">
+            Your vote
+          </span>
+        )}
+      </button>
+    </div>
+  );
+
+  // =========================================================================
+  // LIVE PERCENTAGE BAR (With % on Each Side + Real Vote Counts)
+  // =========================================================================
+  const percentageBar = (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs font-black tabular-nums">
+        <span className="text-[#4B0082]">A {stats.pctA}%</span>
+        <span className="text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1">
+          <Users className="w-3.5 h-3.5 text-[#4B0082]" />
+          {stats.total.toLocaleString()} {stats.total === 1 ? 'vote' : 'votes'}
+        </span>
+        <span className="text-[#8A6100]">B {stats.pctB}%</span>
+      </div>
+
+      <div
+        role="progressbar"
+        aria-label={`Option A ${stats.pctA} percent versus Option B ${stats.pctB} percent`}
+        aria-valuenow={stats.pctA}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="w-full h-3 rounded-full bg-[#EDE7F6] overflow-hidden flex"
+      >
+        {stats.hasVotes ? (
+          <>
+            {stats.pctA > 0 && (
+              <div
+                className="h-full bg-[#4B0082] transition-all duration-300"
+                style={{ width: `${stats.pctA}%` }}
+              />
+            )}
+            {stats.pctB > 0 && (
+              <div
+                className="h-full bg-[#FFC107] transition-all duration-300"
+                style={{ width: `${stats.pctB}%` }}
+              />
+            )}
+          </>
+        ) : (
+          <div className="h-full w-full bg-gradient-to-r from-[#4B0082]/20 via-slate-200 to-[#FFC107]/30" />
+        )}
+      </div>
+
+      {!isPreview && stats.hasVotes && (
+        <p className="text-center text-[11px] font-semibold text-slate-500 tabular-nums">
+          A {stats.votesA.toLocaleString()} {stats.votesA === 1 ? 'vote' : 'votes'} · B{' '}
+          {stats.votesB.toLocaleString()} {stats.votesB === 1 ? 'vote' : 'votes'}
+        </p>
+      )}
+    </div>
+  );
+
+  // =========================================================================
+  // FOOTER STATUS LINE (Countdown all day WAT / Closed state)
+  // =========================================================================
+  const countdownFooter = (
+    <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 tabular-nums">
+      <Clock
+        className={`w-3.5 h-3.5 shrink-0 ${
+          isClosed ? 'text-slate-500' : 'text-[#4B0082]'
+        }`}
+      />
+      <span className={isClosed ? 'text-slate-600 font-bold' : 'text-[#4B0082]'}>
+        {statusLine}
+      </span>
+    </div>
+  );
+
+  // =========================================================================
+  // RENDER CARD (Shared Blueprint Structure for Nexus Hub & Gist World)
+  // =========================================================================
+  return (
+    <div className="space-y-3">
+      <section
+        aria-label="Today's Big Question"
+        className={`rounded-[18px] bg-white p-4 sm:p-5 space-y-3.5 ${
+          isPreview
+            ? 'border-2 border-[#FFC107] shadow-[0_8px_24px_rgba(75,0,130,0.12)]'
+            : 'border border-purple-100 shadow-[0_10px_28px_rgba(75,0,130,0.10)]'
+        }`}
+      >
+        {/* Quiet unboxed top metadata row (Admin Edit inline when permitted) */}
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+          <span className="font-bold text-[#4B0082] whitespace-nowrap">
+            Today&apos;s Big Question
+          </span>
+          {!isPreview && isAdmin && onEditAdmin ? (
             <button
               type="button"
               onClick={onEditAdmin}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#4B0082] text-[10px] font-extrabold border border-[#4B0082]/20 cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-[#F3E8FF] hover:bg-[#E9D5FF] text-[#4B0082] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition"
             >
               <Pencil className="w-3 h-3" />
               Edit
             </button>
+          ) : (
+            <span className="font-semibold text-slate-500 whitespace-nowrap">
+              Daily Debate
+            </span>
           )}
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFE082] text-[#2E0052] text-[10px] font-extrabold">
-            <Clock className="w-3 h-3 text-[#4B0082]" />
-            Ends 12:00 Midnight
-          </span>
-        </div>
-      </div>
-
-      {/* Question */}
-      <h2 className="text-xl sm:text-2xl font-black text-[#1E0E33] leading-tight text-balance">
-        {question}
-      </h2>
-
-      {/* Split A/B Hero Visual */}
-      {splitImage}
-
-      {/* Real Live Vote Results Panel (Zero Fake Percentages) */}
-      <div className="rounded-[14px] bg-[#F8F5FC] border border-purple-100 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wide text-[#4B0082]">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                stats.hasVotes ? 'bg-red-500 animate-pulse' : 'bg-[#FFC107]'
-              }`}
-            />
-            {stats.hasVotes ? 'Live Results' : 'Live Voting'}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#4B0082] text-white text-[11px] font-bold tabular-nums">
-            <Clock className="w-3 h-3 text-[#FFC107]" />
-            Ends in {countdown}
-          </span>
         </div>
 
-        {stats.hasVotes ? (
-          <>
-            <div className="w-full h-9 rounded-[10px] overflow-hidden flex bg-[#E6D9F2] text-xs sm:text-sm font-black tabular-nums">
-              {stats.pctA > 0 && (
-                <div
-                  className="h-full bg-gradient-to-r from-[#3D0066] to-[#5B1A96] text-white flex items-center justify-start px-3 transition-all duration-300 whitespace-nowrap"
-                  style={{ width: `${Math.max(stats.pctA, stats.pctA > 0 ? 18 : 0)}%` }}
-                >
-                  A {stats.pctA}%
-                </div>
-              )}
-              {stats.pctB > 0 && (
-                <div
-                  className="h-full bg-[#E6D9F2] text-[#4B0082] flex items-center justify-end px-3 flex-1 transition-all duration-300 whitespace-nowrap"
-                  style={{ width: `${stats.pctB}%` }}
-                >
-                  B {stats.pctB}%
-                </div>
-              )}
-            </div>
-            <div className="text-center space-y-0.5 text-xs tabular-nums">
-              <p className="font-semibold text-slate-700">
-                A {stats.votesA.toLocaleString()} {stats.votesA === 1 ? 'vote' : 'votes'} · B{' '}
-                {stats.votesB.toLocaleString()} {stats.votesB === 1 ? 'vote' : 'votes'}
-              </p>
-              <p className="inline-flex items-center justify-center gap-1 font-extrabold text-[#1E0E33]">
-                <Users className="w-3.5 h-3.5 text-[#4B0082]" />
-                Total votes: {stats.total.toLocaleString()}
-              </p>
-            </div>
-          </>
-        ) : (
-          <div className="space-y-1.5">
-            <div className="w-full h-4 rounded-full bg-gradient-to-r from-[#4B0082]/20 via-slate-200 to-[#FFC107]/35" />
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-600 tabular-nums">
-              <span>Voting open — be the first to vote!</span>
-              <span className="font-extrabold text-[#1E0E33]">0 votes</span>
-            </div>
-          </div>
-        )}
-      </div>
+        {/* 1. Question Text at Top — Bold & Centered */}
+        <h2 className="text-lg sm:text-2xl font-black text-[#1E0E33] leading-tight text-center text-balance px-1">
+          {question}
+        </h2>
 
-      {/* Big A and B Action Buttons */}
-      <div className="space-y-2.5 pt-0.5">
+        {/* 2–4. Diagonal 4:3 Split Visual + Bottom Labels + Circular VS Badge */}
+        {splitVisual}
+
+        {/* 5. Two Colour-Matched Vote Buttons (Purple = A, Gold = B) */}
+        {voteButtons}
+
+        {/* 5b. Live Percentage Bar with % on Each Side */}
+        {percentageBar}
+
+        {/* 6. Change Vote Hint + Countdown / Closed State */}
+        <div className="pt-1 border-t border-purple-100/80 space-y-1">
+          {countdownFooter}
+          {!isPreview && userVoteChoice && (
+            <p className="text-center text-[11px] font-semibold text-slate-600">
+              Tap the other side anytime before midnight to change your vote
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Primary Nexus Hub CTA to open full Gist World discussion */}
+      {isPreview && onJoin && (
         <button
           type="button"
-          onClick={onChooseA}
-          className={`w-full min-h-[54px] px-4 py-3 rounded-[14px] bg-[#FFC107] hover:bg-[#FFB300] text-[#1E0E33] font-extrabold text-sm sm:text-base flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition cursor-pointer ${
-            chosenA ? 'ring-2 ring-offset-2 ring-[#4B0082]' : ''
-          }`}
+          onClick={onJoin}
+          className="w-full min-h-[48px] px-5 py-2.5 rounded-[14px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-[0_8px_18px_rgba(75,0,130,0.24)] active:scale-[0.99] transition cursor-pointer"
         >
-          <span className="truncate text-left">A - {optionALabel}</span>
-          <span
-            className={`w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 ${
-              chosenA
-                ? 'bg-[#4B0082] border-[#4B0082] text-white'
-                : 'border-[#1E0E33]/70 text-transparent'
-            }`}
-          >
-            <Check className="w-4 h-4 stroke-[3]" />
-          </span>
+          <span>Join Today&apos;s Gist</span>
+          <ArrowRight className="w-4 h-4 stroke-[2.5]" />
         </button>
-
-        <button
-          type="button"
-          onClick={onChooseB}
-          className={`w-full min-h-[54px] px-4 py-3 rounded-[14px] bg-[#4B0082] hover:bg-[#3A0066] text-white font-extrabold text-sm sm:text-base flex items-center justify-between gap-3 shadow-sm active:scale-[0.99] transition cursor-pointer ${
-            chosenB ? 'ring-2 ring-offset-2 ring-[#FFC107]' : ''
-          }`}
-        >
-          <span className="truncate text-left">B - {optionBLabel}</span>
-          <span
-            className={`w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 ${
-              chosenB
-                ? 'bg-[#FFC107] border-[#FFC107] text-[#1E0E33]'
-                : 'border-white/75 text-transparent'
-            }`}
-          >
-            <Check className="w-4 h-4 stroke-[3]" />
-          </span>
-        </button>
-      </div>
-
-      {userVoteChoice && (
-        <p className="text-center text-xs font-bold text-[#4B0082]">
-          You voted {userVoteChoice} today · Tap A or B to update your reason or change vote
-        </p>
       )}
-    </section>
+    </div>
   );
 };
